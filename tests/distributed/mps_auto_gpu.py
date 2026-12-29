@@ -10,7 +10,6 @@ import torch
 import torch.distributed as dist
 
 from flagquantum.circuit import Circuit
-from flagquantum.runtime.executors.mps import forward
 from flagquantum.runtime.executors.mps.forward import (
     execute_torch_distributed_mps_forward as execute,
 )
@@ -34,14 +33,15 @@ def compare(device):
     rank, world = dist.get_rank(), dist.get_world_size()
     single = dist.new_group([0])
     gpu = device.type == "cuda"
-    for n, depth, cap in [
-        (32, 5, 8),
-        (32, 6, 16),
-        (32, 7, 32),
-        (64, 7, 32),
-        (16, 9, 64),
-        (32, 8, 64),
-    ]:
+    original = torch.linalg.eigh
+
+    def paired(a, *args, **kwargs):
+        if a.ndim == 3 and a.shape[0] == 1:
+            values, vectors = original(a.expand(2, -1, -1), *args, **kwargs)
+            return values[:1], vectors[:1]
+        return original(a, *args, **kwargs)
+
+    for n, depth, cap in [(32, 5, 8), (32, 6, 16), (32, 7, 32), (16, 9, 64)]:
         circuit = Circuit(n, device=device, dtype=torch.complex64)
         rng = random.Random(407)
         for _ in range(depth):
@@ -53,17 +53,18 @@ def compare(device):
                     q, q + 1, torch.tensor(rng.uniform(1.1, 2.0), device=device)
                 )
         ir = circuit.to_ir()
-        samples = {m: [] for m in ("gesvd", "automatic", "single")}
+        samples = {m: [] for m in ("default", "paired", "single")}
         states = {}
         stats = {}
         for i in range(8):
-            modes = ("gesvd", "automatic", "single")
+            modes = ("default", "paired", "single")
             for m in (modes if i % 2 == 0 else modes[::-1]):
                 w = 1 if m == "single" else world
                 dist.barrier()
                 if rank >= w:
                     continue
                 group = single if w == 1 else None
+                torch.linalg.eigh = original if m == "default" else paired
                 reset_mps_gram_eigh_stats()
                 if gpu:
                     torch.cuda.synchronize(device)
@@ -76,11 +77,6 @@ def compare(device):
                     max_bond=cap,
                     canonical_truncation=True,
                     process_group=group,
-                    factorization_workspace_policy=(
-                        forward.FactorizationWorkspacePolicy(svd_driver="gesvd")
-                        if m == "gesvd"
-                        else None
-                    ),
                 )
                 if gpu:
                     torch.cuda.synchronize(device)
@@ -133,14 +129,14 @@ def compare(device):
                     del state
                 del r
         if not rank:
-            a, b = states["gesvd"], states["automatic"]
+            a, b = states["default"], states["paired"]
             c = states["single"]
             single_loss = 1 - abs(inner(c, b)) ** 2 / (
                 inner(c, c).real * inner(b, b).real
             )
             loss = 1 - abs(inner(a, b)) ** 2 / (inner(a, a).real * inner(b, b).real)
             print(
-                "MPS_SMALL "
+                "MPS_PAIR_EIGH "
                 + json.dumps(
                     dict(
                         device=torch.cuda.get_device_name(device) if gpu else "cpu",
@@ -150,8 +146,8 @@ def compare(device):
                         cap=cap,
                         stats=stats,
                         infidelity=loss,
-                        speedup=stats["gesvd"]["median_ms"]
-                        / stats["automatic"]["median_ms"],
+                        speedup=stats["default"]["median_ms"]
+                        / stats["paired"]["median_ms"],
                         single_loss=single_loss,
                     ),
                     allow_nan=False,
@@ -159,78 +155,67 @@ def compare(device):
                 flush=True,
             )
         dist.barrier()
+    torch.linalg.eigh = original
     compare_gram(device)
     if not rank:
         dist.destroy_process_group(single)
 
 
 def compare_gram(device):
-    """Split columns on two ranks, then solve and project on the original owner."""
-    rank = dist.get_rank()
-    assert dist.get_world_size() == 2
-    for n in (512, 1024, 2048):
-        k = n // 2
-        if rank == 0:
-            gen = torch.Generator(device=device).manual_seed(450)
-            a = (
-                torch.randn(n, n, dtype=torch.complex64, device=device, generator=gen)
+    """Time each phase and compare batched and singleton dispatch."""
+    if dist.get_rank() == 0:
+        for n in (16, 32, 64, 128, 256, 512, 1024, 2048):
+            x = (
+                torch.randn(
+                    1,
+                    n,
+                    n,
+                    device=device,
+                    dtype=torch.complex64,
+                    generator=torch.Generator(device=device).manual_seed(643),
+                )
                 / n
             )
-        samples = {"local": [], "split": []}
-        retained = {}
-        for i in range(12):
-            for mode in (("local", "split") if i % 2 == 0 else ("split", "local")):
-                dist.barrier()
+            samples = {name: [] for name in ("form", "eigh", "paired", "project")}
+            for i in range(12):
                 torch.cuda.synchronize(device)
-                start = time.perf_counter()
-                if mode == "split":
-                    block = (
-                        a[:, k:].contiguous()
-                        if rank == 0
-                        else torch.empty(n, k, dtype=torch.complex64, device=device)
+
+                def mark(name, t, i=i, samples=samples):
+                    torch.cuda.synchronize(device)
+                    if i >= 2:
+                        samples[name].append((time.perf_counter() - t) * 1000)
+
+                t = time.perf_counter()
+                a = x.cdouble()
+                gram = a @ a.mH
+                mark("form", t)
+                for mode in (("eigh", "paired") if i % 2 == 0 else ("paired", "eigh")):
+                    t = time.perf_counter()
+                    val, vec = torch.linalg.eigh(
+                        gram if mode == "eigh" else gram.expand(2, -1, -1)
                     )
-                    dist.broadcast(torch.view_as_real(block), src=0)
-                    part = (a[:, :k] if rank == 0 else block).to(torch.complex128)
-                    gram = part @ part.mH
-                    dist.reduce(torch.view_as_real(gram), dst=0)
-                if rank == 0:
-                    work = a.to(torch.complex128)
-                    if mode == "local":
-                        gram = work @ work.mH
-                    eigen, vectors = torch.linalg.eigh(gram)
-                    left = vectors[:, -k:].flip(1)
-                    right = left.mH @ work
-                    spectrum = eigen.flip(0).clamp_min(0).sqrt().float()
-                    result = left.cfloat(), right.cfloat(), spectrum
-                torch.cuda.synchronize(device)
-                ms = (time.perf_counter() - start) * 1000
-                duration = torch.tensor(ms, dtype=torch.float64, device=device)
-                dist.all_reduce(duration, op=dist.ReduceOp.MAX)
-                if i >= 2:
-                    samples[mode].append(duration.item())
-                if i == 11 and rank == 0:
-                    retained[mode] = result[0] @ result[1]
-        if not rank:
-            error = (
-                (retained["local"] - retained["split"]).norm()
-                / retained["local"].norm()
-            ).item()
+                    mark(mode, t)
+                t = time.perf_counter()
+                left = vec[:1, :, -n // 2 :].flip(-1)
+                right = left.mH @ a
+                factors = (
+                    left.cfloat(),
+                    right.cfloat(),
+                    val[:1].flip(-1).clamp_min(0).sqrt().float(),
+                )
+                mark("project", t)
             print(
-                "MPS_GRAM "
+                "MPS_PHASE "
                 + json.dumps(
                     dict(
-                        device=torch.cuda.get_device_name(device),
                         n=n,
-                        relative_error=error,
-                        samples_ms=samples,
-                        world_size=2,
-                        local_world_size=2,
-                        node_count=1,
+                        shape=list(factors[0].shape),
+                        samples=samples,
+                        device=torch.cuda.get_device_name(device),
                         scalability_claim_allowed=False,
-                        distribution_semantics="column partition of Gram product only",
-                        blockers=["synthetic microbenchmark"],
+                        blockers=["single-GPU phase timings"],
                     )
                 ),
                 flush=True,
             )
-        dist.barrier()
+    dist.barrier()
