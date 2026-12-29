@@ -213,6 +213,7 @@ def _shared_boundary_split(
     u, v, info = _apply_two_mps_tensors_with_info(
         a, b, matrix, state.config, reverse=instruction.wires[0] > instruction.wires[1]
     )
+    del a, b, incoming
     # Zero cutoff and a fixed cap give both owners the same retained rank.
     # Merge the batch extrema, including the actual driver after a fallback.
     report = (
@@ -263,11 +264,7 @@ def apply_rank_boundary_gate(
     right_work: Callable[[], None] | None = None,
 ) -> tuple[int, int, dict[str, Any] | None]:
     """Execute one adjacent two-site gate whose tensors have different owners."""
-    if (
-        isinstance(transport, _CappedGateTransport)
-        and transport.share_splits
-        and 2 * min(transport.left_before[1], transport.before[3]) > transport.cap
-    ):
+    if isinstance(transport, _CappedGateTransport) and transport.shared_projection:
         assert matrix is not None
         return _shared_boundary_split(state, instruction, matrix, transport)
     if identity:

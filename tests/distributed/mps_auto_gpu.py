@@ -34,57 +34,9 @@ def compare(device):
     rank, world = dist.get_rank(), dist.get_world_size()
 
     gpu = device.type == "cuda"
-    original = forward._forward_svd_policy
-    import flagquantum.simulation.mps.factorization as factor
-
-    solve = factor._gram_eigh_projected_svd
-    eigh = torch.linalg.eigh
-
-    def separate(a):
-        parts = [eigh(t) for t in a.unbind()]
-        return tuple(torch.stack([part[i] for part in parts]) for i in range(2))
-
-    def packed(a):
-        vals, vecs = eigh(a)
-        return vals, vecs.contiguous()
-
-    def split(a, **kw):
-        if a.shape[0] == 1:
-            return solve(a, **kw)
-        kw["statistics"] = None
-        parts = [solve(t.unsqueeze(0), **kw) for t in a.unbind()]
-        return tuple(torch.cat([part[i] for part in parts]) for i in range(3))
-
-    for n in (256, 512, 1024):
-        if rank == 0:
-            raw = torch.randn(2, n, n, device=device, dtype=torch.complex128)
-            gram = raw @ raw.mH
-            for tag, fn in [("full", eigh), ("separate", separate), ("packed", packed)]:
-                vals, v = fn(gram)
-                basis = torch.flip(v, (-1,))[..., : n // 2]
-                out = basis.to(torch.complex64).contiguous()
-
-                def err(t):
-                    return (
-                        (t.mH @ t - torch.eye(t.shape[-1], device=device))
-                        .abs()
-                        .amax((-2, -1))
-                        .tolist()
-                    )
-
-                print(
-                    "MPS_BASIS",
-                    n,
-                    tag,
-                    err(v),
-                    err(basis),
-                    err(out),
-                    v.stride(),
-                    flush=True,
-                )
-        dist.barrier()
     for n, depth, cap, batch in (
         [
+            (16, 9, 128, 2),
             (16, 9, 128, 4),
             (18, 10, 256, 2),
             (18, 10, 256, 4),
@@ -114,11 +66,7 @@ def compare(device):
                     ),
                 )
         ir = circuit.to_ir()
-        modes = (
-            ("direct", "ordered", "parallel", "packed", "separate")
-            if gpu
-            else ("direct", "shared_direct")
-        )
+        modes = ("direct", "ordered", "parallel")
         samples = {m: [] for m in modes}
         states = {}
         stats = {}
@@ -128,13 +76,6 @@ def compare(device):
             for m in (modes if i % 2 == 0 else modes[::-1]):
                 dist.barrier()
                 driver = "gesvd" if m == "direct" else "auto"
-                torch.linalg.eigh = (
-                    packed if m == "packed" else (separate if m == "separate" else eigh)
-                )
-                factor._gram_eigh_projected_svd = (
-                    split if m in ("ordered", "parallel") else solve
-                )
-                forward._forward_svd_policy = lambda *a, **kw: (driver, False)
                 policy = (
                     forward.FactorizationWorkspacePolicy(svd_driver=driver)
                     if m in ("direct", "ordered")
@@ -210,6 +151,7 @@ def compare(device):
                             ),
                             residual=r.canonicalization.residual,
                             policy=r.instruction_schedule_policy,
+                            shared=r.shared_boundary_splits,
                             discarded=sum(
                                 a["discarded_weight"] for a in r.truncation_records
                             ),
@@ -232,6 +174,11 @@ def compare(device):
                     )
                 return vals
 
+            assert stats["parallel"]["shared"] == 2
+            assert stats["ordered"]["shared"] == 0
+            assert max(loss("direct", "parallel")) < 1e-8
+            assert max(loss("ordered", "parallel")) < 1e-8
+            assert stats["parallel"]["residual"] < 1e-4
             print(
                 "MPS_BATCH_SPLIT "
                 + json.dumps(
@@ -251,6 +198,3 @@ def compare(device):
                 flush=True,
             )
         dist.barrier()
-    forward._forward_svd_policy = original
-    torch.linalg.eigh = eigh
-    factor._gram_eigh_projected_svd = solve
