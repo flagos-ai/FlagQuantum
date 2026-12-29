@@ -378,7 +378,7 @@ def test_prepared_chain_rebinds_crossing_controls_and_gradients() -> None:
 
 
 def _square_grid(
-    side: int, depth: int, active: int
+    side: int, depth: int, active: int, *, gaps: bool = False
 ) -> tuple[fq.Circuit, list[torch.Tensor]]:
     circuit = fq.Circuit(side**2, device="cpu", dtype=torch.complex128)
     params: list[torch.Tensor] = []
@@ -394,6 +394,10 @@ def _square_grid(
             )
         for line in range(side):
             for j in range(layer // 2 % 2, side - 1, 2):
+                if gaps and 0 < layer < depth - 1 and line == 1 and j in (0, 1):
+                    continue
+                if gaps and layer in (2, 3) and line == side - 2:
+                    continue
                 if layer % 2:
                     circuit.cx(j * side + line, (j + 1) * side + line)
                 else:
@@ -433,7 +437,10 @@ def test_cell_sweep_bounds_and_tape(
     assert not _bounded_grid(ensure_circuit_ir(deeper))
 
 
-def test_cell_sweep_matches_active_corner(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("gaps", [False, True])
+def test_cell_sweep_matches_active_corner(
+    monkeypatch: pytest.MonkeyPatch, gaps: bool
+) -> None:
     from flagquantum.runtime.executors.tensor_network.sliced_reverse import (
         execute_sliced_tn_explicit_reverse,
     )
@@ -441,7 +448,7 @@ def test_cell_sweep_matches_active_corner(monkeypatch: pytest.MonkeyPatch) -> No
     monkeypatch.setattr(torch, "are_deterministic_algorithms_enabled", lambda: False)
     # All incoming controls outside the bottom-right corner are zero.
     # The nine live qubits span horizontal and vertical cell boundaries.
-    c, params = _square_grid(6, 7, 3)
+    c, params = _square_grid(6, 7, 3, gaps=gaps)
     cone = training_cone(c, ((), (), tuple(range(36))), 4)
     assert cone is not None and cone.cell_sweep
     for _ in range(2):
@@ -453,6 +460,8 @@ def test_cell_sweep_matches_active_corner(monkeypatch: pytest.MonkeyPatch) -> No
                     i, theta=params[layer * 9 + i]
                 )
             for line in range(3):
+                if gaps and layer in (2, 3) and line == 1:
+                    continue
                 j = 1 - layer // 2 % 2
                 if layer % 2:
                     small.cx(j * 3 + line, (j + 1) * 3 + line)
@@ -474,3 +483,18 @@ def test_cell_sweep_matches_active_corner(monkeypatch: pytest.MonkeyPatch) -> No
             )
         with torch.no_grad():
             params[4].add_(0.2)
+
+
+def test_idle_first_target_stays_in_prepared_matching(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(torch, "are_deterministic_algorithms_enabled", lambda: False)
+    c, _ = _square_grid(6, 8, 6, gaps=True)
+    cone = training_cone(c, ((), (), tuple(range(36))), 4)
+    assert cone is not None and cone.cell_sweep
+    plan, k = cone.bind_expectation()
+    assert sum(node.name.endswith(":prepared") for node in plan.nodes[:k]) == 18
+    rebound, _ = cone.bind_expectation()
+    for a, b in zip(plan.nodes, rebound.nodes, strict=True):
+        assert a.labels == b.labels
+        torch.testing.assert_close(a.tensor, b.tensor)

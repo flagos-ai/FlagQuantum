@@ -259,6 +259,16 @@ class TrainingCone:
         ket = self._bind(pairs, factors)
         plan = _bind_expectation(ket, x=x, y=y, z=z, share_constants=True)
         count = len(ket.nodes)
+        if self.cell_sweep and factors:
+            # A missing link can leave a target idle from the first row.
+            # Keep that gate intact for pair preparation on the zero inputs.
+            first = count - len(factors[0][0]) + plan.n_qubits // 2
+            pairs = [
+                (range(max(first, run.start), run.stop), a[skip:], b[skip:])
+                for run, a, b in pairs
+                if run.stop > first
+                for skip in (max(0, first - run.start),)
+            ]
         if pairs:
             plan = _trace_targets(plan, count, pairs)
             # Dense grids can build a large diagonal boundary before
@@ -469,31 +479,46 @@ def _trace_targets(
 
 
 def _bounded_grid(ir: CircuitIR) -> bool:
-    """Check complete alternating horizontal and vertical CX matchings.
+    """Recognize alternating grids with optional interior CX links.
 
-    Each new pair of rows increases the open boundary of a cell sweep.
-    Bound both side and depth before compiling the full double layer.
+    The first full matching prepares the pairs. The final full matching
+    fixes the folded observable. Interior matchings may omit links, but
+    must retain the same orientation and ordering. Bound the number of
+    layers before scoring the actual open bonds of the folded graph.
     """
     side = isqrt(ir.n_wires)
     if side * side != ir.n_wires or side not in (6, 8, 10):
         return False
-    gates = iter(ir.instructions)
-    for layer in range(4 + 36 // side):
+    ops = ir.instructions
+    pos = 0
+    sparse = False
+    for layer in range(12):
         for wire in range(ir.n_wires):
-            op = next(gates, None)
-            if op is None:
-                return wire == 0 and layer >= 7
-            if op.wires != (wire,):
+            if pos == len(ops) or ops[pos].wires != (wire,):
                 return False
+            pos += 1
         stride = side if layer % 2 else 1
+        complete = True
         for line in range(side):
             first = line if layer % 2 else line * side
             for col in range((layer // 2) % 2, side - 1, 2):
                 u = first + col * stride
-                op = next(gates, None)
-                if op is None or op.name != "cx" or op.wires != (u, u + stride):
-                    return False
-    return next(gates, None) is None
+                if (
+                    pos < len(ops)
+                    and ops[pos].name == "cx"
+                    and ops[pos].wires == (u, u + stride)
+                ):
+                    pos += 1
+                else:
+                    complete = False
+        if pos == len(ops):
+            depth = layer + 1
+            return complete and depth >= 7 and (depth <= 4 + 36 // side or sparse)
+        if not complete:
+            if layer == 0:
+                return False
+            sparse = True
+    return False
 
 
 def _bounded_chain(ir: CircuitIR, *, vectors: bool = False) -> bool:

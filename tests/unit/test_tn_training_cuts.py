@@ -1458,3 +1458,42 @@ def test_eight_rank_sweep_closes_last_heavy_section(
     )
     smaller = training_cone(circuit, axes, 4)
     assert smaller is not None and smaller._grid() is None
+
+
+def test_product_first_projection_on_random_chords() -> None:
+    import random
+
+    from flagquantum.simulation.tensor_network.models import (
+        TensorNetworkExpectationPlan,
+        TensorNetworkNode,
+    )
+
+    size = 96
+    labels: list[list[int]] = [[] for _ in range(size)]
+    ring = list(range(size))
+    chords = ring.copy()
+    random.Random(0).shuffle(chords)
+    edges = list(zip(ring, ring[1:] + ring[:1], strict=True))
+    edges.extend(zip(chords[::2], chords[1::2], strict=True))
+    for k, (u, v) in enumerate(edges):
+        labels[u].append(k)
+        labels[v].append(k)
+    # Every leaf supplies an independent scalar multiplier. The closed
+    # graph sums 2**144 equal entries, so the value and all derivatives
+    # have an analytic reference even with parallel bonds.
+    values = [
+        torch.full((2, 2, 2), 0.5, dtype=torch.float64, requires_grad=True)
+        for _ in ring
+    ]
+    nodes = tuple(
+        TensorNetworkNode(x, tuple(labels[i]), str(i)) for i, x in enumerate(values)
+    )
+    plan = TensorNetworkExpectationPlan(size, 1, nodes, (), (), ())
+    chosen = automatic_training_cuts(plan, (0, 1))
+    assert chosen.n_slices == 4
+    assert chosen.peak_size <= 4096 and chosen.per_slice_cost < 300000
+    out = execute_sliced_tn_explicit_reverse(plan, chosen, values)
+    assert out.value.item() == 2**48
+    for g in out.parameter_gradients:
+        assert g is not None
+        torch.testing.assert_close(g, torch.full_like(g, 2**46), atol=0, rtol=0)

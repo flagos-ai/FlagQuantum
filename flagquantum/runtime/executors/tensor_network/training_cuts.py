@@ -561,10 +561,45 @@ def select_training_cuts(
             return slicing
         labels, path = (), ()
     else:
+        initial = plan.quality_multistart_path()
         labels, path = _project_binary_cuts(
-            plan.quality_multistart_path(), specs, plan.output_labels, eligible, count
+            initial, specs, plan.output_labels, eligible, count
         )
         sweep = diagonal_sweep(plan) if path and _path_score(path)[0] >= 65536 else ()
+        if (
+            not sweep
+            and path
+            and count in (2, 3)
+            and len(plan.nodes) <= _GENERAL_NODE_LIMIT
+            and _path_score(path)[0] >= 8192
+            # Restrict the extra cold search to low-degree graphs.
+            # Dense two-site gates retain the bond restoration strategy.
+            and all(sum(d > 1 for d in shape) <= 3 for _, _, shape in specs)
+        ):
+            # A write penalty can lock in a large product before slicing.
+            # Try cheaper products on the original graph and its projection.
+            # Keep only Pareto improvements over the existing sliced tree.
+            incumbent = _path_score(path)
+            for penalty in (0, 1):
+                start = _rotate_binary_path(
+                    initial, specs, plan.output_labels, frozenset(), True, penalty
+                )
+                alternative, trial = _project_cuts(
+                    start,
+                    specs,
+                    plan.output_labels,
+                    eligible,
+                    count,
+                    True,
+                    write_weight=penalty,
+                )
+                if not trial:
+                    continue
+                score = _path_score(trial)
+                if score != incumbent and all(
+                    x <= y for x, y in zip(score, incumbent, strict=True)
+                ):
+                    labels, path, incumbent = alternative, trial, score
     if sweep:
         # For wide sweeps the reverse needs each intermediate again.
         # Favor larger matrix products over writing a long chain of
@@ -920,6 +955,8 @@ def _grid_cuts(
     tape_limit = _SINGLE_REAL_TAPE_LIMIT
     if small_grid and not stage_seed:
         tape_limit = _PACKED_TAPE_LIMIT
+        # One additional cut still fits four assignments per rank.
+        counts = (*counts, 4)
     for count in counts:
         if len(eligible) < count:
             return None
