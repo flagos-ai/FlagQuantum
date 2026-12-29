@@ -795,3 +795,60 @@ def test_disagreeing_zero_proofs_keep_gradients_and_checkpoint_identity() -> Non
         (payload, second), ((0,), (1,)), cache
     ) == _descriptor_digest((first, second))
     assert not cache.zero_gradients
+
+
+@pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
+def test_small_gloo_owner_rows_preserve_padding_and_group(
+    monkeypatch: pytest.MonkeyPatch, dtype: torch.dtype
+) -> None:
+    from flagquantum.runtime.executors.mps import training_engine as engine
+
+    group = object()
+    monkeypatch.setattr(engine, "_resolve_process_group", lambda: group)
+    monkeypatch.setattr(engine.dist, "get_backend", lambda g: "gloo")
+    expected = torch.tensor([1.0, 2.0, 0.0, 0.0, 3.0, 0.0, 0.0, 0.0], dtype=dtype)
+    calls = []
+
+    def exchange(rows: torch.Tensor, sent: torch.Tensor, **kwargs: object) -> None:
+        assert kwargs == {"group": group}
+        assert sent.dtype == rows.dtype == dtype
+        calls.append(sent.clone())
+        rows.copy_(expected)
+
+    monkeypatch.setattr(engine.dist, "all_to_all_single", exchange)
+    for rank in range(4):
+        params = tuple(
+            torch.tensor(v if owner == rank else -1.0, dtype=dtype)
+            for v, owner in zip((1.0, 2.0, 3.0), (0, 0, 2), strict=True)
+        )
+        buckets = _parameter_broadcast_buckets(
+            params, (0, 0, 2), max_bucket_bytes=1024, world_size=4, rank=rank
+        )
+        assert _broadcast_parameters(params, buckets) == (
+            1,
+            3 * expected.element_size(),
+        )
+        assert torch.equal(calls[rank], expected.view(4, 2)[rank].repeat(4))
+        assert torch.equal(torch.stack(params), expected[[0, 1, 4]])
+    assert len(calls) == 4
+
+
+@pytest.mark.parametrize("dtype,width", [(torch.float16, 1), (torch.float64, 16385)])
+def test_owner_rows_fall_back_for_other_types_and_large_byte_counts(
+    monkeypatch: pytest.MonkeyPatch, dtype: torch.dtype, width: int
+) -> None:
+    from flagquantum.runtime.executors.mps import metadata_transport as transport
+
+    group = torch.distributed.ProcessGroup(1, 4)
+    value = torch.ones(width, dtype=dtype)
+    rows = torch.empty(4 * width, dtype=dtype)
+    calls = []
+
+    def gather(out: torch.Tensor, sent: torch.Tensor, **kwargs: object) -> None:
+        assert out is rows and sent is value
+        calls.append(kwargs["group"])
+
+    monkeypatch.setattr(transport.dist, "get_backend", lambda g: "gloo")
+    monkeypatch.setattr(transport.dist, "all_gather_single", gather, raising=False)
+    transport._gather_equal_rows(rows, value, group, 4)
+    assert calls == [group]

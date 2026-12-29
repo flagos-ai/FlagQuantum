@@ -28,6 +28,29 @@ def _collective_device(process_group: object | None = None) -> torch.device:
     return torch.device("cpu")
 
 
+def _gather_equal_rows(
+    rows: torch.Tensor,
+    value: torch.Tensor,
+    group: dist.ProcessGroup | None,
+    world_size: int,
+) -> None:
+    """Collect flat metadata or padded owner rows in process-group order."""
+    # Small Gloo gathers spend more time progressing through peers than
+    # copying the row. Send one identical slice directly to each peer.
+    # Equal row widths give every rank the same bounded scratch size.
+    if (
+        value.device.type == "cpu"
+        and 4 <= world_size <= 8
+        and rows.nbytes <= 512 * 1024
+        and value.dtype in (torch.uint8, torch.float32, torch.float64)
+        and dist.get_backend(group) == "gloo"
+    ):
+        dist.all_to_all_single(rows, value.repeat(world_size), group=group)
+    else:
+        gather = getattr(dist, "all_gather_single", dist.all_gather_into_tensor)
+        gather(rows, value, group=group)
+
+
 def _gather_byte_rows(
     payload: bytearray,
     *,
@@ -40,19 +63,7 @@ def _gather_byte_rows(
     received = bytearray(len(payload) * world_size)
     host = torch.frombuffer(received, dtype=torch.uint8)
     rows = host if device.type == "cpu" else torch.empty_like(host, device=device)
-    # Small Gloo gathers spend more time progressing through peers than
-    # copying the row. Send one identical slice directly to each peer.
-    # Equal row widths give every rank the same bounded scratch size.
-    if (
-        device.type == "cpu"
-        and 4 <= world_size <= 8
-        and len(received) <= 512 * 1024
-        and dist.get_backend(group) == "gloo"
-    ):
-        dist.all_to_all_single(rows, value.repeat(world_size), group=group)
-    else:
-        gather = getattr(dist, "all_gather_single", dist.all_gather_into_tensor)
-        gather(rows, value, group=group)
+    _gather_equal_rows(rows, value, group, world_size)
     if rows is not host:
         host.copy_(rows)
     return received

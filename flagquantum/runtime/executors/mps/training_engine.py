@@ -32,7 +32,7 @@ from flagquantum.runtime.distributed.scope_state import (
 from . import checkpointing as _checkpointing
 from .device_resolution import resolve_distributed_mps_device
 from .errors import MPSTrainingError
-from .metadata_transport import all_gather_json
+from .metadata_transport import _gather_equal_rows, all_gather_json
 from .records import MPSReverseCheckpointPolicy, _StaticTapeCache
 from .reverse import execute_torch_distributed_mps_reverse
 from .reverse_planning import build_mps_parameter_layout
@@ -359,10 +359,9 @@ def _broadcast_parameters(
                     group=group,
                 )
             else:
-                all_gather = getattr(
-                    dist, "all_gather_single", dist.all_gather_into_tensor
+                _gather_equal_rows(
+                    bucket.output_buffer, buffer, group, len(bucket.indices_by_owner)
                 )
-                all_gather(bucket.output_buffer, buffer, group=group)
             byte_count += bucket.payload_bytes
             if bucket.unpack_targets:
                 torch._foreach_copy_(bucket.unpack_targets, bucket.unpack_sources)
