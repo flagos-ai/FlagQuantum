@@ -34,22 +34,14 @@ def compare(device):
     rank, world = dist.get_rank(), dist.get_world_size()
     single = dist.new_group([0])
     gpu = device.type == "cuda"
-    current = forward._TruncationSweep
-
-    class DirectQR(current):
-        def prepare(self, state, left, product=False, *, local_exact=False):
-            return super().prepare(state, left, product, local_exact=False)
-
     for n, depth, cap in [
+        (32, 5, 8),
         (32, 6, 16),
         (32, 7, 32),
+        (64, 7, 32),
         (16, 9, 64),
-        (32, 9, 128),
-        (20, 13, 256),
-        (20, 13, 512),
+        (32, 8, 64),
     ]:
-        if not gpu and cap > 128:
-            continue
         circuit = Circuit(n, device=device, dtype=torch.complex64)
         rng = random.Random(407)
         for _ in range(depth):
@@ -61,14 +53,13 @@ def compare(device):
                     q, q + 1, torch.tensor(rng.uniform(1.1, 2.0), device=device)
                 )
         ir = circuit.to_ir()
-        samples = {m: [] for m in ("qr", "identity", "single")}
+        samples = {m: [] for m in ("gesvd", "automatic", "single")}
         states = {}
         stats = {}
         for i in range(8):
-            modes = ("qr", "identity", "single")
+            modes = ("gesvd", "automatic", "single")
             for m in (modes if i % 2 == 0 else modes[::-1]):
                 w = 1 if m == "single" else world
-                forward._TruncationSweep = DirectQR if m == "qr" else current
                 dist.barrier()
                 if rank >= w:
                     continue
@@ -85,6 +76,11 @@ def compare(device):
                     max_bond=cap,
                     canonical_truncation=True,
                     process_group=group,
+                    factorization_workspace_policy=(
+                        forward.FactorizationWorkspacePolicy(svd_driver="gesvd")
+                        if m == "gesvd"
+                        else None
+                    ),
                 )
                 if gpu:
                     torch.cuda.synchronize(device)
@@ -137,14 +133,14 @@ def compare(device):
                     del state
                 del r
         if not rank:
-            a, b = states["qr"], states["identity"]
+            a, b = states["gesvd"], states["automatic"]
             c = states["single"]
             single_loss = 1 - abs(inner(c, b)) ** 2 / (
                 inner(c, c).real * inner(b, b).real
             )
             loss = 1 - abs(inner(a, b)) ** 2 / (inner(a, a).real * inner(b, b).real)
             print(
-                "MPS_IDENTITY "
+                "MPS_SMALL "
                 + json.dumps(
                     dict(
                         device=torch.cuda.get_device_name(device) if gpu else "cpu",
@@ -154,8 +150,8 @@ def compare(device):
                         cap=cap,
                         stats=stats,
                         infidelity=loss,
-                        speedup=stats["qr"]["median_ms"]
-                        / stats["identity"]["median_ms"],
+                        speedup=stats["gesvd"]["median_ms"]
+                        / stats["automatic"]["median_ms"],
                         single_loss=single_loss,
                     ),
                     allow_nan=False,
@@ -163,14 +159,78 @@ def compare(device):
                 flush=True,
             )
         dist.barrier()
-    forward._TruncationSweep = current
+    compare_gram(device)
     if not rank:
         dist.destroy_process_group(single)
 
 
-if __name__ == "__main__":
-    dist.init_process_group("gloo")
-    try:
-        compare(torch.device("cpu"))
-    finally:
-        dist.destroy_process_group()
+def compare_gram(device):
+    """Split columns on two ranks, then solve and project on the original owner."""
+    rank = dist.get_rank()
+    assert dist.get_world_size() == 2
+    for n in (512, 1024, 2048):
+        k = n // 2
+        if rank == 0:
+            gen = torch.Generator(device=device).manual_seed(450)
+            a = (
+                torch.randn(n, n, dtype=torch.complex64, device=device, generator=gen)
+                / n
+            )
+        samples = {"local": [], "split": []}
+        retained = {}
+        for i in range(12):
+            for mode in (("local", "split") if i % 2 == 0 else ("split", "local")):
+                dist.barrier()
+                torch.cuda.synchronize(device)
+                start = time.perf_counter()
+                if mode == "split":
+                    block = (
+                        a[:, k:].contiguous()
+                        if rank == 0
+                        else torch.empty(n, k, dtype=torch.complex64, device=device)
+                    )
+                    dist.broadcast(torch.view_as_real(block), src=0)
+                    part = (a[:, :k] if rank == 0 else block).to(torch.complex128)
+                    gram = part @ part.mH
+                    dist.reduce(torch.view_as_real(gram), dst=0)
+                if rank == 0:
+                    work = a.to(torch.complex128)
+                    if mode == "local":
+                        gram = work @ work.mH
+                    eigen, vectors = torch.linalg.eigh(gram)
+                    left = vectors[:, -k:].flip(1)
+                    right = left.mH @ work
+                    spectrum = eigen.flip(0).clamp_min(0).sqrt().float()
+                    result = left.cfloat(), right.cfloat(), spectrum
+                torch.cuda.synchronize(device)
+                ms = (time.perf_counter() - start) * 1000
+                duration = torch.tensor(ms, dtype=torch.float64, device=device)
+                dist.all_reduce(duration, op=dist.ReduceOp.MAX)
+                if i >= 2:
+                    samples[mode].append(duration.item())
+                if i == 11 and rank == 0:
+                    retained[mode] = result[0] @ result[1]
+        if not rank:
+            error = (
+                (retained["local"] - retained["split"]).norm()
+                / retained["local"].norm()
+            ).item()
+            print(
+                "MPS_GRAM "
+                + json.dumps(
+                    dict(
+                        device=torch.cuda.get_device_name(device),
+                        n=n,
+                        relative_error=error,
+                        samples_ms=samples,
+                        world_size=2,
+                        local_world_size=2,
+                        node_count=1,
+                        scalability_claim_allowed=False,
+                        distribution_semantics="column partition of Gram product only",
+                        blockers=["synthetic microbenchmark"],
+                    )
+                ),
+                flush=True,
+            )
+        dist.barrier()

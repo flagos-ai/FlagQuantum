@@ -205,7 +205,10 @@ class _TruncationSweep:
         right = left + 1
         width = 2 * min(self.bonds[left], self.bonds[right + 1])
         self.bonds[right] = min(self.cap, width)
-        self.identity = local_exact and not product and width <= self.cap
+        # At small caps the identity allocations offset the saved QR calls.
+        self.identity = (
+            local_exact and self.cap >= 64 and not product and width <= self.cap
+        )
         if self.identity and self.bonds[left] > self.bonds[right + 1]:
             # A right identity keeps the weights on the left site. A unitary
             # acting entirely in the right-isometric suffix preserves its

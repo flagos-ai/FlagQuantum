@@ -228,6 +228,8 @@ def apply_rank_local_mps_instruction(
             or (config.max_bond is not None and rank > config.max_bond)
         ):
             raise ValueError("identity gauges require a single exact inference split")
+        # The smaller axis spans the whole thin bond. Its identity and
+        # the contracted pair give an exact split without a basis change.
         eye = torch.eye(rank, dtype=pair.dtype, device=pair.device)
         a, b = (eye, pair) if rows <= cols else (pair, eye)
         return (a.reshape(1, rows // 2, 2, rank), b.reshape(1, rank, 2, cols // 2)), {
