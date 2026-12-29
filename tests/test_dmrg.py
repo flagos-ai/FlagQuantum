@@ -1,0 +1,207 @@
+"""End-to-end single-device two-site DMRG checks."""
+
+import json
+import sys
+from pathlib import Path
+
+import pytest
+import torch
+
+import flagquantum as fq
+from flagquantum.algorithms.many_body.spin import (
+    heisenberg_chain_hamiltonian,
+    transverse_field_ising,
+)
+from flagquantum.algorithms.primitives.hamiltonian import Hamiltonian, pauli_term
+from flagquantum.simulation.mps.state import MPSState
+
+pytestmark = pytest.mark.integration
+
+
+def test_singlet_workflow() -> None:
+    h = heisenberg_chain_hamiltonian(2)
+    result = fq.experimental.simulation.run_dmrg(h, n_qubits=2, max_bond=4)
+    assert result.converged
+    assert result.energy == pytest.approx(-3.0, abs=1e-10)
+    assert result.energy_variance < 1e-18
+    assert result.sweeps == len(result.energy_history)
+    assert "run_dmrg" not in fq.__all__
+    metadata = result.to_dict()
+    assert "state" not in metadata
+    assert metadata["distribution_semantics"] == "single_device_fast_path"
+    assert not metadata["scalability_claim_allowed"]
+    json.dumps(metadata, allow_nan=False)
+
+
+@pytest.mark.parametrize(
+    "h",
+    [
+        transverse_field_ising(6, field=0.7),
+        heisenberg_chain_hamiltonian(6),
+        heisenberg_chain_hamiltonian(8, anisotropy=0.7, field=0.1),
+        Hamiltonian(
+            [
+                pauli_term(0.3, "I", 0),
+                pauli_term(-0.6, "YX", (0, 1)),
+                pauli_term(0.4, "YZ", (1, 2)),
+                pauli_term(0.2, "Y", 2),
+            ]
+        ),
+    ],
+)
+def test_dense_reference_and_no_dense_solver(
+    h: Hamiltonian, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    reference = h.ground_energy().item()
+
+    def reject(*args: object, **kwargs: object) -> None:
+        pytest.fail("DMRG must not materialize a global state or Hamiltonian")
+
+    monkeypatch.setattr(MPSState, "to_statevector", reject)
+    monkeypatch.setattr(Hamiltonian, "matrix", reject)
+    result = fq.experimental.simulation.run_dmrg(h, n_qubits=h.n_qubits, max_bond=16)
+    assert result.converged
+    assert result.energy == pytest.approx(reference, abs=1e-9)
+    assert result.energy_variance < 1e-15
+    assert result.state.mixed_canonical_residual() < 1e-10
+    assert result.state.orthogonality_center == 0
+    assert result.residual_history[-1] <= result.local_tolerance
+
+
+def test_truncation_and_variance_measure_returned_state() -> None:
+    h = transverse_field_ising(6, field=0.7)
+    result = fq.experimental.simulation.run_dmrg(h, n_qubits=6, max_bond=2)
+    assert result.maximum_bond_dimension == 2
+    assert sum(result.discarded_weights) > 0
+    psi = result.state.to_statevector().flatten()
+    torch.testing.assert_close(psi.norm(), psi.real.new_tensor(1.0))
+    applied = h.matrix() @ psi
+    assert result.energy == pytest.approx(
+        torch.vdot(psi, applied).real.item(), abs=1e-12
+    )
+    assert result.energy_variance == pytest.approx(
+        (applied - result.energy * psi).norm().square().item(), abs=1e-12
+    )
+    assert result.energy_variance > 1e-4
+    assert result.energy > h.ground_energy().item()
+
+
+def test_warm_start_preserves_input_and_global_rng() -> None:
+    h = heisenberg_chain_hamiltonian(4)
+    state = MPSState.zero(4, device="cpu", dtype=torch.complex128)
+    original = state.to_statevector().clone()
+    rng = torch.random.get_rng_state()
+    result = fq.experimental.simulation.run_dmrg(
+        h, n_qubits=4, initial_state=state, seed=123
+    )
+    assert result.energy == pytest.approx(h.ground_energy().item(), abs=1e-9)
+    torch.testing.assert_close(state.to_statevector(), original)
+    assert torch.equal(torch.random.get_rng_state(), rng)
+    assert result.state is not state
+
+
+def test_low_iteration_budget_does_not_claim_convergence() -> None:
+    result = fq.experimental.simulation.run_dmrg(
+        transverse_field_ising(4),
+        n_qubits=4,
+        max_iterations=1,
+        max_sweeps=2,
+        tolerance=100.0,
+    )
+    assert not result.converged
+    assert result.sweeps == 2
+    assert result.residual_history[-1] > result.local_tolerance
+
+
+def test_single_precision_and_zero_cutoff() -> None:
+    h = transverse_field_ising(4)
+    r = fq.experimental.simulation.run_dmrg(
+        h,
+        n_qubits=4,
+        dtype=torch.complex64,
+        cutoff=0.0,
+        tolerance=1e-5,
+        local_tolerance=1e-5,
+    )
+    assert r.energy == pytest.approx(h.ground_energy().item(), abs=1e-5)
+    assert r.precision == "complex64"
+    assert r.converged
+
+
+@pytest.mark.parametrize(
+    "h",
+    [
+        Hamiltonian([pauli_term(1.0, "XX", (0, 3))]),
+        Hamiltonian([pauli_term(1.0, "XYZ", (0, 1, 2))]),
+        Hamiltonian([pauli_term(1j, "Z", 1)]),
+        Hamiltonian([pauli_term(float("nan"), "Z", 0)]),
+        Hamiltonian([pauli_term(torch.tensor(1.0, requires_grad=True), "Z", 0)]),
+    ],
+)
+def test_reject_invalid_hamiltonian(h: Hamiltonian) -> None:
+    with pytest.raises(ValueError):
+        fq.experimental.simulation.run_dmrg(h, n_qubits=4)
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"max_sweeps": 0},
+        {"max_iterations": -1},
+        {"max_bond": True},
+        {"cutoff": 1.0},
+        {"tolerance": float("nan")},
+        {"local_tolerance": 0.0},
+        {"initial_state": "unknown"},
+        {"dtype": torch.float32},
+        {"device": "meta"},
+    ],
+)
+def test_reject_invalid_options(kwargs: dict[str, object]) -> None:
+    with pytest.raises(ValueError):
+        fq.experimental.simulation.run_dmrg(
+            transverse_field_ising(3), n_qubits=3, **kwargs
+        )
+
+
+def test_cli_reference_is_separate(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from benchmarks.runners.tn import benchmark_dmrg
+
+    output = tmp_path / "dmrg.json"
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["benchmark_dmrg", "--sites", "4", "--exact", "--output", str(output)],
+    )
+    benchmark_dmrg.main()
+    data = json.loads(output.read_text())
+    assert data["absolute_error"] < 1e-9
+    assert data["converged"] and data["actual_device"] == "cpu"
+    assert data["schema"] == "flagquantum.dmrg_benchmark.v1"
+
+
+def test_seeded_restart_and_nonzero_constant() -> None:
+    h = transverse_field_ising(4, field=0.7)
+    shifted = Hamiltonian([*h.terms, pauli_term(123.0, "I", 0)])
+    result = fq.experimental.simulation.run_dmrg(shifted, n_qubits=4, max_sweeps=1)
+    assert not result.converged
+    restarted = fq.experimental.simulation.run_dmrg(
+        shifted, n_qubits=4, initial_state=result.state
+    )
+    assert restarted.converged
+    assert restarted.energy == pytest.approx(123.0 + h.ground_energy().item(), abs=1e-9)
+    assert restarted.energy_variance < 1e-15
+
+
+@pytest.mark.gpu
+def test_cuda_matches_exact_energy() -> None:
+    if not torch.cuda.is_available():
+        pytest.skip("requires CUDA")
+    h = heisenberg_chain_hamiltonian(6)
+    result = fq.experimental.simulation.run_dmrg(
+        h, n_qubits=6, max_bond=8, device="cuda"
+    )
+    assert result.converged and result.state.device.type == "cuda"
+    assert result.energy == pytest.approx(h.ground_energy().item(), abs=1e-9)

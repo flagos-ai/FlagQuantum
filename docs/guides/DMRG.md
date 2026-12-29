@@ -40,3 +40,31 @@ adjacent two-site terms on an open chain. Use CPU or one CUDA device,
 `tolerance=1e-5` and `local_tolerance=1e-5` and check residuals against the
 energy scale. Gradients, batching, arbitrary long-range interactions and
 distributed execution are unsupported. The experimental API may change.
+
+## Reproduce a reference check
+
+From the source checkout, run the following CPU command. The optional
+reference diagonalizes a separate small Hamiltonian after timing the solver.
+
+```sh
+python -m benchmarks.runners.tn.benchmark_dmrg --model heisenberg --sites 8 --bond 16 --exact --output /tmp/dmrg.json
+```
+
+For longer open Ising chains with coupling 1 and field 0.7, the free-fermion
+ground energy is minus the sum of the singular values of the bidiagonal
+matrix with diagonal 0.7 and upper diagonal 1. This provides an independent
+check without a matrix of dimension two to the power of the chain length.
+
+```python
+import torch
+import flagquantum as fq
+from flagquantum.algorithms import transverse_field_ising
+
+n = 16
+h = transverse_field_ising(n, field=0.7)
+result = fq.experimental.simulation.run_dmrg(h, n_qubits=n, max_bond=32)
+b = 0.7 * torch.eye(n, dtype=torch.float64)
+b.diagonal(1).fill_(1.0)
+reference = -torch.linalg.svdvals(b).sum().item()
+print(result.converged, abs(result.energy - reference))
+```
