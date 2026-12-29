@@ -344,7 +344,19 @@ def test_prepared_chain_rebinds_crossing_controls_and_gradients() -> None:
         plan, count = cone.bind_expectation()
         assert sum(n.name.endswith(":prepared") for n in plan.nodes[:count]) == 4
         assert sum(n.name.endswith(":crossing") for n in plan.nodes[:count]) == 12
-        actual = plan.contract().real.sum()
+        labels = _default_sliced_labels(plan, slice_count=2, world_size=4)
+        ordinary = automatic_training_cuts(plan, labels, materialize=True)
+        cuts = automatic_training_cuts(plan, labels, materialize=True, chain=True)
+        assert (
+            cuts is not ordinary and len(cuts.contraction_path) == len(plan.nodes) - 1
+        )
+        assert cuts.n_slices == 4
+        assert cuts.peak_size < ordinary.peak_size
+        assert (
+            automatic_training_cuts(plan, labels, materialize=True, chain=True) is cuts
+        )
+        actual = plan.contract_slicing_plan(cuts).real.sum()
+        torch.testing.assert_close(actual, plan.contract().real.sum())
         expected = build(False).expectation_ps(z=list(range(8))).real.sum()
         torch.testing.assert_close(actual, expected)
         torch.testing.assert_close(

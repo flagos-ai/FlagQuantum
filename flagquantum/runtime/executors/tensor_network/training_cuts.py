@@ -790,9 +790,10 @@ def automatic_training_cuts(
     labels: tuple[int, ...],
     *,
     materialize: bool = False,
+    chain: bool = False,
 ) -> TensorNetworkSlicingPlan:
     """Reuse the last projected path without retaining the gate tensors."""
-    key = (plan.n_qubits, plan.bsz, plan.output_labels, labels, materialize)
+    key = (plan.n_qubits, plan.bsz, plan.output_labels, labels, materialize, chain)
     cached = _last_cuts.get()
     # Compare one input at a time. Materializing thousands of temporary
     # tuples on every hit can stall a rank before the next collective.
@@ -806,7 +807,7 @@ def automatic_training_cuts(
         )
     ):
         return cached[2]
-    selected = _grid_cuts(plan, labels)
+    selected = _grid_cuts(plan, labels, chain=chain)
     if selected is None:
         selected = _wide_training_cuts(plan, labels)
     if selected is None:
@@ -860,6 +861,7 @@ def _grid_cuts(
     labels: tuple[int, ...],
     *,
     stage_seed: bool = False,
+    chain: bool = False,
 ) -> TensorNetworkSlicingPlan | None:
     """Project exposed control bonds directly without a general tree search.
 
@@ -869,11 +871,13 @@ def _grid_cuts(
     """
     if (
         len(labels) not in (2, 3)
-        or len(plan.nodes) <= min(_GENERAL_NODE_LIMIT, _SWEEP_NODE_LIMIT)
+        or (
+            not chain and len(plan.nodes) <= min(_GENERAL_NODE_LIMIT, _SWEEP_NODE_LIMIT)
+        )
         or not any(x.name.endswith(":crossing") for x in plan.nodes)
     ):
         return None
-    sweep = paired_row_sweep(plan)
+    sweep = paired_row_sweep(plan, chain=chain)
     if not sweep:
         return None
     layout = _training_layout(plan.nodes)

@@ -105,8 +105,10 @@ def diagonal_sweep(
 
 def paired_row_sweep(
     plan: TensorNetworkExpectationPlan,
+    *,
+    chain: bool = False,
 ) -> tuple[PairContractionStep, ...]:
-    """Order a folded square grid by column within each pair of rows.
+    """Group adjacent chain sites or columns within each pair of grid rows.
 
     The cone binder orders single-site gates before fused gates. Recover
     qubit positions in ascending output-label order, then group the ket,
@@ -114,9 +116,9 @@ def paired_row_sweep(
     Contractions and their scores always use the original labels.
     """
     width = plan.n_qubits
-    side = isqrt(width)
+    side = width if chain else isqrt(width)
     nodes = plan.nodes
-    if side < 2 or side % 2 or side * side != width:
+    if side < 2 or side % 2 or (not chain and side * side != width):
         return ()
     split = next(
         (i for i, node in enumerate(nodes) if node.name == "batch_identity"), -1
@@ -193,7 +195,7 @@ def paired_row_sweep(
     columns: list[list[int]] = [[] for _ in range(width // 2)]
     for i, slot in enumerate(slots):
         row, col = divmod(slot, side)
-        columns[(row // 2) * side + col].append(i)
+        columns[slot // 2 if chain else (row // 2) * side + col].append(i)
     active = _LiveOperands(len(nodes))
 
     def merge(group: list[int]) -> int:
@@ -202,7 +204,12 @@ def paired_row_sweep(
             first = active.merge(first, other)
         return first
 
-    if prepared:
+    if chain:
+        if not prepared or not all(columns):
+            return ()
+        for column in columns:
+            column.sort(key=slots.__getitem__)
+    elif prepared:
         # Keep each qubit together and alternate the leading column of
         # successive 2x2 cells. Snake across row pairs so the next cell
         # touches the previous one even at a row boundary.

@@ -478,8 +478,16 @@ def train_distributed_tensor_network(
         )
     )
     if automatic:
+        # A deep open chain exposes at least four CX gates per site
+        # on average after folding. Keep shallow plans on the usual path.
+        deep_chain = (
+            cone is not None
+            and cone.chain
+            and sum(op.name == "cx" for op in cone.program.instructions)
+            >= 4 * expectation.n_qubits
+        )
         slicing = automatic_training_cuts(
-            expectation, labels, materialize=cone is not None
+            expectation, labels, materialize=cone is not None, chain=deep_chain
         )
     else:
         slicing = expectation.slicing_plan(sliced_labels=labels)
