@@ -328,3 +328,98 @@ def test_paired_identity_binds_rank_order_and_recovery(tmp_path: Path) -> None:
         with pytest.raises(ValueError, match="invalid paired"):
             read()
         point = original
+
+
+@pytest.mark.parametrize("world", [1, 2, 4, 8, 16])
+def test_forward_series_preserves_frozen_runner_and_transport_check(world: int) -> None:
+    source, output = Path("/nfs/fq-mps-capacity-test"), Path("/nfs/test-out")
+    for node in range(2 if world == 16 else 1):
+        args = (world, node, source, output, "10.1.15.172", 29640)
+        cmd = series.point_command(*args, forward_series=True)
+        assert cmd[-3:] == [
+            str(source / "benchmarks/mps_forward_strong_scaling.py"),
+            "--output",
+            str(output / f"world-{world}.json"),
+        ]
+        assert cmd[cmd.index("--node-rank") + 1] == str(node)
+        assert series.point_command(
+            *args, forward_series=True, transport_check=True
+        ) == series.point_command(*args, transport_check=True)
+
+
+@pytest.mark.parametrize("field,value", [("memory_mib", "257"), ("utilization", "1")])
+def test_busy_pair_is_rechecked_before_launch(
+    monkeypatch: pytest.MonkeyPatch, field: str, value: str
+) -> None:
+    idle = [{"memory_mib": "256", "utilization": "0"} for _ in range(8)]
+    busy = [*idle[:-1], {**idle[-1], field: value}]
+    clock = [0.0]
+
+    def inventory(peer: str | None = None) -> list[dict[str, str]]:
+        return busy if peer and clock[0] < 60 else idle
+
+    def sleep(seconds: float) -> None:
+        clock[0] += seconds
+
+    monkeypatch.setattr(series, "_inventory", inventory)
+    monkeypatch.setattr(series.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(series.time, "sleep", sleep)
+    with pytest.raises(SystemExit, match="sixteen idle"):
+        series._idle_pair("peer", wait_seconds=0)
+    with pytest.raises(SystemExit, match="sixteen idle"):
+        series._idle_pair("peer", wait_seconds=5)
+    assert clock == [5.0]
+    assert series._idle_pair("peer", wait_seconds=300) == [idle, idle]
+    assert clock == [65.0]
+    monkeypatch.setattr(series, "_inventory", lambda peer=None: idle[:-1])
+    with pytest.raises(SystemExit, match="eight GPUs per host"):
+        series._idle_pair("peer", wait_seconds=300)
+    assert clock == [65.0]
+
+
+def test_forward_install_is_confined_to_temporary_interpreter(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from unittest.mock import patch
+
+    monkeypatch.setenv("FORWARD_WHEELS", "/example/wheels")
+    with patch.object(series.subprocess, "run") as run:
+        with series._comparison_python() as python:
+            folder = Path(python).parent.parent
+            assert folder.is_dir()
+            create, install = run.call_args_list
+            assert create.args[0] == [
+                series.sys.executable,
+                "-m",
+                "venv",
+                "--system-site-packages",
+                str(folder),
+            ]
+            assert install.args[0][:4] == [python, "-m", "pip", "install"]
+            assert "--only-binary=:all:" in install.args[0]
+            assert install.args[0][-1] == "cuquantum-python-cu13==26.12.0"
+            assert create.kwargs["check"] and install.kwargs["check"]
+            assert install.args[0][-4:-1] == [
+                "--no-index",
+                "--find-links",
+                "/example/wheels",
+            ]
+        assert not folder.exists()
+
+
+def test_comparison_timeout_keeps_completed_points_and_fails(tmp_path: Path) -> None:
+    import hashlib
+
+    point = tmp_path / "world-16.json"
+    point.write_bytes(b"{}")
+    digest = tmp_path / "raw-digests.json"
+    digest.write_text("stale")
+    with (
+        pytest.raises(subprocess.TimeoutExpired),
+        series._record_digests(tmp_path, "revision"),
+    ):
+        raise subprocess.TimeoutExpired(["pip"], 2700)
+    assert json.loads(digest.read_text()) == {
+        "commit": "revision",
+        "sha256": {point.name: hashlib.sha256(point.read_bytes()).hexdigest()},
+    }
