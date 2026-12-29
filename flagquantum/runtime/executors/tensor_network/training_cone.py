@@ -449,6 +449,31 @@ def _trace_targets(
     return replace(plan, nodes=tuple(nodes), path=())
 
 
+def _bounded_chain(ir: CircuitIR) -> bool:
+    """Recognize full rotation rows alternating even and odd CX matchings.
+
+    The folded cone saves relatively few gates on an open chain, but each
+    spatial cut crosses at most five controls per side. Bound the schedule
+    as well so the reduced plan can use packed replay.
+    """
+    width = ir.n_wires
+    if width % 2 or len(ir.instructions) > _SWEEP_NODE_LIMIT:
+        return False
+    gates = iter(ir.instructions)
+    for layer in range(10):
+        for wire in range(width):
+            op = next(gates, None)
+            if op is None:
+                return wire == 0 and layer >= 6
+            if op.wires != (wire,):
+                return False
+        for wire in range(layer % 2, width - 1, 2):
+            op = next(gates, None)
+            if op is None or op.name != "cx" or op.wires != (wire, wire + 1):
+                return False
+    return next(gates, None) is None
+
+
 def training_cone(source: Any, axes: _Axes, world_size: int) -> TrainingCone | None:
     """Cancel disjoint unitaries against their adjoints from output to input."""
     if (
@@ -536,7 +561,9 @@ def training_cone(source: Any, axes: _Axes, world_size: int) -> TrainingCone | N
     if rotations < max(2, (world_size - 1).bit_length()) or not omitted:
         return None
     if folded:
-        if 5 * len(kept) > 4 * len(ir.instructions):
+        if 5 * len(kept) > 4 * len(ir.instructions) and not (
+            device.type == "cuda" and len(active) == ir.n_wires and _bounded_chain(ir)
+        ):
             return None
     elif 2 * len(kept) > len(ir.instructions) or len(active) == ir.n_wires:
         return None

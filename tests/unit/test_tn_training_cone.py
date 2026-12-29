@@ -280,3 +280,31 @@ def test_traced_cx_targets_preserve_complex_pullback(
                 angles[28].add_(0.19)
     finally:
         _last_rotations.reset(token)
+
+
+@pytest.mark.parametrize("depth", [6, 7, 8, 9, 10])
+def test_bounded_chain_requires_complete_alternating_matchings(
+    depth: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from dataclasses import replace
+
+    from flagquantum.core.ir.circuit import ensure_circuit_ir
+    from flagquantum.runtime.executors.tensor_network import training_cone as cones
+
+    width = 32
+    c = fq.Circuit(width, device="cpu", dtype=torch.complex128)
+    for layer in range(depth):
+        for i in range(width):
+            (c.ry, c.rx, c.rz)[(layer + i) % 3](i, theta=_rotation(0.04))
+        for i in range(layer % 2, width - 1, 2):
+            c.cx(i, i + 1)
+    ir = ensure_circuit_ir(c)
+    assert cones._bounded_chain(ir)
+    assert not cones._bounded_chain(replace(ir, instructions=ir.instructions[:-1]))
+    instructions = list(ir.instructions)
+    instructions[width] = replace(instructions[width], wires=(0, 2))
+    assert not cones._bounded_chain(replace(ir, instructions=tuple(instructions)))
+    c.cx(0, width - 1)
+    assert not cones._bounded_chain(ensure_circuit_ir(c))
+    monkeypatch.setattr(cones, "_SWEEP_NODE_LIMIT", len(ir.instructions) - 1)
+    assert not cones._bounded_chain(ir)
