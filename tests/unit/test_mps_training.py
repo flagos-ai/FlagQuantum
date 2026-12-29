@@ -1024,3 +1024,63 @@ def test_generated_runs_match_per_site_checkpoint(total: int, bond: int) -> None
             }
             payloads.append(json.loads(json.dumps(runs)))
         assert _descriptor_digest(payloads) == expected
+
+
+def test_generated_digest_hits_still_process_votes_and_remote_changes() -> None:
+    from flagquantum.runtime.executors.mps.records import _StaticTapeCache
+    from flagquantum.runtime.executors.mps.training_records import (
+        _generated_descriptors,
+        _generated_digest,
+        _training_descriptor_digest,
+        _with_zero_signature,
+    )
+
+    owners = (tuple(range(512)), tuple(range(512, 1024)))
+    cache = _StaticTapeCache()
+    cache.zero_gradients = frozenset({2})
+    left, right = (_generated_descriptors(sites, 1024, 2, 4)[1] for sites in owners)
+    voted = _with_zero_signature(left, cache)
+    expected = _descriptor_digest((left, right))
+    _generated_digest.cache_clear()
+    try:
+        assert (
+            _training_descriptor_digest(
+                (voted, _with_zero_signature(right, cache)), owners, cache
+            )
+            == expected
+        )
+        assert cache.zero_gradients
+        assert _training_descriptor_digest((voted, right), owners, cache) == expected
+        assert not cache.zero_gradients
+        assert _generated_digest.cache_info().hits == 1
+        for batch in range(3, 22):
+            right[0][2]["shape"] = [batch, 4, 2, 4]
+            actual = _training_descriptor_digest((left, right), owners, None)
+            assert actual == _descriptor_digest((left, right))
+            assert actual != expected
+        assert _generated_digest.cache_info().currsize == 16
+        assert _generated_digest.cache_info().misses == 20
+    finally:
+        _generated_digest.cache_clear()
+
+
+def test_generated_digest_excludes_explicit_and_noninteger_shapes() -> None:
+    from flagquantum.runtime.executors.mps.training_records import (
+        _generated_descriptors,
+        _generated_digest,
+        _training_descriptor_digest,
+    )
+
+    owners = (tuple(range(1024)),)
+    _, runs = _generated_descriptors(owners[0], 1024, 1, 1)
+    before = _generated_digest.cache_info()
+    for descriptor in (
+        {**runs[0][2], "shape": [1.0, 1, 2, 1]},
+        {**runs[0][2], "extra": "v2"},
+        {"shape": [1, 1, 2, 1], "dtype": "torch.complex64", "sha256": "a" * 64},
+    ):
+        rows = ([(0, 1024, descriptor)],)
+        assert _training_descriptor_digest(rows, owners, None) == _descriptor_digest(
+            rows
+        )
+    assert _generated_digest.cache_info() == before

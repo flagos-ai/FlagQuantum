@@ -8,6 +8,7 @@ import json
 import math
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import asdict, dataclass
+from functools import lru_cache
 from itertools import pairwise
 from typing import Any
 
@@ -152,7 +153,43 @@ def _training_descriptor_digest(
         ):
             cache.initial_shapes = _contract_shapes(descriptors, ownership)
         gathered = descriptors
+    # Reuse only the pure expansion after all collective votes. For short
+    # chains the extra key construction can cost as much as the digest.
+    if ownership[-1][-1] >= 1023 and len(gathered) <= 64:
+        runs = []
+        for row in gathered:
+            if not isinstance(row, list) or not 1 <= len(row) <= 3:
+                return _descriptor_digest(gathered)
+            for start, stop, desc in row:
+                shape = desc.get("shape")
+                if (
+                    len(desc) != 2
+                    or desc.get("initializer") != "flagquantum_rank_owned_mps_v1"
+                    or not isinstance(shape, (tuple, list))
+                    or len(shape) != 4
+                    or any(type(dim) is not int for dim in shape)
+                ):
+                    return _descriptor_digest(gathered)
+                runs.append((start, stop, tuple(shape)))
+        return _generated_digest(tuple(runs))
     return _descriptor_digest(gathered)
+
+
+@lru_cache(maxsize=16)
+def _generated_digest(runs: tuple[tuple[int, int, tuple[int, ...]], ...]) -> str:
+    """Cache immutable shape runs in rank order, never tensors or training state."""
+    return _descriptor_digest(
+        [
+            [
+                (
+                    start,
+                    stop,
+                    {"shape": shape, "initializer": "flagquantum_rank_owned_mps_v1"},
+                )
+                for start, stop, shape in runs
+            ]
+        ]
+    )
 
 
 def _tensor_digest(
