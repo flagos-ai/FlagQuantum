@@ -5,6 +5,7 @@ from __future__ import annotations
 import struct
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from itertools import pairwise
 from math import isfinite, prod
 from typing import Any
 
@@ -250,7 +251,7 @@ def global_mps_bond_dimensions(state: RankOwnedMPSState) -> tuple[int, ...]:
     return _reduce_accounting(state, _local_bond_dimensions(state))
 
 
-_EXACT_METHODS = ("qr", "exact_autograd")
+_EXACT_METHODS = ("qr", "exact_autograd", "identity_left_gauge", "identity_right_gauge")
 _EXACT_SOURCES = ("rank_local_gate", "rank_boundary_gate")
 _EXACT_KEYS = {"rank", "original_rank", "bond", "source", "method", "discarded_weight"}
 
@@ -491,6 +492,45 @@ def plan_pauli_product_splits(
         else:
             dims[cut] = 2 * outer
     return splits
+
+
+def _balance_sweep_storage(
+    ownership: tuple[tuple[int, ...], ...], cap: int
+) -> tuple[tuple[int, ...], ...]:
+    """Balance final tensor storage without moving cuts across tapered ends."""
+    world = len(ownership)
+    sites = ownership[-1][-1] + 1
+    edge = (cap - 1).bit_length()
+    if world <= 2 or edge == 0 or sites <= 2 * edge + 1:
+        return ownership
+
+    # Each complete sweep doubles interior bonds until the cap. The
+    # physical ends bound bond i by 2**min(i, sites-i). A site weighs
+    # the product of its two bonds up to a common physical dimension.
+    prefix = [0]
+    prev = 1
+    for i in range(1, sites + 1):
+        bond = min(cap, 1 << min(i, sites - i, edge))
+        prefix.append(prefix[-1] + prev * bond)
+        prev = bond
+
+    cuts = [part[0] for part in ownership] + [sites]
+    candidate = cuts.copy()
+    # Only move cuts with saturated bonds on both sides, so each
+    # crossing exchanges the same shapes throughout the sweeps.
+    for rank, cut in enumerate(cuts[1:-1], 1):
+        if edge < cut < sites - edge:
+            target = (prefix[-1] * rank / world - prefix[edge]) / (cap * cap)
+            candidate[rank] = min(sites - edge - 1, edge + max(1, round(target)))
+
+    def largest(bounds: list[int]) -> int:
+        return max(prefix[b] - prefix[a] for a, b in pairwise(bounds))
+
+    if any(a >= b for a, b in pairwise(candidate)):
+        return ownership
+    if largest(candidate) >= largest(cuts):
+        return ownership
+    return tuple(tuple(range(a, b)) for a, b in pairwise(candidate))
 
 
 def _plan_mps_rebalance(

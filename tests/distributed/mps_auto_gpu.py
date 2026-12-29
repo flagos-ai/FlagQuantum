@@ -4,11 +4,13 @@ import json
 import random
 import statistics
 import time
+from collections import Counter
 
 import torch
 import torch.distributed as dist
 
 from flagquantum.circuit import Circuit
+from flagquantum.runtime.executors.mps import forward
 from flagquantum.runtime.executors.mps.forward import (
     execute_torch_distributed_mps_forward as execute,
 )
@@ -32,9 +34,16 @@ def compare(device):
     rank, world = dist.get_rank(), dist.get_world_size()
     single = dist.new_group([0])
     gpu = device.type == "cuda"
+    current = forward._TruncationSweep
+
+    class DirectQR(current):
+        def prepare(self, state, left, product=False, *, local_exact=False):
+            return super().prepare(state, left, product, local_exact=False)
+
     for n, depth, cap in [
         (32, 6, 16),
-        (64, 7, 32),
+        (32, 7, 32),
+        (16, 9, 64),
         (32, 9, 128),
         (20, 13, 256),
         (20, 13, 512),
@@ -52,11 +61,14 @@ def compare(device):
                     q, q + 1, torch.tensor(rng.uniform(1.1, 2.0), device=device)
                 )
         ir = circuit.to_ir()
-        samples = {1: [], world: []}
+        samples = {m: [] for m in ("qr", "identity", "single")}
         states = {}
         stats = {}
         for i in range(8):
-            for w in ((1, world) if i % 2 == 0 else (world, 1)):
+            modes = ("qr", "identity", "single")
+            for m in (modes if i % 2 == 0 else modes[::-1]):
+                w = 1 if m == "single" else world
+                forward._TruncationSweep = DirectQR if m == "qr" else current
                 dist.barrier()
                 if rank >= w:
                     continue
@@ -81,7 +93,7 @@ def compare(device):
                 latency = torch.tensor(ms, device=device, dtype=torch.float64)
                 dist.all_reduce(latency, op=dist.ReduceOp.MAX, group=group)
                 if i >= 2:
-                    samples[w].append(latency.item())
+                    samples[m].append(latency.item())
                 if i == 7:
                     s = r.summary()
                     counts = mps_gram_eigh_stats()
@@ -99,10 +111,10 @@ def compare(device):
                     dist.all_gather(traffic, row, group=group)
                     state = gather_mps_for_validation(r)
                     if not rank:
-                        states[w] = [
+                        states[m] = [
                             a[0].cpu().to(torch.complex128) for a in state.tensors
                         ]
-                        stats[w] = dict(
+                        stats[m] = dict(
                             world_size=w,
                             local_world_size=w,
                             node_count=1,
@@ -112,19 +124,27 @@ def compare(device):
                             peak_messages_bytes_selected_fallback=[
                                 a.tolist() for a in traffic
                             ],
-                            median_ms=statistics.median(samples[w]),
-                            samples_ms=samples[w],
+                            median_ms=statistics.median(samples[m]),
+                            samples_ms=samples[m],
                             alignment_steps=r.alignment_steps,
+                            methods=dict(
+                                Counter(rec["method"] for rec in r.truncation_records)
+                            ),
+                            residual=r.canonicalization.residual,
                             scalability_claim_allowed=False,
                             blockers=["single-host development comparison"],
                         )
                     del state
                 del r
         if not rank:
-            a, b = states[1], states[world]
+            a, b = states["qr"], states["identity"]
+            c = states["single"]
+            single_loss = 1 - abs(inner(c, b)) ** 2 / (
+                inner(c, c).real * inner(b, b).real
+            )
             loss = 1 - abs(inner(a, b)) ** 2 / (inner(a, a).real * inner(b, b).real)
             print(
-                "MPS_STRONG "
+                "MPS_IDENTITY "
                 + json.dumps(
                     dict(
                         device=torch.cuda.get_device_name(device) if gpu else "cpu",
@@ -134,13 +154,16 @@ def compare(device):
                         cap=cap,
                         stats=stats,
                         infidelity=loss,
-                        speedup=stats[1]["median_ms"] / stats[world]["median_ms"],
+                        speedup=stats["qr"]["median_ms"]
+                        / stats["identity"]["median_ms"],
+                        single_loss=single_loss,
                     ),
                     allow_nan=False,
                 ),
                 flush=True,
             )
         dist.barrier()
+    forward._TruncationSweep = current
     if not rank:
         dist.destroy_process_group(single)
 

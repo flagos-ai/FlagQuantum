@@ -174,6 +174,7 @@ class _TruncationSweep:
         self.cap = cap
         self.transport = transport
         self.first = self.last = 0
+        self.identity = False
         self.messages = self.bytes = self.steps = 0
 
     def product_prefix(self, cuts: list[tuple[int, int]]) -> dict[int, int]:
@@ -194,11 +195,24 @@ class _TruncationSweep:
         return splits
 
     def prepare(
-        self, state: RankOwnedMPSState, left: int, product: bool = False
+        self,
+        state: RankOwnedMPSState,
+        left: int,
+        product: bool = False,
+        *,
+        local_exact: bool = False,
     ) -> None:
         right = left + 1
         width = 2 * min(self.bonds[left], self.bonds[right + 1])
         self.bonds[right] = min(self.cap, width)
+        self.identity = local_exact and not product and width <= self.cap
+        if self.identity and self.bonds[left] > self.bonds[right + 1]:
+            # A right identity keeps the weights on the left site. A unitary
+            # acting entirely in the right-isometric suffix preserves its
+            # row isometry, so the unresolved interval need not move.
+            if left >= self.last:
+                return
+            self.identity = False
         if width > self.cap:
             owned = state.ownership[state.rank]
             start, end = owned[0], owned[-1]
