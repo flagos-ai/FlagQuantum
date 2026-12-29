@@ -382,6 +382,15 @@ Only first derivatives are supported. Autograd retains intermediate RK
 states, so the forward memory estimate can substantially understate training
 memory. Check peak allocation on a short trajectory before longer runs.
 
+To lower training memory, pass `gradient_checkpointing=True` to
+`DQME(shard_hierarchy=True, ...)` on every rank. The default is off.
+This retains interval boundaries and recomputes RK stages in backward,
+including their forward halo exchanges. The plan reports those extra
+calls as `communication["recompute_exchanges"]`, separately from the
+reverse exchanges. Storage still grows with the number of intervals.
+This does not create a restart file. Try the training example with
+`--checkpoint` and compare peak memory and step time on your model.
+
 For a fixed two-qubit model with ten bath modes, compare single-device
 and sharded forward dynamics on two visible GPUs with
 

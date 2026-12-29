@@ -134,6 +134,7 @@ def evolve_local(
     exchange: Callable[[torch.Tensor], Callable[[], torch.Tensor]],
     *,
     capture: Capture | None = None,
+    checkpointing: bool = False,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """Integrate owned rows only. Boundary data are refreshed at every RK stage."""
     gen = Generator(
@@ -176,7 +177,17 @@ def evolve_local(
     )
     physical = [state[0].clone()]
     for dt in intervals:
-        state = advance(state, dt)
+        if checkpointing:
+            from torch.utils.checkpoint import checkpoint, set_checkpoint_early_stop
+
+            # Replay every collective on every rank, even if only a subset
+            # of the interval's saved tensors is needed for a local gradient.
+            with set_checkpoint_early_stop(False):
+                state = checkpoint(
+                    advance, state, dt, use_reentrant=False, preserve_rng_state=False
+                )
+        else:
+            state = advance(state, dt)
         physical.append(state[0].clone())
     trajectory = torch.stack(physical)
     return trajectory, torch.isfinite(state).all() & torch.isfinite(trajectory).all()

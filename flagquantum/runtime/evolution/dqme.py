@@ -695,7 +695,10 @@ def plan_model(
     if sharded:
         from .sharded import prepare
 
-        prepared = replace(prepared, shard=prepare(problem, budget))
+        assert isinstance(config, DQME)
+        prepared = replace(
+            prepared, shard=prepare(problem, budget, config.gradient_checkpointing)
+        )
     if compression == "mps":
         assert isinstance(config, DQME)
         prepared = replace(

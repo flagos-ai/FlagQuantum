@@ -105,6 +105,9 @@ def main() -> None:
                 device=reduced.device, backend="nccl", process_group=dist.group.WORLD
             ):
                 payload["dqme_training"] = check_step(reduced.device)
+                payload["dqme_checkpointed"] = check_step(
+                    reduced.device, checkpointing=True
+                )
             payload["tn_training"] = measure_distributed_training(reduced.device)
             payload["tn_slices"] = measure_slices(reduced.device, distributed=True)
     finally:

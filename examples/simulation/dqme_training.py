@@ -1,7 +1,8 @@
 """Compare a sharded DQME optimization step with eager CPU and finite differences.
 
 Run torchrun --standalone --nproc-per-node=2 -m examples.simulation.dqme_training
-and append --cuda for NCCL.
+and append --cuda for NCCL or --checkpoint for interval recomputation.
+The two flags may be combined.
 """
 
 from __future__ import annotations
@@ -17,7 +18,9 @@ import flagquantum as fq
 d = fq.dynamics
 
 
-def solve(parameters: torch.Tensor, shard: bool) -> tuple[torch.Tensor, dict[str, Any]]:
+def solve(
+    parameters: torch.Tensor, shard: bool, checkpointing: bool = False
+) -> tuple[torch.Tensor, dict[str, Any]]:
     angle, bias, coupling, eta, decay, jump = parameters.unbind()
     x = parameters.new_tensor([[0, 1], [1, 0]])
     z = parameters.new_tensor([[1, 0], [0, -1]])
@@ -33,7 +36,9 @@ def solve(parameters: torch.Tensor, shard: bool) -> tuple[torch.Tensor, dict[str
     )
     result = fq.run(
         system,
-        solver=d.DQME(max_tier=3, shard_hierarchy=shard),
+        solver=d.DQME(
+            max_tier=3, shard_hierarchy=shard, gradient_checkpointing=checkpointing
+        ),
         initial_state=initial,
         times=[0.0, 0.02, 0.07, 0.12],
         options=fq.ExecutionOptions(
@@ -44,7 +49,7 @@ def solve(parameters: torch.Tensor, shard: bool) -> tuple[torch.Tensor, dict[str
     return rho[:, 0, 1].real.sum() + rho[-1, 1, 1].real, result.plan.to_dict()
 
 
-def check_step(device: torch.device) -> dict[str, Any]:
+def check_step(device: torch.device, checkpointing: bool = False) -> dict[str, Any]:
     """Participate on every rank of an existing distributed scope."""
     base = torch.tensor([0.31, 0.45, 0.8, 0.12, 0.9, 0.15], dtype=torch.float64)
     reference = base.clone().requires_grad_()
@@ -61,7 +66,7 @@ def check_step(device: torch.device) -> dict[str, Any]:
     parameters = torch.nn.Parameter(base.to(device).clone())
     optimizer = torch.optim.SGD([parameters], lr=0.01)
     optimizer.zero_grad(set_to_none=True)
-    loss, plan = solve(parameters, True)
+    loss, plan = solve(parameters, True, checkpointing)
     loss.backward()
     assert parameters.grad is not None
     actual = parameters.grad.detach().cpu()
@@ -86,4 +91,6 @@ if __name__ == "__main__":
     with fq.distributed(
         device="cuda" if cuda else "cpu", backend="nccl" if cuda else "gloo"
     ) as ctx:
-        print(json.dumps(check_step(ctx.device)), flush=True)
+        print(
+            json.dumps(check_step(ctx.device, "--checkpoint" in sys.argv)), flush=True
+        )

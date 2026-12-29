@@ -39,6 +39,7 @@ class Shard:
     block_bytes: int
     samples: int
     differentiable: bool
+    checkpointing: bool
 
     @property
     def local_bytes(self) -> int:
@@ -62,7 +63,11 @@ class Shard:
             halo_bytes=sum(p.incoming) * self.block_bytes,
             halo_exchange="async_overlap_local_generator",
             gradient_mode="first_order" if self.differentiable else "disabled",
+            gradient_checkpointing=self.checkpointing and self.differentiable,
             communication=dict(
+                recompute_exchanges=(
+                    calls if self.checkpointing and self.differentiable else 0
+                ),
                 backward_exchanges=calls if self.differentiable else 0,
                 backward_send_bytes=(
                     calls * sum(p.incoming) * self.block_bytes
@@ -88,7 +93,7 @@ class Shard:
         )
 
 
-def prepare(p: Problem, budget: int | None) -> Shard:
+def prepare(p: Problem, budget: int | None, checkpointing: bool) -> Shard:
     ctx = scope()
     block_bytes = p.initial.numel() * p.initial.element_size()
     # Reject impossible allocations before enumerating the hierarchy graph.
@@ -97,7 +102,7 @@ def prepare(p: Problem, budget: int | None) -> Shard:
     stop = ((ctx.rank + 1) * n + ctx.world_size - 1) // ctx.world_size
     check_memory(ctx, (stop - start) * block_bytes, budget)
     local = partition(p, ctx.rank, ctx.world_size)
-    return Shard(ctx, local, block_bytes, len(p.times), _live(p))
+    return Shard(ctx, local, block_bytes, len(p.times), _live(p), checkpointing)
 
 
 def _live(p: Problem) -> bool:
@@ -117,10 +122,21 @@ def check_memory(c: TorchDistributedContext, amount: int, budget: int | None) ->
         raise PlanningError("a hierarchy shard exceeds memory_limit_bytes")
 
 
-def _verify(p: Problem, c: TorchDistributedContext, cuda_graph: bool) -> None:
+def _verify(
+    p: Problem, c: TorchDistributedContext, cuda_graph: bool, checkpointing: bool
+) -> None:
     """Check identical physical inputs before variable-size collectives."""
     digest = hashlib.sha256(
-        str((p.mode_counts, p.max_tier, len(p.collapse), cuda_graph, _live(p))).encode()
+        str(
+            (
+                p.mode_counts,
+                p.max_tier,
+                len(p.collapse),
+                cuda_graph,
+                checkpointing,
+                _live(p),
+            )
+        ).encode()
     )
     for value in (
         p.times,
@@ -158,7 +174,7 @@ def run_shard(p: Problem, shard: Shard, *, cuda_graph: bool) -> torch.Tensor:
         )
     from .graph import capture_interval
 
-    _verify(p, ctx, cuda_graph)
+    _verify(p, ctx, cuda_graph, shard.checkpointing)
     differentiable = _live(p)
     if differentiable:
         if cuda_graph:
@@ -196,7 +212,11 @@ def run_shard(p: Problem, shard: Shard, *, cuda_graph: bool) -> torch.Tensor:
         return finish
 
     result, finite = evolve_local(
-        p, part, exchange, capture=capture_interval if cuda_graph else None
+        p,
+        part,
+        exchange,
+        capture=capture_interval if cuda_graph else None,
+        checkpointing=shard.checkpointing and differentiable,
     )
     valid = finite.to(torch.int32)
     dist.all_reduce(valid, op=dist.ReduceOp.MIN, group=group)

@@ -142,6 +142,7 @@ class DQME:
     max_bond: int | None = None
     cutoff: float | None = None
     shard_hierarchy: bool = False
+    gradient_checkpointing: bool = False
     cuda_graph: bool = False
     integrator: str | None = None
     solve_tolerance: float | None = None
@@ -159,6 +160,12 @@ class DQME:
             raise ValueError("cuda_graph requires direct DQME")
         if type(self.shard_hierarchy) is not bool:
             raise TypeError("shard_hierarchy must be boolean")
+        if type(self.gradient_checkpointing) is not bool:
+            raise TypeError("gradient_checkpointing must be boolean")
+        if self.gradient_checkpointing and (
+            not self.shard_hierarchy or self.cuda_graph
+        ):
+            raise ValueError("gradient_checkpointing requires eager hierarchy sharding")
         if self.compression == "mps" or self.shard_hierarchy:
             if (
                 self.path != "direct"

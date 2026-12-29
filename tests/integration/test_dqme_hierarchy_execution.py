@@ -153,6 +153,8 @@ def test_execution_guards():
         dict(compression="mps", cuda_graph=True),
         dict(compression="mps", max_bond=0),
         dict(max_bond=2),
+        dict(gradient_checkpointing=True),
+        dict(shard_hierarchy=True, gradient_checkpointing=True, cuda_graph=True),
         dict(compression="mps", cutoff=-1),
         dict(compression="mps", shard_hierarchy=True),
         dict(shard_hierarchy=True, store_hierarchy="all"),
@@ -209,3 +211,42 @@ def test_overlapped_stages_capture_variable_intervals(monkeypatch):
     torch.testing.assert_close(torch.stack(durations), problem.times.diff())
     assert events == ["launch", "local", "join"] * (8 * len(durations))
     torch.testing.assert_close(states, expected, atol=1e-11, rtol=0)
+
+
+def test_interval_checkpoint_replays_all_stages_and_retains_less():
+    from dataclasses import replace
+
+    problem = plan().problem
+    part = partition(problem, 0, 1)
+
+    def evaluate(checkpointing):
+        initial = problem.initial.detach().requires_grad_()
+        calls = []
+        saved = []
+
+        def exchange(payload):
+            calls.append(None)
+            return lambda: payload
+
+        def pack(tensor):
+            saved.append(tensor.numel() * tensor.element_size())
+            return tensor
+
+        with torch.autograd.graph.saved_tensors_hooks(pack, lambda x: x):
+            states, valid = evolve_local(
+                replace(problem, initial=initial),
+                part,
+                exchange,
+                checkpointing=checkpointing,
+            )
+        assert valid
+        forward = len(calls)
+        (gradient,) = torch.autograd.grad(states[-1, 0, 0].real, initial)
+        assert len(calls) == forward * (2 if checkpointing else 1)
+        return states.detach(), gradient, sum(saved)
+
+    expected, grad, baseline = evaluate(False)
+    actual, replay_grad, retained = evaluate(True)
+    torch.testing.assert_close(actual, expected)
+    torch.testing.assert_close(replay_grad, grad)
+    assert retained < baseline

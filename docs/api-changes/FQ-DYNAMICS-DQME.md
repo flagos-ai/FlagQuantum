@@ -148,3 +148,8 @@ Sharded eager RK4 supports first derivatives. Every rank must use matching
 gradient flags and run backward on the same loss inside the original group.
 The runtime combines gradients across shards. Rebuild the plan after each
 parameter update. MPS compression and CUDA graph replay remain forward only.
+
+For sharded eager training, opt into `gradient_checkpointing=True` on all
+ranks to trade retained RK intermediates for one extra forward exchange
+per stage during backward. The default is off. This option is independent
+of saving a hierarchy for later continuation.
