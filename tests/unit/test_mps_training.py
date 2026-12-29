@@ -921,3 +921,74 @@ def test_shape_run_fallback_keeps_irregular_layout_and_overwrite_order() -> None
         q: {**desc, "shape": [1, q + 1, 2, q + 2]} for q, desc in descriptors.items()
     }
     assert _group_tensor_digests(irregular) is irregular
+
+
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+def test_cpu_site_digest_respects_offset_flags_and_version(
+    dtype: torch.dtype, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from flagquantum.runtime.executors.mps import training_records as records
+
+    storage = torch.randn(6, 2, 2, 3, dtype=dtype)
+    site = storage[2:4]
+    assert site.is_contiguous() and site.storage_offset() > 0
+    cache: dict[tuple[int, int], str] = {}
+    original = records._logical_tensor_digest
+    fallback = []
+
+    def slow(value: torch.Tensor, chunk_bytes: int) -> str:
+        fallback.append(id(value))
+        return original(value, chunk_bytes)
+
+    monkeypatch.setattr(records, "_logical_tensor_digest", slow)
+    before = records._tensor_digest(site, cache)
+    assert before == hashlib.sha256(site.numpy().tobytes()).hexdigest()
+    site.add_(1)
+    after = records._tensor_digest(site, cache)
+    assert (
+        after != before and after == hashlib.sha256(site.numpy().tobytes()).hexdigest()
+    )
+    assert not fallback
+    views = [site.conj(), torch._neg_view(site), site.transpose(1, 3)]
+    for view in views:
+        expected = view.resolve_conj().resolve_neg().numpy().tobytes()
+        assert (
+            records._tensor_digest(view, cache) == hashlib.sha256(expected).hexdigest()
+        )
+    assert fallback == [id(view) for view in views]
+
+
+def test_single_rank_digest_groups_shapes_without_static_vote() -> None:
+    from flagquantum.runtime.executors.mps.records import _StaticTapeCache
+    from flagquantum.runtime.executors.mps.training_records import (
+        _training_descriptor_digest,
+        _training_descriptor_payload,
+    )
+
+    initial = {i: torch.full((1, 1, 2, 1), i, dtype=torch.complex64) for i in range(64)}
+    descriptors = {
+        i: {
+            "shape": list(t.shape),
+            "dtype": str(t.dtype),
+            "sha256": hashlib.sha256(t.numpy().tobytes()).hexdigest(),
+        }
+        for i, t in initial.items()
+    }
+    cache = _StaticTapeCache()
+    payload = _training_descriptor_payload(descriptors, initial, 1, cache)
+    assert isinstance(payload, list) and len(payload) == 1
+    received = json.loads(json.dumps(payload))
+    assert _training_descriptor_digest(
+        (received,), (tuple(initial),), cache
+    ) == _descriptor_digest((descriptors,))
+    assert cache.initial_shapes is None
+
+
+def test_cpu_site_digest_materializes_storage_free_zeros() -> None:
+    from flagquantum.runtime.executors.mps.training_records import _tensor_digest
+
+    make_zero = getattr(torch, "_efficientzerotensor", None)
+    if make_zero is None:
+        pytest.skip("This PyTorch build does not expose storage-free zeros")
+    value = make_zero((1, 4, 2, 4), dtype=torch.complex64, device="cpu")
+    assert _tensor_digest(value, {}) == hashlib.sha256(bytes(value.nbytes)).hexdigest()

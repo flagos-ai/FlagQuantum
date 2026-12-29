@@ -79,13 +79,15 @@ def _training_descriptor_payload(
     payload: Any = _compact_descriptors(local_descriptors)
     if (
         tape_cache is not None
-        and world > 1
         and type(initial_mps_tensors) is dict
         and all(type(t) is torch.Tensor for t in initial_mps_tensors.values())
     ):
         if isinstance(payload, dict) and len(payload) >= 32:
             payload = _group_tensor_digests(local_descriptors)
-        payload = {"static": payload}
+        # One rank still builds the same numeric-key checkpoint digest,
+        # but has no peer with which to negotiate shape reuse.
+        if world > 1:
+            payload = {"static": payload}
     if tape_cache is not None and tape_cache.zero_gradients:
         payload = {"zeros": _zero_signature(tape_cache), "data": payload}
     return payload
@@ -132,6 +134,40 @@ def _tensor_digest(
     cached = digest_cache.get(cache_key)
     if cached is not None:
         return cached
+    chunk_bytes = 8 * 1024 * 1024
+    if (
+        type(tensor) is torch.Tensor
+        and tensor.device.type == "cpu"
+        and tensor.layout == torch.strided
+        and tensor.dtype in (torch.complex64, torch.complex128)
+        and tensor.is_contiguous()
+        and not tensor.is_conj()
+        and not tensor.is_neg()
+        and 0 < tensor.nbytes <= chunk_bytes
+    ):
+        # data_ptr starts at the logical storage offset. For a dense CPU
+        # site with no lazy flags its bytes already have the checkpoint order.
+        raw_bytes = _cpu_chunk_bytes(tensor)
+        result = hashlib.sha256(raw_bytes).hexdigest()
+    else:
+        result = _logical_tensor_digest(tensor, chunk_bytes)
+    digest_cache[cache_key] = result
+    return result
+
+
+def _cpu_chunk_bytes(chunk: torch.Tensor) -> bytes:
+    """Read a nonempty contiguous CPU chunk, materializing storage if needed."""
+    pointer = chunk.data_ptr()
+    if not pointer:
+        # PyTorch can represent a nonempty zero tensor without backing memory.
+        chunk = chunk.clone()
+        pointer = chunk.data_ptr()
+        if not pointer:
+            raise MPSReverseContractError("initial MPS tensor has no readable storage")
+    return ctypes.string_at(pointer, chunk.nbytes)
+
+
+def _logical_tensor_digest(tensor: torch.Tensor, chunk_bytes: int) -> str:
     digest = hashlib.sha256()
     value = tensor.detach().resolve_conj().resolve_neg().contiguous()
     # PyTorch 2.13 rejects a direct complex-to-byte view for some otherwise
@@ -141,13 +177,10 @@ def _tensor_digest(
     if value.is_complex():
         value = torch.view_as_real(value)
     raw = value.contiguous().view(torch.uint8).reshape(-1)
-    chunk_bytes = 8 * 1024 * 1024
     for start in range(0, raw.numel(), chunk_bytes):
         chunk = raw[start : start + chunk_bytes].cpu()
-        digest.update(ctypes.string_at(chunk.data_ptr(), chunk.numel()))
-    result = digest.hexdigest()
-    digest_cache[cache_key] = result
-    return result
+        digest.update(_cpu_chunk_bytes(chunk))
+    return digest.hexdigest()
 
 
 def _contract_shapes(
