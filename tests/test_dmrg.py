@@ -205,3 +205,70 @@ def test_cuda_matches_exact_energy() -> None:
     )
     assert result.converged and result.state.device.type == "cuda"
     assert result.energy == pytest.approx(h.ground_energy().item(), abs=1e-9)
+
+
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+def test_normalized_readout_and_stopping_ignore_center_scale(
+    dtype: torch.dtype, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from flagquantum.simulation.mps import dmrg
+
+    def rescale(
+        state: MPSState, *args: object, **kwargs: object
+    ) -> tuple[float, float, int]:
+        state.tensors[0] = state.tensors[0] * 3
+        return 0.0, 0.0, 1
+
+    monkeypatch.setattr(dmrg, "_sweep", rescale)
+    h = Hamiltonian(
+        [
+            pauli_term(0.125, "I", 0),
+            pauli_term(0.700000002, "Z", 2),
+            pauli_term(0.300000004, "YX", (0, 1)),
+        ]
+    )
+    initial = MPSState.zero(3, device="cpu", dtype=dtype)
+    result = dmrg.run_dmrg(
+        h, n_qubits=3, initial_state=initial, dtype=dtype, tolerance=1e-12
+    )
+    assert result.converged and result.sweeps == 2
+    assert result.energy_history == pytest.approx([0.825000002] * 2, abs=1e-13)
+    assert result.energy_variance == pytest.approx(0.300000004**2, abs=1e-13)
+    assert all(site.dtype == dtype for site in result.state.tensors)
+
+
+@pytest.mark.parametrize("value", [0.0, float("nan"), float("inf")])
+def test_invalid_measurement_norm_fails_closed(value: float) -> None:
+    from flagquantum.simulation.mps.mpo import local_energy_and_norm, local_mpo
+
+    state = MPSState.zero(3, device="cpu", dtype=torch.complex64)
+    cores, _ = local_mpo([], 3, torch.empty((), dtype=torch.complex128))
+    state.tensors[-1] = state.tensors[-1] * value
+    with pytest.raises(RuntimeError, match="state norm"):
+        local_energy_and_norm(state.tensors, cores)
+
+
+def test_single_precision_measurements_match_normalized_dense_state() -> None:
+    h = heisenberg_chain_hamiltonian(6, anisotropy=0.72914329, field=0.18431574)
+    result = fq.experimental.simulation.run_dmrg(
+        h,
+        n_qubits=6,
+        dtype=torch.complex64,
+        max_bond=2,
+        max_sweeps=2,
+        local_tolerance=1e-5,
+    )
+    # Promote before the first contraction to avoid rounding the reference.
+    psi = torch.ones((1, 1), dtype=torch.complex128)
+    for site in result.state.tensors:
+        assert site.dtype == torch.complex64
+        psi = (psi @ site[0].to(torch.complex128).flatten(1)).reshape(
+            -1, site.shape[-1]
+        )
+    psi = psi.flatten() / psi.norm()
+    applied = h.matrix() @ psi
+    energy = torch.vdot(psi, applied).real.item()
+    variance = (applied - energy * psi).norm().square().item()
+    assert result.energy == pytest.approx(energy, abs=1e-12)
+    assert result.energy_variance == pytest.approx(variance, abs=1e-12)
+    assert sum(result.discarded_weights) > 0

@@ -13,7 +13,7 @@ from flagquantum.simulation.numerics.matrix_free.lanczos import lowest_ritz_pair
 from .effective import effective_hamiltonian
 from .factorization import _balanced_forward
 from .models import MPSConfig
-from .mpo import MPOEnvironment, local_mpo, mpo_expectation
+from .mpo import MPOEnvironment, local_energy_and_norm, local_mpo
 from .state import MPSState
 
 
@@ -163,8 +163,9 @@ def _sweep(
 
 def _variance(state: MPSState, cores: tuple[torch.Tensor, ...], energy: float) -> float:
     """QR sweep of (H - E)|psi> avoids subtracting extensive squared energies."""
-    carry = state.tensors[0].new_ones((1, 1, 1))
+    carry = cores[0].new_ones((1, 1, 1))
     for i, (site, core) in enumerate(zip(state.tensors, cores, strict=True)):
+        site = site.to(dtype=core.dtype)
         if i == 0:
             # The starting-to-finished path contributes an on-site identity.
             core = core.clone()
@@ -199,6 +200,8 @@ def run_dmrg(
 
     Each sweep includes both directions. Convergence requires an absolute energy
     change within tolerance and every local residual within local_tolerance.
+    Energy and variance use normalized complex128 contractions on the same
+    device. The state and local solves retain the requested dtype.
     Check the final variance and bond dependence before interpreting the result.
 
     Examples:
@@ -236,11 +239,13 @@ def run_dmrg(
         raise ValueError("Balanced splitting does not preserve the DMRG center.")
     like = torch.empty((), device=target, dtype=dtype)
     generator = torch.Generator(device=like.device).manual_seed(seed)
-    cores, offset = local_mpo(
-        ((_coefficient(t.coefficient), t.ops) for t in hamiltonian.terms),
-        n_qubits,
-        like,
-    )
+    terms = [(_coefficient(t.coefficient), t.ops) for t in hamiltonian.terms]
+    cores, offset = local_mpo(terms, n_qubits, like)
+    # Rebuild from the original coefficients before rounding to single precision
+    # can affect measurements. Keep the optimization MPO in the working dtype.
+    measurement = cores
+    if dtype == torch.complex64:
+        measurement, _ = local_mpo(terms, n_qubits, like.to(torch.complex128))
     state = _initialize(initial_state, n_qubits, config, like, generator)
     env = MPOEnvironment(state.tensors, cores)
     energies: list[float] = []
@@ -257,7 +262,7 @@ def run_dmrg(
             local_tolerance=local_tolerance,
         )
         # Exclude scalar offsets from both the Krylov problem and the stopping test.
-        energy = float(mpo_expectation(state.tensors, cores))
+        energy, norm_squared = local_energy_and_norm(state.tensors, measurement)
         if not math.isfinite(energy + offset) or not math.isfinite(discarded):
             raise RuntimeError("Non-finite DMRG energy or discarded weight.")
         energies.append(energy)
@@ -271,7 +276,7 @@ def run_dmrg(
         ):
             converged = True
             break
-    variance = _variance(state, cores, energies[-1])
+    variance = _variance(state, measurement, energies[-1]) / norm_squared
     if not math.isfinite(variance):
         raise RuntimeError("Non-finite DMRG variance.")
     return DMRGResult(

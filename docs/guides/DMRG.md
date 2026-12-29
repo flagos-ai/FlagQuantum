@@ -17,9 +17,19 @@ print(result.energy_history, result.energy_variance)
 A sweep visits each bond from left to right and then from right to left.
 The result records the normalized energy after both passes, the largest
 pre-truncation local Ritz residual and the sum of squared discarded singular
-values per sweep. The final variance is the squared norm of the residual of
-the returned state under the full Hamiltonian. The solver never constructs
-the full statevector or Hamiltonian.
+values per sweep. The energy is the Rayleigh quotient
+`<psi|H|psi> / <psi|psi>`. The final variance is
+`||(H - E) psi||² / <psi|psi>`. The solver never constructs the full
+statevector or Hamiltonian.
+
+The requested `dtype` controls the MPS and local solves, and is reported in
+`result.precision`. Energy and variance use `torch.complex128` on the same
+device, including when the MPS uses `torch.complex64`. The measurement MPO
+uses the original input coefficients. Site tensors are promoted one at a
+time. This reduces sensitivity to norm drift and accumulation error, at the
+cost of double-precision contractions and a double-precision QR sweep for
+the final variance. It cannot recover information lost to state truncation
+or limited precision in the local solves.
 
 The stopping test requires consecutive sweep energies within the absolute
 `tolerance` and every local solve in the last sweep within `local_tolerance`.
