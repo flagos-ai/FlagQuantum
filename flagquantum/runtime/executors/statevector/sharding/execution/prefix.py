@@ -165,13 +165,15 @@ def local_projection(sweep: _ShardedForwardSweep) -> LocalProjection | None:
     return projection
 
 
-def projection_gate(g: Instruction, local: int) -> bool:
+def projection_gate(
+    g: Instruction, local: int, order: tuple[int, ...] | None = None
+) -> bool:
     """Whether a literal gate can run on the common local state."""
     if (
         g.matrix is not None
         or g.metadata
         or not g.wires
-        or any(w < 0 or w >= local for w in g.wires)
+        or any(not 0 <= (order[w] if order is not None else w) < local for w in g.wires)
         or len(set(g.wires)) != len(g.wires)
     ):
         return False
