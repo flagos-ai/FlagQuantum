@@ -282,6 +282,7 @@ def _capture_width(
     wide: bool = False,
     isolate_warmup: bool = False,
     extended: bool = False,
+    checkpoint: bool = False,
 ) -> int:
     """Bound the combined tape and preserve the single-slice memory guard."""
     if extended:
@@ -298,6 +299,9 @@ def _capture_width(
         ):
             return 0
         required = (60 if packed.is_complex() else 30) * 1024**3
+        if checkpoint:
+            # The bounded local recompute path peaks near 30/15 GiB.
+            required = (38 if packed.is_complex() else 19) * 1024**3
         return int(cuda_free_bytes(packed.device) >= required)
     if (
         staged

@@ -32,6 +32,35 @@ class _StageSums:
 
     outputs: frozenset[str]
     reduce: Callable[[torch.Tensor], torch.Tensor]
+    checkpoint: bool = False
+
+
+class _CheckpointTape(dict[str, torch.Tensor]):
+    """Rebuild large local products without repeating stage exchanges."""
+
+    minimum_elements = 1 << 22
+
+    def __init__(self, inputs: Mapping[str, torch.Tensor]) -> None:
+        super().__init__(inputs)
+        self.recipes: dict[str, tuple[str, str, str]] = {}
+        self.depth: dict[str, int] = {}
+
+    def __missing__(self, key: str) -> torch.Tensor:
+        if key not in self.recipes:
+            raise KeyError(key)
+        equation, left, right = self.recipes[key]
+        return matrix_pair_with_tape(equation, self[left], self[right])[0]
+
+    def release(self, key: str, equation: str, left: str, right: str) -> None:
+        # Bound recursive reconstruction to two products along each branch.
+        # The replay DAG is a tree, so only the pullback needs these operands again.
+        depth = max(self.depth.get(left, 0), self.depth.get(right, 0))
+        for operand in (left, right):
+            if operand in self.recipes:
+                self.pop(operand, None)
+        if depth < 2 and self[key].numel() >= self.minimum_elements:
+            self.recipes[key] = equation, left, right
+            self.depth[key] = depth + 1
 
 
 @dataclass(frozen=True)
@@ -209,7 +238,7 @@ def _execute_validated_forward(
         raise ValueError("compiled TN forward requires exactly all raw DAG inputs")
     operations = {operation.operation_id: operation for operation in dag.operations}
     contract = cpu_pair if cpu_bmm else complex_einsum_pair
-    tape = dict(inputs)
+    tape = _CheckpointTape(inputs) if sums and sums.checkpoint else dict(inputs)
     stack = _stack_replay if stacks is not None else torch.stack
     # Single-row staged captures can retain more forward matrices for
     # the adjoint products. Keep the packing and scheduling limits separate.
@@ -238,6 +267,14 @@ def _execute_validated_forward(
                         equation, tape[left_id], tape[right_id]
                     )
                     tape[operation.output_value_id] = result
+                    if (
+                        isinstance(tape, _CheckpointTape)
+                        and sums
+                        and operation.output_value_id not in sums.outputs
+                    ):
+                        tape.release(
+                            operation.output_value_id, equation, left_id, right_id
+                        )
                 else:
                     values[operation.output_value_id] = contract(
                         equation,

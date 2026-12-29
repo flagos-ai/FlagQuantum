@@ -14,6 +14,7 @@ from flagquantum.compute.local.pytorch import (
     CUDAEvent,
     cuda_can_isolate_warmup,
     cuda_current_stream,
+    cuda_free_bytes,
     cuda_graph_device,
     cuda_timing_event,
     record_cuda_event,
@@ -287,7 +288,10 @@ def prepare_staged_grid(
             return _sum_stage_rows(value, split)
 
         stage = replace(
-            snapshot, sums=_StageSums(ids, reduce_rows if len(buffer) == 2 else split)
+            snapshot,
+            sums=_StageSums(
+                ids, reduce_rows if len(buffer) == 2 else split, checkpoint
+            ),
         )
         return stage.execute_rows(sch.dag, sch.reverse, buffer)
 
@@ -307,6 +311,13 @@ def prepare_staged_grid(
                 and all(step.intermediate_size <= 1 << 26 for step in cuts.path)
             )
         isolate = wide and cuda_can_isolate_warmup()
+        # Recompute local products only. Ranks with different headroom
+        # still execute identical sums in identical order.
+        checkpoint = (
+            extended
+            and graphs is None
+            and cuda_free_bytes(device) < (30 if real else 60) * 1024**3
+        )
         ready = (
             packed.dtype == (torch.float64 if real else torch.complex128)
             and (real or bool(torch.isfinite(packed).all()))
@@ -319,6 +330,7 @@ def prepare_staged_grid(
                     staged=True,
                     wide=wide,
                     isolate_warmup=isolate,
+                    checkpoint=checkpoint,
                     extended=extended,
                 )
                 == cuts.local_rows

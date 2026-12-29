@@ -31,7 +31,13 @@ pytestmark = pytest.mark.unit
 @pytest.mark.parametrize("dtype", [torch.float64, torch.complex128])
 def test_rank_bits_are_reused_only_after_reducing_the_previous_pair(
     dtype: torch.dtype,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    from flagquantum.runtime.executors.tensor_network.compiled_execution import (
+        _CheckpointTape,
+    )
+
+    monkeypatch.setattr(_CheckpointTape, "minimum_elements", 1)
     # Three independent binary cuts on an open chain. Each rank uses the
     # same bit three times, so either missing sum loses cross terms.
     labels = [(1,), (1, 2), (2, 3), (3, 4), (4, 5), (5,)]
@@ -81,7 +87,7 @@ def test_rank_bits_are_reused_only_after_reducing_the_previous_pair(
             sch.layout.shapes,
             torch.Size([]),
             schedule,
-            sums=_StageSums(ids, exchange),
+            sums=_StageSums(ids, exchange, checkpoint=rank == 1),
         )
         value, reverse = snapshot.unpack(
             sch.reverse, snapshot.execute(sch.dag, sch.reverse, packed)
@@ -388,10 +394,16 @@ def test_paired_grid_requires_isolated_warmup_and_headroom(
 
 
 @pytest.mark.parametrize(
-    ("dtype", "minimum"), [(torch.float64, 30), (torch.complex128, 60)]
+    ("dtype", "minimum", "checkpoint"),
+    [
+        (torch.float64, 30, False),
+        (torch.complex128, 60, False),
+        (torch.float64, 19, True),
+        (torch.complex128, 38, True),
+    ],
 )
 def test_extended_capture_limits(
-    monkeypatch: pytest.MonkeyPatch, dtype: torch.dtype, minimum: int
+    monkeypatch: pytest.MonkeyPatch, dtype: torch.dtype, minimum: int, checkpoint: bool
 ) -> None:
     from flagquantum.runtime.executors.tensor_network import slice_replay as replay
 
@@ -412,6 +424,7 @@ def test_extended_capture_limits(
             wide=wide,
             isolate_warmup=isolated,
             extended=True,
+            checkpoint=checkpoint,
         )
 
     assert width() == 1
