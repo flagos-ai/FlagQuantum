@@ -592,3 +592,27 @@ def test_batch_views_preserve_shared_sites_and_sample_order() -> None:
     for q, original in tensors.items():
         actual = torch.cat([part[q] for part in chunks])
         torch.testing.assert_close(actual, original, rtol=0, atol=0)
+
+
+def test_reuse_vote_requires_long_contiguous_runs_in_site_order() -> None:
+    from flagquantum.runtime.executors.mps.reverse import _has_repeated_cpu_sites
+
+    tile = torch.zeros(16, 4, 2, 4, dtype=torch.complex64)
+    ownership = tuple(tuple(range(start, start + 32)) for start in range(0, 128, 32))
+    sites = ownership[1]
+    # Interleave insertion order. Three groups of eight reach the threshold.
+    blocks = [tile.view_as(tile) for _ in range(3)]
+    tensors = {
+        q: blocks[i // 8] if i < 24 else tile.view_as(tile)
+        for parity in (0, 1)
+        for i, q in enumerate(sites)
+        if i % 2 == parity
+    }
+    state = RankOwnedMPSState(128, 16, 1, 4, MPSConfig(), tensors, ownership)
+    assert _has_repeated_cpu_sites(state)
+    tensors[sites[0]] = tile.view_as(tile)
+    assert not _has_repeated_cpu_sites(state)
+    # Shared storage alone cannot enable the packed path.
+    transposed = tile.transpose(1, 3)
+    tensors.update(dict.fromkeys(sites, transposed))
+    assert not _has_repeated_cpu_sites(state)

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping, Sequence
+from itertools import groupby
 from typing import Any
 
 import torch
@@ -57,6 +58,19 @@ from .state import (
 )
 
 _LayerHaloPrefetch = ReverseLayerHaloPrefetch
+
+
+def _has_repeated_cpu_sites(state: RankOwnedMPSState) -> bool:
+    """Count only runs long enough to reuse the CPU matrix operands."""
+    owned = state.ownership[state.rank]
+    shared = 0
+    sites = (state.local_tensors[q] for q in owned)
+    for _, run in groupby(sites, key=id):
+        first = next(run)
+        count = 1 + sum(1 for _ in run)
+        if count >= 8 and first.shape[1] == first.shape[3] and first.is_contiguous():
+            shared += count
+    return 4 * shared >= 3 * len(owned)
 
 
 def _validate_reverse_request(
@@ -340,6 +354,7 @@ def execute_torch_distributed_mps_reverse(
     # Plan from globally reconciled initial shapes before any gate updates.
     # Leave at least two samples per slice to retain batched matrix products.
     batch_parts = 1
+    check_reuse = False
     if (
         world >= 4
         and bsz >= 4
@@ -356,6 +371,15 @@ def execute_torch_distributed_mps_reverse(
             batch_parts = 8
         elif smallest_midpoint >= 16:
             batch_parts = min(4, bsz // 2, world // 2)
+            # For two ranks per half, extra messages only pay off on
+            # long shards with sufficiently large boundary environments.
+            check_reuse = (
+                world == 4
+                and bsz >= 16
+                and bsz % 8 == 0
+                and bsz * smallest_midpoint**2 >= 6144
+                and all(len(shard) >= 256 for shard in state.ownership)
+            )
     records: list[MPSReverseTapeRecord] = []
     payloads: dict[int, _ReversePayload] = {}
     checkpoint_budget = ReverseCheckpointBudget(policy, resolved_device)
@@ -504,7 +528,15 @@ def execute_torch_distributed_mps_reverse(
     # Append one byte to the existing agreement. Decide the row width
     # from group size alone, even if a peer has a mismatched tape.
     active_ranks = None
-    if world >= 4:
+    if check_reuse:
+        # Supplied states never skip a rank. Reuse the activity byte to
+        # require substantial reuse everywhere after the local gate updates.
+        reuse_votes = tape._validate_with_activity(
+            tape_identity_override, _has_repeated_cpu_sites(state)
+        )
+        if reuse_votes is not None and all(reuse_votes):
+            batch_parts = 4
+    elif world >= 4:
         local_ops = observable or {0: "z"}
         idle = (
             initial_mps_tensors is None

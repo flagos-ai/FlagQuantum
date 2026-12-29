@@ -613,15 +613,26 @@ def check_batch_pipeline(device: torch.device) -> None:
     from flagquantum.runtime.executors.mps import reverse_observables as scan
 
     world, rank = dist.get_world_size(), dist.get_rank()
-    n = 128 * world
     standard = min(4, world // 2)
-    for batch, power, parts in (
-        (3, 4, 1),
-        (5, 4, 2),
-        (16, 4, standard),
-        (16, 5, 8),
-        (17, 5, standard),
-    ):
+    cases = [
+        (128, 3, 4, 1, False),
+        (128, 5, 4, 2, False),
+        (128, 16, 4, standard, False),
+        (128, 16, 5, 8, False),
+        (128, 17, 5, standard, False),
+    ]
+    if world == 4:
+        # A single shard with distinct objects must veto finer slicing
+        # everywhere, even if the numerical values are identical.
+        cases.extend(
+            [
+                (256, 16, 4, standard, False),
+                (256, 24, 4, 4, False),
+                (256, 24, 4, standard, True),
+            ]
+        )
+    for length, batch, power, parts, mixed in cases:
+        n = length * world
         # Rectangular isometries select the all-zero path from the open end.
         cache: dict[tuple[int, int], torch.Tensor] = {}
         sites: dict[int, torch.Tensor] = {}
@@ -635,7 +646,8 @@ def check_batch_pipeline(device: torch.device) -> None:
                 cache[left, right] = matrix.reshape(1, left, 2, right).repeat(
                     batch, 1, 1, 1
                 )
-            sites[q] = cache[left, right]
+            tile = cache[left, right]
+            sites[q] = tile.clone() if mixed and rank == 2 else tile
         angle = torch.tensor(
             0.41, device=device, dtype=torch.float64, requires_grad=True
         )
