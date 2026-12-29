@@ -345,12 +345,17 @@ def execute_torch_distributed_mps_reverse(
         and bsz >= 4
         and resolved_device.type == "cpu"
         and initial_mps_tensors is not None
-        and all(
-            len(shard) >= 128 and global_shapes[shard[len(shard) // 2]][1] >= 16
-            for shard in state.ownership
-        )
+        and all(len(shard) >= 128 for shard in state.ownership)
     ):
-        batch_parts = min(4, bsz // 2, world // 2)
+        smallest_midpoint = min(
+            global_shapes[shard[len(shard) // 2]][1] for shard in state.ownership
+        )
+        # More slices shorten the wait for a large first transfer. Equal
+        # widths let successive messages reuse their shape descriptor.
+        if smallest_midpoint >= 32 and bsz >= 16 and bsz % 8 == 0:
+            batch_parts = 8
+        elif smallest_midpoint >= 16:
+            batch_parts = min(4, bsz // 2, world // 2)
     records: list[MPSReverseTapeRecord] = []
     payloads: dict[int, _ReversePayload] = {}
     checkpoint_budget = ReverseCheckpointBudget(policy, resolved_device)

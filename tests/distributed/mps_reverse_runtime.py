@@ -614,13 +614,20 @@ def check_batch_pipeline(device: torch.device) -> None:
 
     world, rank = dist.get_world_size(), dist.get_rank()
     n = 128 * world
-    for batch, parts in ((3, 1), (5, 2)):
+    standard = min(4, world // 2)
+    for batch, power, parts in (
+        (3, 4, 1),
+        (5, 4, 2),
+        (16, 4, standard),
+        (16, 5, 8),
+        (17, 5, standard),
+    ):
         # Rectangular isometries select the all-zero path from the open end.
         cache: dict[tuple[int, int], torch.Tensor] = {}
         sites: dict[int, torch.Tensor] = {}
         for q in initial_mps_ownership(n, world)[rank]:
-            left = 1 << min(q, n - q, 4)
-            right = 1 << min(q + 1, n - q - 1, 4)
+            left = 1 << min(q, n - q, power)
+            right = 1 << min(q + 1, n - q - 1, power)
             if (left, right) not in cache:
                 matrix = torch.eye(
                     2 * left, right, dtype=torch.complex128, device=device
