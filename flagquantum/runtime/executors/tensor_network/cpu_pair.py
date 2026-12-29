@@ -233,24 +233,48 @@ _RIGHT_SPLITS = {
 }
 
 
+# Two local rows leave few output tiles in these long reductions. The
+# value is the number of K partitions per row, capped at 16 MiB of partials.
+_PAIRED_LEFT_SPLITS = {
+    (8, 131072, 8): 256,
+    (32, 65536, 64): 128,
+    (128, 262144, 64): 128,
+    (256, 131072, 256): 16,
+    (512, 65536, 64): 32,
+}
+_PAIRED_RIGHT_SPLITS = {
+    (64, 32768, 128): 64,
+    (256, 131072, 128): 32,
+    (256, 131072, 256): 16,
+}
+
+
+def _paired_splits(a: torch.Tensor, b: torch.Tensor) -> int | None:
+    _, m, k = a.shape
+    shape = (m, k, b.shape[2])
+    if a.is_conj() and not b.is_conj() and a.mT.is_contiguous():
+        # After a stage reduction the same seed may feed both rows.
+        if b.is_contiguous() or (b.stride(0) == 0 and b[0].is_contiguous()):
+            return _PAIRED_LEFT_SPLITS.get(shape)
+    elif not a.is_conj() and b.is_conj() and a.is_contiguous() and b.mT.is_contiguous():
+        return _PAIRED_RIGHT_SPLITS.get(shape)
+    return None
+
+
 def _adjoint_product(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
     """Use split K only for measured SM80 complex128 adjoint layouts."""
     if (
         a.is_cuda
         and a.dtype == torch.complex128
-        and a.shape == (2, 256, 131072)
-        and b.shape == (2, 131072, 256)
-        and a.is_contiguous()
-        and not a.is_conj()
-        and b.is_conj()
-        and b.mT.is_contiguous()
+        and a.shape[0] == 2
+        and (splits := _paired_splits(a, b)) is not None
         and not torch.are_deterministic_algorithms_enabled()
         and cuda_device_capability(a.device) == (8, 0)
     ):
         # Keep split-K views strided within one row at a time. Flattening
         # rows and tiles together would copy the entire operand.
         return torch.cat(
-            [_split_k_pullback(a[i : i + 1], b[i : i + 1]) for i in range(2)]
+            [_split_k_pullback(a[i : i + 1], b[i : i + 1], splits) for i in range(2)]
         )
     if a.is_cuda and a.dtype == torch.complex128 and a.shape[0] == 1:
         _, m, k = a.shape

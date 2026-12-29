@@ -210,3 +210,48 @@ def test_paired_grid_preserves_the_extra_leading_row_axis() -> None:
         y,
     )
     torch.testing.assert_close(gradients, torch.autograd.grad(expected, (a, b), seed))
+
+
+def test_paired_splits_bound_partials_and_require_adjoint_layouts() -> None:
+    from flagquantum.runtime.executors.tensor_network.cpu_pair import (
+        _PAIRED_LEFT_SPLITS,
+        _PAIRED_RIGHT_SPLITS,
+        _paired_splits,
+    )
+
+    def matrix(rows: int, columns: int) -> torch.Tensor:
+        return torch.empty(2, rows, columns, device="meta", dtype=torch.complex128)
+
+    for left, table in ((True, _PAIRED_LEFT_SPLITS), (False, _PAIRED_RIGHT_SPLITS)):
+        for (m, k, n), parts in table.items():
+            a = matrix(k, m).mH if left else matrix(m, k)
+            b = matrix(k, n) if left else matrix(n, k).mH
+            assert _paired_splits(a, b) == parts
+            assert k % parts == 0 and m * n * parts <= 2**20
+            assert _paired_splits(a.conj(), b) is None
+            assert _paired_splits(a, b.conj()) is None
+            assert _paired_splits(a, matrix(k, 2 * n)[:, :, ::2]) is None
+    assert _paired_splits(matrix(128, 8).mH, matrix(128, 8)) is None
+
+
+def test_paired_splits_preserve_broadcast_seed() -> None:
+    from flagquantum.runtime.executors.tensor_network.cpu_pair import _paired_splits
+    from flagquantum.simulation.tensor_network.stages import _split_k_pullback
+
+    a = torch.empty(2, 262144, 128, device="meta", dtype=torch.complex128).mH
+    b = torch.empty(1, 262144, 64, device="meta", dtype=torch.complex128)
+    assert _paired_splits(a, b.expand(2, -1, -1)) == 128
+
+    lhs = torch.randn(2, 512, 7, dtype=torch.complex128).mH.requires_grad_()
+    seed = torch.randn(1, 512, 5, dtype=torch.complex128, requires_grad=True)
+    rhs = seed.expand(2, -1, -1)
+    expected = torch.bmm(lhs, rhs)
+    actual = torch.cat(
+        [_split_k_pullback(lhs[i : i + 1], rhs[i : i + 1], 128) for i in range(2)]
+    )
+    torch.testing.assert_close(actual, expected)
+    grad = torch.randn_like(actual)
+    torch.testing.assert_close(
+        torch.autograd.grad(actual, (lhs, seed), grad),
+        torch.autograd.grad(expected, (lhs, seed), grad),
+    )
