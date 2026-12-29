@@ -802,3 +802,104 @@ def test_local_pauli_join_reuses_return_environment(
     torch.testing.assert_close(actual, expected)
     for q in requests:
         torch.testing.assert_close(adjoints[q], gradients[q], rtol=0, atol=0)
+
+
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+@pytest.mark.parametrize("residual", [False, True])
+def test_packed_pauli_rows_keep_operator_bonds_and_weights(
+    dtype: torch.dtype, residual: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from flagquantum.runtime.executors.mps import reverse_observables as scan
+
+    n, batch = 40, 3
+    gen = torch.Generator().manual_seed(156)
+    bonds = [1] + [2, 3] * 19 + [2, 1]
+    sites = {}
+    for q in range(n):
+        matrix = torch.randn(
+            batch, bonds[q] * 2, bonds[q + 1], generator=gen, dtype=dtype
+        )
+        sites[q] = (
+            torch.linalg.qr(matrix)
+            .Q.contiguous()
+            .reshape(batch, bonds[q], 2, bonds[q + 1])
+        )
+    state = RankOwnedMPSState(n, batch, 0, 1, MPSConfig(), sites, (tuple(range(n)),))
+    ops = {q: ("x", "y", "z", "i")[q % 4] for q in range(n)}
+    target = torch.tensor([0.25, -0.125, 0.5]) if residual else None
+    expected, grads = mps_expectation_and_adjoints(state, ops, target)
+    sizes = []
+    adjoint = scan.mps_local_observable_adjoint
+
+    def record(
+        tensor: torch.Tensor,
+        left: torch.Tensor,
+        right: torch.Tensor,
+        operator: torch.Tensor,
+        weights: torch.Tensor,
+        **kwargs: bool,
+    ) -> torch.Tensor:
+        sizes.append(tensor.shape[0])
+        return adjoint(tensor, left, right, operator, weights, **kwargs)
+
+    monkeypatch.setattr(scan, "mps_local_observable_adjoint", record)
+    actual, packed = mps_expectation_and_adjoints(
+        state, ops, target, _shared_requests=True
+    )
+    assert sum(sizes) == batch * n
+    assert batch in sizes and max(sizes) == 8 * batch
+    torch.testing.assert_close(actual, expected, rtol=0, atol=0)
+    assert packed.keys() == grads.keys()
+    for q in sites:
+        torch.testing.assert_close(packed[q], grads[q], rtol=0, atol=0)
+    snapshot = packed[5].clone()
+    packed[1].zero_()
+    assert torch.equal(packed[5], snapshot)
+
+
+def test_packed_pauli_rows_bound_inputs_and_reject_short_groups() -> None:
+    from flagquantum.runtime.executors.mps.reverse_observables import (
+        _packed_pauli_adjoints,
+    )
+
+    for count, batch, eligible in ((3, 1, False), (4, 16, True), (4, 17, False)):
+        site = torch.zeros(batch, 16, 2, 16, dtype=torch.complex128)
+        env = torch.eye(16, dtype=site.dtype).expand(batch, -1, -1).contiguous()
+        identity = torch.eye(2, dtype=site.dtype)
+        sites = list(range(count))
+        envs = dict.fromkeys(sites, env)
+        packed = _packed_pauli_adjoints(
+            sites,
+            dict.fromkeys(sites, site),
+            envs,
+            envs,
+            dict.fromkeys(sites, identity),
+            identity,
+            torch.ones(batch, dtype=torch.float64),
+        )
+        assert bool(packed) == eligible
+
+
+@pytest.mark.parametrize("strided", [0, 1, 2])
+def test_packed_pauli_rows_leave_strided_operands_in_place(strided: int) -> None:
+    from flagquantum.runtime.executors.mps.reverse_observables import (
+        _packed_pauli_adjoints,
+    )
+
+    site = torch.zeros(2, 8, 2, 8, dtype=torch.complex64)
+    env = torch.zeros(2, 8, 8, dtype=site.dtype)
+    sites = list(range(5))
+    operands = [dict.fromkeys(sites, t) for t in (site, env, env)]
+    value = operands[strided][2]
+    operands[strided][2] = torch.stack((value, value), -1)[..., 0]
+    identity = torch.eye(2, dtype=site.dtype)
+    packed = _packed_pauli_adjoints(
+        sites,
+        operands[0],
+        operands[1],
+        operands[2],
+        dict.fromkeys(sites, identity),
+        identity,
+        torch.ones(2),
+    )
+    assert set(packed) == {0, 1, 3, 4}
