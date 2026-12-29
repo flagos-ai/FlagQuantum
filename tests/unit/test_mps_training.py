@@ -42,6 +42,12 @@ from flagquantum.simulation.mps.state import MPSState
 pytestmark = pytest.mark.unit
 
 
+def _reference_bytes(tensor: torch.Tensor) -> bytes:
+    """Read logical values in row-major order in the Torch-only CPU lane."""
+    values = tensor.detach().resolve_conj().resolve_neg().contiguous()
+    return bytes(values.view(torch.uint8).flatten().tolist())
+
+
 @pytest.mark.parametrize("overlap", [False, True])
 def test_descriptor_digest_numeric_order_and_chunk_boundaries(overlap: bool) -> None:
     first = {"shape": [1, 1, 2, 1], "initializer": 'a"β'}
@@ -877,7 +883,7 @@ def test_distinct_tensor_runs_preserve_checkpoint_and_shapes(mixed: bool) -> Non
         q: {
             "shape": tuple(t.shape),
             "dtype": str(t.dtype),
-            "sha256": hashlib.sha256(t.numpy().tobytes()).hexdigest(),
+            "sha256": hashlib.sha256(_reference_bytes(t)).hexdigest(),
         }
         for q, t in initial.items()
     }
@@ -942,16 +948,16 @@ def test_cpu_site_digest_respects_offset_flags_and_version(
 
     monkeypatch.setattr(records, "_logical_tensor_digest", slow)
     before = records._tensor_digest(site, cache)
-    assert before == hashlib.sha256(site.numpy().tobytes()).hexdigest()
+    assert before == hashlib.sha256(_reference_bytes(site)).hexdigest()
     site.add_(1)
     after = records._tensor_digest(site, cache)
     assert (
-        after != before and after == hashlib.sha256(site.numpy().tobytes()).hexdigest()
+        after != before and after == hashlib.sha256(_reference_bytes(site)).hexdigest()
     )
     assert not fallback
     views = [site.conj(), torch._neg_view(site), site.transpose(1, 3)]
     for view in views:
-        expected = view.resolve_conj().resolve_neg().numpy().tobytes()
+        expected = _reference_bytes(view)
         assert (
             records._tensor_digest(view, cache) == hashlib.sha256(expected).hexdigest()
         )
@@ -970,7 +976,7 @@ def test_single_rank_digest_groups_shapes_without_static_vote() -> None:
         i: {
             "shape": list(t.shape),
             "dtype": str(t.dtype),
-            "sha256": hashlib.sha256(t.numpy().tobytes()).hexdigest(),
+            "sha256": hashlib.sha256(_reference_bytes(t)).hexdigest(),
         }
         for i, t in initial.items()
     }
@@ -1114,9 +1120,7 @@ def test_staged_site_bytes(dtype: torch.dtype, monkeypatch: pytest.MonkeyPatch) 
     assert sizes == [128 * sites[0].nbytes] * 2
     assert len(cache) == 256
     for site in sites.values():
-        expected = hashlib.sha256(
-            site.detach().resolve_conj().numpy().tobytes()
-        ).hexdigest()
+        expected = hashlib.sha256(_reference_bytes(site)).hexdigest()
         assert records._tensor_digest(site, cache) == expected
 
 
@@ -1146,5 +1150,5 @@ def test_staging_capacity_and_allocation_failure(
     for site in sites.values():
         assert (
             records._tensor_digest(site, cache)
-            == hashlib.sha256(site.numpy().tobytes()).hexdigest()
+            == hashlib.sha256(_reference_bytes(site)).hexdigest()
         )

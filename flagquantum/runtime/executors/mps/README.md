@@ -92,3 +92,11 @@ The result reports the global count of extra QR steps in `alignment_steps`
 and local traffic in `alignment_messages` and `alignment_bytes`. These
 messages and bytes are included in the communication totals. Extra QR
 and transfers may increase latency, particularly at small bond dimensions.
+
+Before the first possible truncation the canonical path can apply a
+two-term Pauli rotation independently on both owners when doubling the
+old bond gives exactly the predicted thin QR width. Its record uses
+`pauli_product`. Both sites remain in the interval that needs alignment.
+An explicit workspace budget disables this shortcut. After alignment a
+local split may overlap receipt of the next boundary site if the center
+is already at that boundary and no transfer or migration can intervene.

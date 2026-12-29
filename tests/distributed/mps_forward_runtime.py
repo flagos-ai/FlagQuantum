@@ -361,6 +361,20 @@ def check_canonical_truncation(device: torch.device) -> None:
                 canonical_center=center,
                 canonical_truncation=True,
             )
+            # All seven first-layer cuts double a unit bond. None of
+            # the later cuts can expand exactly at this odd cap.
+            products = [
+                r for r in result.truncation_records if r["method"] == "pauli_product"
+            ]
+            assert sorted(r["bond"] for r in products) == list(range(n - 1))
+            assert len(result.truncation_records) == 5 * (n - 1)
+            # Migration may change cuts during the first layer. Count actual
+            # crossings and check that only ordinary splits exchanged sites.
+            avoided = sum(r["source"] == "rank_boundary_gate" for r in products)
+            assert avoided > 0
+            messages = torch.tensor(result.boundary_messages, device=device)
+            dist.all_reduce(messages)
+            assert messages.item() == 4 * (result.boundary_gate_count - avoided)
             assert result.alignment_steps > 0
             assert sum(r["discarded_weight"] for r in result.truncation_records) > 1e-6
             assert result.canonicalization.residual < 1e-9

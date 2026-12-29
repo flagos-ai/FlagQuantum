@@ -587,3 +587,18 @@ def test_exact_cap_proof_uses_original_order_and_full_thin_ranks() -> None:
     assert not forward._fits_exact_sweep(bonds, 4, 3)
     assert forward._fits_exact_sweep(bonds, 4, 4)
     assert not forward._fits_exact_sweep([(0, 0)], 2, 1)
+
+
+def test_canonical_product_prefix_preserves_thin_shapes_and_stops_at_cap() -> None:
+    from flagquantum.runtime.executors.mps.canonicalization import _TruncationSweep
+    from flagquantum.runtime.executors.mps.p2p_transport import TORCH_DISTRIBUTED_P2P
+
+    # The middle cut starts at one, but its neighbors already have dimension
+    # two. A two-term expansion there would disagree with the predicted four.
+    cuts = [(2, 0), (5, 2), (8, 1), (11, 4)]
+    sweep = _TruncationSweep(6, 4, TORCH_DISTRIBUTED_P2P)
+    assert sweep.product_prefix(cuts) == {2: 2, 5: 2, 11: 2}
+    assert sweep.bonds == [1] * 7
+    limited = _TruncationSweep(6, 3, TORCH_DISTRIBUTED_P2P)
+    assert limited.product_prefix(cuts) == {2: 2, 5: 2}
+    assert _TruncationSweep(6, 1, TORCH_DISTRIBUTED_P2P).product_prefix(cuts) == {}

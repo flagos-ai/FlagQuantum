@@ -138,7 +138,26 @@ class _TruncationSweep:
         self.first = self.last = 0
         self.messages = self.bytes = self.steps = 0
 
-    def prepare(self, state: RankOwnedMPSState, left: int) -> None:
+    def product_prefix(self, cuts: list[tuple[int, int]]) -> dict[int, int]:
+        """Avoid exchanging sites while exact Pauli products match thin QR shapes.
+
+        Stop at the first possible truncation. Every later projection then
+        sees aligned environments and keeps the usual left-isometric split.
+        """
+        dims = self.bonds.copy()
+        splits = {}
+        for index, left in cuts:
+            width = 2 * min(dims[left], dims[left + 2])
+            if width > self.cap:
+                break
+            if width == 2 * dims[left + 1]:
+                splits[index] = width
+            dims[left + 1] = width
+        return splits
+
+    def prepare(
+        self, state: RankOwnedMPSState, left: int, product: bool = False
+    ) -> None:
         right = left + 1
         width = 2 * min(self.bonds[left], self.bonds[right + 1])
         self.bonds[right] = min(self.cap, width)
@@ -159,7 +178,10 @@ class _TruncationSweep:
                     self.bytes += size
             self.first = self.last = right
         else:
-            if self.first >= left:
+            # Neither side of a product expansion is guaranteed isometric.
+            if product:
+                self.first = min(self.first, left)
+            elif self.first >= left:
                 self.first = right
             self.last = max(self.last, right)
 
@@ -323,7 +345,7 @@ def canonicalize_rank_owned_mps(
     right_start = min(last + 1, state.n_qubits - 1)
     if truncation_sweep is not None:
         # Only the unresolved interval and the path to the requested center
-        # need transfers. Include the neighboring wire for each receive.
+        # need transfers. Include the neighboring site for each receive.
         start = max(start, truncation_sweep.first)
         stop = min(stop, target)
         right_start = min(right_start, truncation_sweep.last)

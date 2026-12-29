@@ -520,6 +520,9 @@ def execute_torch_distributed_mps_forward(
                 max_bond,
                 _SquareTransferTransport(rank, p2p_transport.process_group),
             )
+            if factorization_workspace_policy.memory_budget_bytes is None:
+                assert rotation_bonds is not None
+                product_splits = sweep.product_prefix(rotation_bonds)
         capped_counts = (
             [0] * world_size
             if capped_transport is not None and 0 < two_site_count <= 8192 // 6
@@ -529,7 +532,6 @@ def execute_torch_distributed_mps_forward(
         prefetch_transport = (
             capped_transport
             if capped_transport is not None
-            and sweep is None
             and (backend, resolved_device.type) in {("nccl", "cuda"), ("gloo", "cpu")}
             and factorization_workspace_policy.memory_budget_bytes is None
             and bsz * capped_transport.cap**2 * 2 * resolved_dtype.itemsize
@@ -786,10 +788,13 @@ def execute_torch_distributed_mps_forward(
             wires = instruction.wires
             owners = {owner_by_wire[wire] for wire in wires}
             if sweep is not None and len(wires) == 2:
-                sweep.prepare(state, min(wires))
+                sweep.prepare(state, min(wires), instruction_index in product_splits)
             if capped_transport is not None and len(wires) == 2:
                 left_site = min(wires)
-                if capped_counts is not None:
+                if (
+                    capped_counts is not None
+                    and instruction_index not in product_splits
+                ):
                     capped_counts[owner_by_wire[left_site]] += 1
                 capped_transport.advance(left_site, boundary=len(owners) == 2)
             if len(wires) == 1:
@@ -879,13 +884,19 @@ def execute_torch_distributed_mps_forward(
                             )
                         updated_left, updated_right, split_info = cached_output
                     else:
-                        # Any local split leaves the right neighbor's first site
-                        # unchanged. Only overlap the very next exchange, before
-                        # any migration, in either operand order.
+                        # A pending alignment could consume the same channel.
+                        # Only prefetch at a settled center before a real exchange.
                         site = state.ownership[rank][-1] + 1
                         if (
                             prefetch_transport is not None
                             and site < ir.n_wires
+                            and (
+                                sweep is None
+                                or (
+                                    sweep.first == sweep.last == site - 1
+                                    and instruction_index + 1 not in product_splits
+                                )
+                            )
                             and instruction_index + 1 < len(ir.instructions)
                             and ir.instructions[instruction_index + 1].wires
                             in ((site - 1, site), (site, site - 1))
@@ -1056,12 +1067,8 @@ def execute_torch_distributed_mps_forward(
             options["independent_components"] = True
         if report is not None:
             options["report"] = report
-        # Starting at unit bonds, every cut D obeys D <= 2*min(L,R).
-        # An exact split sets D to that bound or doubles D without exceeding
-        # it. A fixed cap also preserves this invariant because the previous
-        # dimension never exceeded the cap. No update shrinks D.
-        # Consequently neither QR sweep reduces a bond and the receiver
-        # knows the square transfer shape from its own site, even after moves.
+        # Each exact or capped update preserves D <= 2*min(L,R) and
+        # never shrinks D. QR transfers therefore stay square after moves.
         sweep_transport = p2p_transport
         if (
             world_size > 1
@@ -1127,13 +1134,8 @@ def execute_torch_distributed_mps_forward(
         truncation_error = sum(
             float(record["discarded_weight"]) for record in truncation_records
         )
-        # `nan` compares false against every bound, so the plain
-        # `truncation_error > global_error_budget` reading let a total that was
-        # never measured pass the policy that exists to stop the run on overspend.
-        # A non-finite total is a violation, not a comfortable margin, so the
-        # negated comparison fails closed on it -- the polarity
-        # `TorchDistributedMPSForwardResult.summary` already reports
-        # `error_budget_satisfied` with.
+        # Require a measured in-budget total. A NaN would evade a simple
+        # greater-than comparison and contradict the summary.
         if (
             global_error_budget is not None
             and not truncation_error <= global_error_budget
