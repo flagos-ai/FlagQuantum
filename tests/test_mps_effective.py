@@ -91,9 +91,12 @@ def test_packed_two_site_action_reuses_asymmetric_operands(dtype: torch.dtype) -
     second = rand(5, 4, 2, 2)
     apply = _bind_two_site(left, first, second, right)
     for theta in (rand(3, 2, 2, 7), rand(7, 2, 2, 3).transpose(0, 3)):
+        # Different einsum paths can accumulate different complex64 rounding
+        # errors. Round the independent reference only after contraction.
         expected = torch.einsum(
-            "alc,lmpq,mrij,srd,cqjd->apis", left, first, second, right, theta
-        )
+            "alc,lmpq,mrij,srd,cqjd->apis",
+            *(x.to(torch.complex128) for x in (left, first, second, right, theta)),
+        ).to(dtype)
         torch.testing.assert_close(apply(theta), expected)
 
 
