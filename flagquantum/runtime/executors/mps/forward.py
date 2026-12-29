@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import math
 import os
 import threading
 from collections import OrderedDict
@@ -24,6 +23,7 @@ from ....simulation.mps.compiled_layers import (
     apply_local_product_run,
     apply_local_rotation_run,
     apply_mps_one_site_bucket,
+    pack_owned_pair_rotations,
 )
 from ....simulation.mps.models import MPSConfig
 from ....simulation.mps.rank_local import (
@@ -37,7 +37,11 @@ from ....simulation.mps.rank_local import (
 from ....simulation.mps.site_kernels import site_kernel_cache_policy
 from ....simulation.mps.state import MPSState
 from ....simulation.mps.training_policy import cuda_stream_is_capturing, mps_svd_driver
-from .canonicalization import _TruncationSweep, canonicalize_rank_owned_mps
+from .canonicalization import (
+    _TruncationSweep,
+    _validate_canonical_inference,
+    canonicalize_rank_owned_mps,
+)
 from .compiled_layers import (
     _PreparedMPSOutput,
     device_memory_metadata,
@@ -62,7 +66,8 @@ from .errors import (
     MPSForwardLifetimeError,
     MPSFullMaterializationError,
     NonlocalMPSCompilationError,
-    add_exception_note,
+    _add_transport_cleanup_note,
+    _validate_forward_errors,
 )
 from .factorization import (
     FactorizationWorkspacePolicy,
@@ -82,6 +87,7 @@ from .scheduling import (
     MPSForwardInstructionSchedule,
     _can_pipeline_boundary_batches,
     _fits_exact_sweep,
+    _full_rotation_sweeps,
     _inspect_forward_gates,
     _rank_boundary_gate_batches,
     _rank_local_one_site_batches,
@@ -296,25 +302,14 @@ def execute_torch_distributed_mps_forward(
             for name in names
         ):
             rotation_bonds = None
-        if canonical_truncation and (
-            torch.is_grad_enabled()
-            or truncation_gradient_policy != "unsupported"
-            or type(max_bond) is not int
-            or max_bond <= 0
-            or rotation_bonds is None
-            or compile_site_kernels
-            or any(
-                isinstance(angle, complex)
-                or (isinstance(angle, torch.Tensor) and angle.is_complex())
-                for gate in ir.instructions
-                for angle in gate.params.values()
-            )
-            or type(p2p_transport) is not TorchDistributedMPSTensorTransport
-        ):
-            raise ValueError(
-                "canonical_truncation requires no-grad inference with built-in "
-                "rotations with real angles, a positive cap, zero cutoff, finite rebalance threshold, "
-                "eager execution and the standard transport"
+        if canonical_truncation:
+            _validate_canonical_inference(
+                ir.instructions,
+                max_bond,
+                rotation_bonds,
+                truncation_gradient_policy,
+                compile_site_kernels,
+                p2p_transport,
             )
         # For built-in rotations the product split never exceeds the thin
         # rank. Induction over the cuts therefore bounds both plans. Even
@@ -355,7 +350,18 @@ def execute_torch_distributed_mps_forward(
         product_splits: Mapping[int, int] = {}
         planned_rebalance = None
         migration_batches: tuple[_MigrationBatch, ...] = ()
-        if plan_rebalances:
+        # Small complete sweeps already visit every cut evenly. Migrating
+        # mid-sweep adds traffic and invalidates rank-local rotation batches.
+        stationary = (
+            canonical_truncation
+            and not exact_plan
+            and bsz == 1
+            and max_bond is not None
+            and max_bond <= 32
+            and rebalance_threshold == 1.5
+            and _full_rotation_sweeps(rotation_bonds, ir.n_wires)
+        )
+        if plan_rebalances and not stationary:
             product_splits, planned_rebalance, migration_batches = _ordered_plan(
                 ir.instructions,
                 n_qubits=ir.n_wires,
@@ -511,6 +517,7 @@ def execute_torch_distributed_mps_forward(
             and type(p2p_transport) is TorchDistributedMPSTensorTransport
             else None
         )
+        pair_rotations: dict[int, torch.Tensor] = {}
         sweep = None
         if canonical_truncation and not exact_plan:
             assert max_bond is not None
@@ -523,6 +530,17 @@ def execute_torch_distributed_mps_forward(
             if factorization_workspace_policy.memory_budget_bytes is None:
                 assert rotation_bonds is not None
                 product_splits = sweep.product_prefix(rotation_bonds)
+                if bsz == 1 and planned_rebalance is None:
+                    pair_rotations = pack_owned_pair_rotations(
+                        ir.instructions,
+                        [
+                            i
+                            for i, left in rotation_bonds
+                            if owner_by_wire[left] == rank and i not in product_splits
+                        ],
+                        next(iter(state.local_tensors.values())),
+                    )
+        used_pair_rotations = bool(pair_rotations)
         capped_counts = (
             [0] * world_size
             if capped_transport is not None and 0 < two_site_count <= 8192 // 6
@@ -925,6 +943,7 @@ def execute_torch_distributed_mps_forward(
                                 bsz=bsz,
                                 device=resolved_device,
                                 dtype=resolved_dtype,
+                                matrix=pair_rotations.pop(instruction_index, None),
                             )
                         updated_left, updated_right = outputs
                         assert split_info is not None
@@ -940,14 +959,18 @@ def execute_torch_distributed_mps_forward(
                     local_count += 1
             else:
                 matrix = (
-                    instruction_matrix_for_mps(
-                        instruction,
-                        bsz=bsz,
-                        device=resolved_device,
-                        dtype=resolved_dtype,
+                    pair_rotations.pop(instruction_index)
+                    if instruction_index in pair_rotations
+                    else (
+                        instruction_matrix_for_mps(
+                            instruction,
+                            bsz=bsz,
+                            device=resolved_device,
+                            dtype=resolved_dtype,
+                        )
+                        if capped_transport is None or rank == owner_by_wire[min(wires)]
+                        else None
                     )
-                    if capped_transport is None or rank == owner_by_wire[min(wires)]
-                    else None
                 )
                 event_messages, event_bytes, record = apply_rank_boundary_gate(
                     state,
@@ -1131,36 +1154,12 @@ def execute_torch_distributed_mps_forward(
         truncation_records = tuple(
             record for rank_records in gathered_records for record in rank_records
         )
-        truncation_error = sum(
-            float(record["discarded_weight"]) for record in truncation_records
+        _validate_forward_errors(
+            truncation_records,
+            global_error_budget,
+            error_budget_policy,
+            truncation_gradient_policy,
         )
-        # Require a measured in-budget total. A NaN would evade a simple
-        # greater-than comparison and contradict the summary.
-        if (
-            global_error_budget is not None
-            and not truncation_error <= global_error_budget
-            and error_budget_policy == "enforce"
-        ):
-            # The refused run states which boundary it failed, and `nan > budget` is
-            # not a true statement about the value that was read, so the non-finite
-            # case says what it is instead of asserting the inequality.
-            detail = (
-                f"{truncation_error} > {global_error_budget}"
-                if math.isfinite(truncation_error)
-                else f"{truncation_error} is not a finite truncation error"
-            )
-            raise RuntimeError(
-                f"distributed MPS truncation error exceeded global_error_budget: {detail}"
-            )
-        # The same reading applies to the exact-gradient policy: `nan > 0` is false,
-        # so an unmeasured weight used to satisfy a policy that cannot describe a
-        # truncated forward. Only a measured zero is compatible with it.
-        if truncation_gradient_policy == "exact" and any(
-            not float(record["discarded_weight"]) <= 0 for record in truncation_records
-        ):
-            raise RuntimeError(
-                "exact truncation-gradient policy cannot describe a truncated forward"
-            )
         return TorchDistributedMPSForwardResult(
             shard_state=state,
             canonical_truncation=canonical_truncation,
@@ -1188,9 +1187,13 @@ def execute_torch_distributed_mps_forward(
             factorization_records=tuple(factorization_records),
             layer_cache_empty_at_return=True,
             gate_matrix_materialization=(
-                "per_instruction_last_use"
-                if not packed_rotations
-                else "bounded_local_rotation_columns"
+                "bounded_pair_rotations"
+                if used_pair_rotations
+                else (
+                    "per_instruction_last_use"
+                    if not packed_rotations
+                    else "bounded_local_rotation_columns"
+                )
             ),
             point_to_point_transport=p2p_transport.communication_primitive,
             instruction_schedule_policy=instruction_schedule.policy,
@@ -1213,18 +1216,6 @@ def execute_torch_distributed_mps_forward(
                 if primary_error is None:
                     raise
                 _add_transport_cleanup_note(primary_error, cleanup_error)
-
-
-def _add_transport_cleanup_note(
-    primary: BaseException,
-    cleanup: BaseException,
-) -> None:
-    """Attach a cleanup failure without hiding the forward failure."""
-    note = (
-        "MPS point-to-point transport drain also failed: "
-        f"{type(cleanup).__name__}: {cleanup}"
-    )
-    add_exception_note(primary, note)
 
 
 def gather_mps_for_validation(

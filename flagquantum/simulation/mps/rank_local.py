@@ -102,6 +102,13 @@ def _contract_pair_matrix(
         )
     else:
         theta = torch.einsum("blsm,bmtr->blstr", left, right)
+    if matrix.shape == (1, 4, 1):
+        # Packed ZZ phases commute with operand exchange. The physical
+        # pair is contiguous in the contraction output, including batch one.
+        batch, outer, _, _, last = theta.shape
+        return (theta.reshape(batch, outer, 4, last) * matrix).reshape(
+            batch, 2 * outer, 2 * last
+        )
     if reverse:
         theta = theta.transpose(2, 3)
     theta = theta.reshape(left.shape[0], left.shape[1], 4, right.shape[3])
@@ -187,6 +194,7 @@ def apply_rank_local_mps_instruction(
     bsz: int,
     device: torch.device | str,
     dtype: torch.dtype,
+    matrix: torch.Tensor | None = None,
 ) -> tuple[tuple[torch.Tensor, ...], MpsSplitInfo | None]:
     """Apply one already-routed instruction to its rank-local site tensors."""
 
@@ -194,12 +202,13 @@ def apply_rank_local_mps_instruction(
         raise ValueError(
             "instruction wires and rank-local tensors must have equal arity"
         )
-    matrix = instruction_matrix_for_mps(
-        instruction,
-        bsz=bsz,
-        device=device,
-        dtype=dtype,
-    )
+    if matrix is None:
+        matrix = instruction_matrix_for_mps(
+            instruction,
+            bsz=bsz,
+            device=device,
+            dtype=dtype,
+        )
     if len(tensors) == 1:
         return (apply_one_mps_tensor(tensors[0], matrix),), None
     if len(tensors) == 2:

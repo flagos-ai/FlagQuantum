@@ -62,6 +62,20 @@ def _inspect_forward_gates(
     return rotation_bonds, names, two_site_count
 
 
+def _full_rotation_sweeps(cuts: list[tuple[int, int]] | None, sites: int) -> bool:
+    """Recognize full adjacent sweeps, ignoring intervening one-site gates."""
+    span = sites - 1
+    if not cuts or span < 2 or len(cuts) < 2 * span or len(cuts) % span:
+        return False
+    for start in range(0, len(cuts), span):
+        first = cuts[start][1]
+        direction = 1 if first == 0 else -1
+        for offset in range(span):
+            if cuts[start + offset][1] != first + direction * offset:
+                return False
+    return True
+
+
 def _fits_exact_sweep(bonds: list[tuple[int, int]], sites: int, cap: int) -> bool:
     """Prove every original thin split fits before changing any factorization."""
     dimensions = [1] * (sites + 1)

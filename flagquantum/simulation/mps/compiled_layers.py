@@ -93,6 +93,38 @@ def _scalar_angles(
     return None
 
 
+def pack_owned_pair_rotations(
+    instructions: Sequence[Instruction], indices: list[int], reference: torch.Tensor
+) -> dict[int, torch.Tensor]:
+    """Prepare at most 256 scalar rotations for a fixed owner in one forward."""
+    if not 2 <= len(indices) <= 256:
+        return {}
+    groups: dict[str, list[int]] = {}
+    for index in indices:
+        gate = instructions[index]
+        if (
+            gate.name not in ("rxx", "ryy", "rzz")
+            or gate.matrix is not None
+            or gate.metadata
+        ):
+            return {}
+        groups.setdefault(gate.name, []).append(index)
+    packed: dict[int, torch.Tensor] = {}
+    for name, members in groups.items():
+        builder = _ROTATIONS[name]
+        if len(members) < 2 or gate_matrices.gate_entry(name) is not builder:
+            continue
+        angles = _scalar_angles([instructions[i] for i in members], reference)
+        if angles is not None:
+            matrices = builder(angles).to(dtype=reference.dtype).unsqueeze(1)
+            if name == "rzz":
+                # A ZZ rotation is diagonal and symmetric in its two sites.
+                # Store the physical phases broadcastable over both outer bonds.
+                matrices = matrices.diagonal(dim1=-2, dim2=-1).unsqueeze(-1)
+            packed.update(zip(members, matrices.unbind(), strict=True))
+    return packed
+
+
 def apply_local_product_run(
     instructions: Sequence[Instruction],
     local_tensors: dict[int, torch.Tensor],
