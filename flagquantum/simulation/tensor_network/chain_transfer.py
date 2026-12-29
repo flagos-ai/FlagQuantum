@@ -112,9 +112,8 @@ class ChainTransfer:
         """Number of dense matrices built before the local product tree."""
         pairs = self.width // 2
         # At depth ten a dense 256 x 256 complex transfer costs 1 MiB.
-        # Joining equal neighbours first halves that batch. Keep odd
-        # intervals uniform and avoid extra packing on shallower chains.
-        return pairs // 2 if self.depth == 10 and pairs % 2 == 0 else pairs
+        # Merge neighbours and keep any unpaired tail in the same batch.
+        return (pairs + 1) // 2 if self.depth == 10 else pairs
 
     def matrix(self, angles: torch.Tensor) -> torch.Tensor:
         """Sum internal control histories, then pair bra and ket histories."""
@@ -173,11 +172,22 @@ def _matrix(a: torch.Tensor, meta: ChainTransfer) -> torch.Tensor:
         # Contract the internal control history on the ket before
         # forming the double layer. Flatten the two output indices
         # in the same order for amplitudes and observable signs.
-        lhs = w[::2].transpose(2, 3).reshape(count, 4 * b, b)
-        rhs = w[1::2].reshape(count, b, 4 * b)
-        w = torch.bmm(lhs, rhs).view(count, b, 4, b, 4).transpose(2, 3).flatten(-2)
-        weights = sign.reshape(-1, 4).expand(2 * count, 4)
-        sign = (weights[::2, :, None] * weights[1::2, None, :]).reshape(count, 1, 1, 16)
+        joined = len(w) // 2
+        stop = 2 * joined
+        lhs = w[:stop:2].transpose(2, 3).reshape(joined, 4 * b, b)
+        rhs = w[1::2].reshape(joined, b, 4 * b)
+        merged = (
+            torch.bmm(lhs, rhs).view(joined, b, 4, b, 4).transpose(2, 3).flatten(-2)
+        )
+        weights = sign.reshape(-1, 4).expand(len(w), 4)
+        sign = (weights[:stop:2, :, None] * weights[1::2, None, :]).flatten(1)
+        if joined < count:
+            # The last pair has only four output channels. Zero padding
+            # preserves its Gram product and its terminal observable.
+            merged = torch.cat([merged, torch.nn.functional.pad(w[-1:], (0, 12))])
+            sign = torch.cat([sign, torch.nn.functional.pad(weights[-1:], (0, 12))])
+        w = merged
+        sign = sign[:, None, None]
     channels = w.shape[-1]
     # A batched Gram product traces the outputs without materializing
     # a separate transfer matrix for each output channel.

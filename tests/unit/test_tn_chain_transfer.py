@@ -15,12 +15,22 @@ from flagquantum.simulation.tensor_network.chain_transfer import (
 pytestmark = pytest.mark.unit
 
 
-@pytest.mark.parametrize("depth,parts", [(6, 1), (8, 2), (10, 4), (10, 2), (10, 1)])
+@pytest.mark.parametrize(
+    "depth,parts,n",
+    [
+        (6, 1, 8),
+        (8, 2, 8),
+        (10, 4, 8),
+        (10, 2, 8),
+        (10, 1, 8),
+        (10, 2, 12),
+        (10, 1, 10),
+    ],
+)
 @pytest.mark.parametrize("seed", [0, 283])
 def test_unequal_rotation_families_and_reordered_angles(
-    depth: int, parts: int, seed: int
+    depth: int, parts: int, n: int, seed: int
 ) -> None:
-    n = 8
     device = torch.device("cpu")
     rng = torch.Generator().manual_seed(seed)
     family = torch.randint(3, (depth, n), generator=rng)
@@ -58,7 +68,7 @@ def test_unequal_rotation_families_and_reordered_angles(
         )
         assert transfer is not None
         assert transfer.transfer_count == (
-            width // 4 if depth == 10 and width % 4 == 0 else width // 2
+            (width + 2) // 4 if depth == 10 else width // 2
         )
         blocks.append(transfer.matrix(packed))
     # Each rank sees all matrices but differentiates only its own
