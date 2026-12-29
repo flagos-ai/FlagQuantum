@@ -756,3 +756,49 @@ def test_distinct_cpu_scan_bounds_packed_storage(
     monkeypatch.setattr(replay, "_batched_cpu_run", lambda *args: sentinel)
     result = replay.transfer_identity_run(seed, sites, from_right=True)
     assert (result is sentinel) == expected
+
+
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+@pytest.mark.parametrize("target", [None, 0.125])
+@pytest.mark.parametrize("last", [0, 32, 33])
+def test_local_pauli_join_reuses_return_environment(
+    dtype: torch.dtype, target: float | None, last: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from flagquantum.runtime.executors.mps import reverse_observables as scan
+
+    gen = torch.Generator().manual_seed(151)
+    n = 65
+    sites = {}
+    for q in range(n):
+        left, right = (2 if q else 1), (2 if q < n - 1 else 1)
+        matrix = torch.randn(3, 2 * left, right, dtype=dtype, generator=gen)
+        sites[q] = torch.linalg.qr(matrix).Q.reshape(3, left, 2, right)
+    state = RankOwnedMPSState(n, 3, 0, 1, MPSConfig(), sites, (tuple(range(n)),))
+    observable = {0: "y", 27: "x", 62: "z"}
+    requests = (0, last)
+    expected, gradients = mps_expectation_and_adjoints(
+        state, observable, target, adjoint_qubits=requests
+    )
+    visits: list[int] = []
+    transfer = scan.transfer_mps_operator_environment
+
+    def record(
+        env: torch.Tensor, site: torch.Tensor, operator: torch.Tensor
+    ) -> torch.Tensor:
+        if site.untyped_storage() is sites[62].untyped_storage():
+            visits.append(62)
+        return transfer(env, site, operator)
+
+    monkeypatch.setattr(scan, "transfer_mps_operator_environment", record)
+    actual, adjoints = mps_expectation_and_adjoints(
+        state,
+        observable,
+        target,
+        adjoint_qubits=requests,
+        _shared_requests=True,
+        _batch_parts=2,
+    )
+    assert visits == ([62, 62] if target is not None or last > 32 else [])
+    torch.testing.assert_close(actual, expected)
+    for q in requests:
+        torch.testing.assert_close(adjoints[q], gradients[q], rtol=0, atol=0)

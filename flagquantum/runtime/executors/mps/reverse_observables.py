@@ -299,6 +299,24 @@ def mps_expectation_and_adjoints(
     # Join full batches across the meeting cut. Within either half, every
     # edge carries slices in the same order, first inward and then outward.
     at_cut = rank in (center, center + 1)
+    # Only the validated tape guarantees identical requests on every rank.
+    # Other callers can supply local subsets and must agree on all exchanges.
+    low, high = 0, state.n_qubits - 1
+    if _shared_requests:
+        low = min(requested_adjoint_qubits, default=state.n_qubits)
+        high = max(requested_adjoint_qubits, default=-1)
+    # A local mean has constant adjoint weights. Meet the return sweep
+    # just after the last requested site instead of scanning a long suffix
+    # twice. Keep the original reduction order for residual-based weights.
+    join_local = (
+        world == 1
+        and _shared_requests
+        and not _untouched_zero
+        and target is None
+        and hermitian
+        and high in local_adjoint_qubits
+        and len(scan_sites) - high - 1 >= BLOCK
+    )
     inward, first = _sweep_pauli(
         state,
         operators,
@@ -306,60 +324,53 @@ def mps_expectation_and_adjoints(
         unit,
         from_right=mirrored,
         identity=identity,
-        sites=scan_sites,
+        sites=scan_sites[: high + 1] if join_local else scan_sites,
         source=outer if outer < world else -1,
         destination=-1 if at_cut else inner,
         sequence=2_000_000,
         parts=_batch_parts,
     )
-    # Only the validated tape guarantees identical requests on every rank.
-    # Other callers can supply local subsets and must agree on all exchanges.
-    low, high = 0, state.n_qubits - 1
-    if _shared_requests:
-        low = min(requested_adjoint_qubits, default=state.n_qubits)
-        high = max(requested_adjoint_qubits, default=-1)
     owned = state.ownership[rank]
     relay = high > owned[-1] if mirrored else low < owned[0]
     needs_return = high >= owned[0] if mirrored else low <= owned[-1]
     returning = unit
     # The two half chains meet at one cut. Both environments already carry
     # the conjugated bra, so their contraction uses no further conjugation.
-    if world == 1:
-        expectation = inward[:, 0, 0].real.detach().contiguous()
-    elif inner < 0:
-        needs_return = False
-        expectation = reference.real.new_empty(state.bsz)
-    elif rank == center:
-        returning = receive_static_reverse_tensor(
-            reference,
-            source=rank + 1,
-            sequence=2_000_000 + rank,
-            shape=(*inward.shape, 1),
-        ).squeeze(-1)
-        if high > owned[-1]:
-            send_static_reverse_tensor(
-                inward.unsqueeze(-1),
-                destination=rank + 1,
-                sequence=2_100_000 + rank,
+    if world > 1:
+        if inner < 0:
+            needs_return = False
+            expectation = reference.real.new_empty(state.bsz)
+        elif rank == center:
+            returning = receive_static_reverse_tensor(
+                reference,
+                source=rank + 1,
+                sequence=2_000_000 + rank,
                 shape=(*inward.shape, 1),
-            )
-        expectation = (inward * returning).real.sum((1, 2)).detach()
-    else:
-        if at_cut:
-            send_static_reverse_tensor(
-                inward.unsqueeze(-1),
-                destination=inner,
-                sequence=2_000_000 + center,
-                shape=(*inward.shape, 1),
-            )
-            if needs_return:
-                returning = receive_static_reverse_tensor(
-                    reference,
-                    source=inner,
-                    sequence=2_100_000 + center,
+            ).squeeze(-1)
+            if high > owned[-1]:
+                send_static_reverse_tensor(
+                    inward.unsqueeze(-1),
+                    destination=rank + 1,
+                    sequence=2_100_000 + rank,
                     shape=(*inward.shape, 1),
-                ).squeeze(-1)
-        expectation = reference.real.new_empty(state.bsz)
+                )
+            expectation = (inward * returning).real.sum((1, 2)).detach()
+        else:
+            if at_cut:
+                send_static_reverse_tensor(
+                    inward.unsqueeze(-1),
+                    destination=inner,
+                    sequence=2_000_000 + center,
+                    shape=(*inward.shape, 1),
+                )
+                if needs_return:
+                    returning = receive_static_reverse_tensor(
+                        reference,
+                        source=inner,
+                        sequence=2_100_000 + center,
+                        shape=(*inward.shape, 1),
+                    ).squeeze(-1)
+            expectation = reference.real.new_empty(state.bsz)
 
     second: dict[int, torch.Tensor] = {}
     if needs_return:
@@ -385,6 +396,10 @@ def mps_expectation_and_adjoints(
             src=_group_global_rank(state.process_group, center),
             group=state.process_group,
         )
+    elif join_local:
+        expectation = (inward * second[high]).real.sum((1, 2)).detach()
+    else:
+        expectation = inward[:, 0, 0].real.detach().contiguous()
     if target is None:
         value = expectation.mean()
         weights = torch.full_like(expectation, 1.0 / state.bsz)
