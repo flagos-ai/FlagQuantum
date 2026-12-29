@@ -123,3 +123,17 @@ final-center sweep retains its usual QR convention. Compare physical
 observables or overlaps when evaluating this path. Individual tensor entries
 depend on the gauge, and ties at a truncation boundary can affect the selected
 subspace.
+
+On NVIDIA A100-SXM4-40GB, complete canonical sweeps with a cap of 128,
+256 or 512 can automatically use the FP64 Gram eigensolver for truncated
+splits. Use a single complex64 sample under `torch.no_grad()` with the
+default rebalance threshold, no global error budget and no explicit
+factorization policy. Compilation, graph capture and `torch.inference_mode()`
+retain their existing paths. Explicit `FQ_MPS_AUTO` and `FQ_MPS_SVD_DRIVER`
+settings take precedence.
+
+The projection uses the leading eigenvectors of the smaller Gram matrix.
+Squaring singular values reduces resolution in the tail. Tiny gaps and
+discarded weights can round to zero even when the state overlap is close to
+one. Set `FQ_MPS_SVD_DRIVER=gesvd` for direct SVD when those diagnostics
+matter. Check `svd_driver` on SVD truncation records for the selected path.

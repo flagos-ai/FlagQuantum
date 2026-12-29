@@ -207,14 +207,16 @@ def _forward_svd_driver(
     cutoff: float,
     global_error_budget: float | None,
     truncation_gradient_policy: str,
+    canonical_sweeps: bool = False,
 ) -> str:
-    """Limit automatic FP64 Gram routing to measured no-grad A800 forwards."""
+    """Limit automatic FP64 Gram routing to measured no-grad forwards."""
+    wide = canonical_sweeps and max_bond in (128, 256, 512)
     if (
         device.type == "cuda"
         and dtype == torch.complex64
         and batch_size == 1
         and type(max_bond) is int
-        and max_bond == 64
+        and (max_bond == 64 or wide)
         and cutoff == 0
         and global_error_budget is None
         and truncation_gradient_policy == "unsupported"
@@ -224,11 +226,12 @@ def _forward_svd_driver(
         and "FQ_MPS_AUTO" not in os.environ
         and not torch.compiler.is_compiling()
         and not cuda_stream_is_capturing(device)
-        and str(torch.get_device_module(device).get_device_name(device)).startswith(
-            "NVIDIA A800"
-        )
     ):
-        return "auto"
+        name = str(torch.get_device_module(device).get_device_name(device))
+        if max_bond == 64 and name.startswith("NVIDIA A800"):
+            return "auto"
+        if wide and name == "NVIDIA A100-SXM4-40GB":
+            return "auto"
     return mps_svd_driver(device)
 
 
@@ -322,10 +325,7 @@ def execute_torch_distributed_mps_forward(
             and _fits_exact_sweep(rotation_bonds, ir.n_wires, max_bond)
         )
         if compile_site_kernels:
-            # Compiled layers own instruction-indexed caches and must execute in
-            # their prepared order. The ordinary executor can reorder gates only
-            # after independently proving that doing so preserves every
-            # noncommuting pair.
+            # Compiled caches are indexed by the original instruction order.
             instruction_schedule = MPSForwardInstructionSchedule(
                 tuple(range(len(ir.instructions))),
                 int(bool(ir.instructions)),
@@ -333,9 +333,7 @@ def execute_torch_distributed_mps_forward(
                 policy="compiled_layer_order",
             )
         elif plan_rebalances or rebalance_threshold != float("inf"):
-            # Migration checkpoints and adaptive rebalancing are defined over
-            # the original two-site gate ordinals. Keep that order until those
-            # policies have their own schedule-aware definition.
+            # Migration checkpoints use the original two-site gate ordinals.
             instruction_schedule = MPSForwardInstructionSchedule(
                 tuple(range(len(ir.instructions))),
                 len(ir.instructions),
@@ -391,6 +389,7 @@ def execute_torch_distributed_mps_forward(
                     max_bond=max_bond,
                     cutoff=cutoff,
                     global_error_budget=global_error_budget,
+                    canonical_sweeps=full_sweeps,
                     truncation_gradient_policy=truncation_gradient_policy,
                 )
             )

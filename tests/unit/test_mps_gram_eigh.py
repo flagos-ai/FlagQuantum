@@ -553,6 +553,7 @@ def test_capped_forward_driver_guards(monkeypatch: pytest.MonkeyPatch) -> None:
         cutoff: float = 0.0,
         budget: float | None = None,
         policy: str = "unsupported",
+        sweeps: bool = False,
     ) -> str:
         return forward._forward_svd_driver(
             device,
@@ -562,6 +563,7 @@ def test_capped_forward_driver_guards(monkeypatch: pytest.MonkeyPatch) -> None:
             cutoff=cutoff,
             global_error_budget=budget,
             truncation_gradient_policy=policy,
+            canonical_sweeps=sweeps,
         )
 
     with torch.enable_grad():
@@ -583,6 +585,28 @@ def test_capped_forward_driver_guards(monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.delenv("FQ_MPS_AUTO")
         monkeypatch.setenv("FQ_MPS_SVD_DRIVER", "gesvdj")
         assert resolve() == "gesvdj"
+        monkeypatch.delenv("FQ_MPS_SVD_DRIVER")
+        assert resolve(cap=128, sweeps=True) == "gesvd"
+        monkeypatch.setattr(
+            torch.cuda, "get_device_name", lambda _: "NVIDIA A100-SXM4-40GB"
+        )
+        _enable_simulated_cuda(monkeypatch)
+        for cap in (128, 256, 512):
+            driver = resolve(cap=cap, sweeps=True)
+            assert driver == "auto"
+            pair = torch.empty(
+                (1, 2 * cap, 2 * cap), dtype=torch.complex64, device="meta"
+            )
+            assert _resolve_mps_factorization_driver(
+                pair, driver=driver, balanced=False
+            ) == ("gram_eigh_fp64", True)
+            assert resolve(cap=cap) == "gesvd"
+            assert resolve(cap=cap, sweeps=True, budget=1e-5) == "gesvd"
+            assert resolve(cap=cap, sweeps=True, dtype=torch.complex128) == "gesvd"
+        for cap in (64, 192, 1024):
+            assert resolve(cap=cap, sweeps=True) == "gesvd"
+        monkeypatch.setenv("FQ_MPS_SVD_DRIVER", "gesvd")
+        assert resolve(cap=128, sweeps=True) == "gesvd"
         monkeypatch.delenv("FQ_MPS_SVD_DRIVER")
         monkeypatch.setattr(torch.cuda, "get_device_name", lambda _: "NVIDIA A100")
         assert resolve() == "gesvd"
