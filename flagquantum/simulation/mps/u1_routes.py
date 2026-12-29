@@ -48,7 +48,7 @@ def route(
         for dst in readers.get(key, ()):
             if src == dst:
                 if dst == mesh.rank:
-                    result[key] = local[key]
+                    result[key] = local[key].clone() if stage == "warm" else local[key]
                 continue
             active = True
             if src == mesh.rank:

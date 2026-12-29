@@ -89,7 +89,12 @@ def _check_storage(group: dist.ProcessGroup) -> None:
     mesh = Mesh(group, like, "storage")
     config = MPSConfig(max_bond=16)
     original = u1.random_state(8, 4, like, config, torch.Generator().manual_seed(19))
-    state = original.copy_for_sweep(8, 4, like, config)
+    state = original._validated_layout(8, 4, like, config)
+    assert all(
+        t is original.blocks[i][k]
+        for i, site in enumerate(state.blocks)
+        for k, t in site.items()
+    )
     h = heisenberg_chain_hamiltonian(8)
     cores, _ = u1_mpo.compile_mpo(
         [(_coefficient(t.coefficient), t.ops) for t in h.terms], 8
@@ -97,6 +102,10 @@ def _check_storage(group: dist.ProcessGroup) -> None:
     expected = u1_mpo.Environments(original, cores)
     storage = SweepStorage(state, cores, mesh, warm=True)
     assert 0 < state.stored_elements < original.stored_elements
+    for i, site in enumerate(state.blocks):
+        for bit, block in site.items():
+            assert block.data_ptr() != original.blocks[i][bit].data_ptr()
+            torch.testing.assert_close(block, original.blocks[i][bit])
     for i in (3, 0, 6, 2):
         reference = expected.outside(i)
         window = u1.Window(original.bonds[i], original.bonds[i + 2])
@@ -395,6 +404,80 @@ def test_real_path_requires_group() -> None:
         run_dmrg(h, n_qubits=4, n_particles=2, dtype=torch.float64)
 
 
+def test_halo_placement_counts_distinct_readers() -> None:
+    window = u1.Window({0: 1, 1: 1}, {1: 1, 2: 1})
+    a, b, c, d, e, f = window.parts
+    placement = {a: 0, b: 1, c: 1, d: 2, e: 2, f: 2}
+    links = {a: {b, c}, b: {a}, c: {a}, d: {e, f}}
+    loads = [1, 2, 3]
+    saved = u1_tiles.improve_halo(window, placement, loads, links)
+    assert saved == 3
+    assert placement[a] == placement[b] == placement[c]
+    assert max(loads) == 3 and sum(loads) == window.size
+
+
+def test_halo_swap_when_all_ranks_are_full() -> None:
+    window = u1.Window({0: 1, 1: 1}, {1: 1, 2: 1})
+    a, b, c, d, e, f = window.parts
+    placement = {a: 0, b: 0, c: 1, d: 0, e: 1, f: 1}
+    loads = [3, 3]
+    links = {k: set(group) - {k} for group in ((a, b, c), (d, e, f)) for k in group}
+    assert u1_tiles.improve_halo(window, placement, loads, links) == 6
+    assert loads == [3, 3]
+    assert (
+        placement[a]
+        == placement[b]
+        == placement[c]
+        != placement[d]
+        == placement[e]
+        == placement[f]
+    )
+
+
+def _check_panels(group: dist.ProcessGroup) -> None:
+    window = u1.Window({0: 72, 1: 80}, {1: 72, 2: 80})
+    for dtype in (torch.float64, torch.complex128):
+        x = torch.randn(
+            window.size,
+            device="cuda",
+            dtype=dtype,
+            generator=torch.Generator(device="cuda").manual_seed(13),
+        )
+        x = x / x.norm()
+        mesh = Mesh(group, x[0], "panels")
+        for reverse in (False, True):
+            with patch.object(u1_tiles, "_MIN_ELEMENTS", 1):
+                shard = Shard(mesh, window)
+            assert shard.tiled
+            vector = torch.cat([x[window.parts[k]] for k in shard.vector.parts])
+            counts: dict[str, int] = {}
+            a, b, bond, loss = shard.split(
+                vector, 129, 0.0, reverse, counts, driver="gram_eigh_fp64"
+            )
+            aa, bb, expected, discarded = window.split(x, 129, 0.0, reverse)
+            assert counts == {"u1_gram_eigh_fp64": 1}
+            assert bond == expected and loss == pytest.approx(discarded, abs=1e-10)
+            assert mesh.panel_charges == 1 + int(reverse)
+            torch.testing.assert_close(
+                mesh.sum(window.join(a, b)), window.join(aa, bb), atol=1e-10, rtol=1e-9
+            )
+        assert (
+            mesh.transfers["panel_gram_sent_bytes"]
+            + mesh.transfers["panel_gram_received_bytes"]
+            == 2 * 152**2 * x.element_size()
+        )
+        # Only the owner fails. Both ranks must fall back together.
+        with patch("torch.linalg.eigh", side_effect=torch.linalg.LinAlgError("forced")):
+            a, b, bond, loss = shard.split(
+                vector, 129, 0.0, True, {}, driver="gram_eigh_fp64"
+            )
+        assert mesh.panel_retries == 1
+        assert bond == expected and loss == pytest.approx(discarded, abs=1e-10)
+        torch.testing.assert_close(
+            mesh.sum(window.join(a, b)), window.join(aa, bb), atol=1e-10, rtol=1e-9
+        )
+
+
 def _cuda_split_worker(rank: int, url: str) -> None:
     torch.cuda.set_device(rank)
     dist.init_process_group(
@@ -409,6 +492,7 @@ def _cuda_split_worker(rank: int, url: str) -> None:
         group = dist.group.WORLD
         assert group is not None
         _check_tiled(group, "cuda")
+        _check_panels(group)
         # The two ranks own different shapes, and reversing the sweep
         # exchanges the tall and wide projection cases.
         window = u1.Window({0: 135, 1: 145}, {1: 140, 2: 150})

@@ -150,6 +150,14 @@ class SweepStorage(Environments):
             right, b, dict.fromkeys(b, ranks), i == self.state.n_qubits - 2, "measure"
         )
 
+    def links(self, i: int, window: Window) -> dict[Pair, set[Pair]]:
+        """Return the global source-to-output graph before choosing readers."""
+        _, a, _, b = self._layers(i)
+        links: dict[Pair, set[Pair]] = defaultdict(set)
+        for src, dst, _, _, _ in transitions(window, self, i, a, b):
+            links[src].add(dst)
+        return links
+
     def bind(
         self, i: int, window: Window, owner: dict[Pair, int]
     ) -> tuple[Environment, Environment, list[Path], Routes]:

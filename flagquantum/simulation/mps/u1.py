@@ -80,7 +80,17 @@ class U1State:
     def copy_for_sweep(
         self, n: int, particles: int, like: torch.Tensor, config: MPSConfig
     ) -> U1State:
-        """Accept only a compatible right-canonical state, never infer charge labels."""
+        """Validate and copy all site tensors for a local sweep."""
+        state = self._validated_layout(n, particles, like, config)
+        state.blocks = [
+            {k: x.clone() for k, x in site.items()} for site in state.blocks
+        ]
+        return state
+
+    def _validated_layout(
+        self, n: int, particles: int, like: torch.Tensor, config: MPSConfig
+    ) -> U1State:
+        """Copy layout metadata and borrow tensors until their owners copy them."""
         if (
             self.n_qubits != n
             or self.n_particles != particles
@@ -123,7 +133,7 @@ class U1State:
         ):
             raise ValueError("Expected a normalized right-canonical U(1) state.")
         return U1State(
-            [{k: x.clone() for k, x in site.items()} for site in self.blocks],
+            [site.copy() for site in self.blocks],
             [b.copy() for b in self.bonds],
             particles,
             config,

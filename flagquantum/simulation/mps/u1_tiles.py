@@ -45,6 +45,79 @@ def plan(
     return best, loads
 
 
+def improve_halo(
+    full: Window,
+    placement: dict[Pair, int],
+    loads: list[int],
+    links: dict[Pair, set[Pair]],
+) -> int:
+    """Move adjacent tiles together without increasing the peak vector size.
+
+    A remote source is sent once per destination rank. Only the moved tiles
+    and their predecessors can change that cost.
+    """
+    peak = max(loads)
+    sizes = {k: s.stop - s.start for k, s in full.parts.items()}
+    incoming: dict[Pair, set[Pair]] = defaultdict(set)
+    for source, targets in links.items():
+        for target in targets:
+            incoming[target].add(source)
+
+    def cost(keys: set[Pair]) -> int:
+        return sum(
+            sizes[k] * len({placement[t] for t in links.get(k, ())} - {placement[k]})
+            for k in keys
+        )
+
+    saved = 0
+    residents: list[set[Pair]] = [set() for _ in loads]
+    for k, rank in placement.items():
+        residents[rank].add(k)
+    # Consolidate small tiles first so swaps cannot preempt cheap moves.
+    for swaps in (False, True):
+        for key in sorted(full.parts, key=lambda k: -sizes[k]):
+            old = placement[key]
+            affected = incoming[key] | {key}
+            best = 0
+            winner = old
+            swap = None
+            neighbors = incoming[key].union(links.get(key, ()))
+            for rank in sorted({placement[t] for t in neighbors} - {old}):
+                # A full destination may still admit a load-preserving swap.
+                options: list[Pair | None] = [None]
+                if swaps:
+                    options.extend(sorted(residents[rank]))
+                for other in options:
+                    delta = sizes[key] - (sizes[other] if other is not None else 0)
+                    if loads[rank] + delta > peak or loads[old] - delta > peak:
+                        continue
+                    changed = (
+                        affected
+                        if other is None
+                        else affected | incoming[other] | {other}
+                    )
+                    before = cost(changed)
+                    placement[key] = rank
+                    if other is not None:
+                        placement[other] = old
+                    gain = before - cost(changed)
+                    placement[key] = old
+                    if other is not None:
+                        placement[other] = rank
+                    if gain > best:
+                        best, winner, swap = gain, rank, other
+            if best:
+                for tile, src, dst in ((key, old, winner), (swap, winner, old)):
+                    if tile is not None:
+                        placement[tile] = dst
+                        loads[src] -= sizes[tile]
+                        loads[dst] += sizes[tile]
+                        residents[src].remove(tile)
+                        residents[dst].add(tile)
+                saved += best
+    return saved
+
+
 def regroup(
     mesh: Mesh,
     full: Window,
