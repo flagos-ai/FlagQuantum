@@ -637,3 +637,25 @@ def test_capped_report_preserves_double_diagnostics(driver: str | None) -> None:
         )
         is None
     )
+
+
+@pytest.mark.parametrize(
+    "batch,dtype,limit", [(3, torch.complex64, 1024), (128, torch.complex128, 256)]
+)
+def test_forward_zero_sites_bound_storage(
+    batch: int, dtype: torch.dtype, limit: int
+) -> None:
+    owned = tuple(range(13, 13 + limit + 1))
+    sites = mps_forward._zero_product_sites(owned, batch, dtype, torch.device("cpu"))
+    assert tuple(sites) == owned
+    first, last, tail = (sites[owned[i]] for i in (0, limit - 1, limit))
+    assert all(site.is_contiguous() for site in sites.values())
+    assert first.untyped_storage().nbytes() == limit * first.nbytes
+    assert tail.untyped_storage().nbytes() == tail.nbytes
+    assert first.untyped_storage().data_ptr() == last.untyped_storage().data_ptr()
+    first.zero_()
+    last[:, :, 1, :].fill_(2)
+    assert torch.count_nonzero(first) == 0
+    expected = torch.tensor([1, 0], dtype=dtype).expand(batch, 2)
+    torch.testing.assert_close(tail.reshape(batch, 2), expected)
+    torch.testing.assert_close(sites[owned[1]].reshape(batch, 2), expected)

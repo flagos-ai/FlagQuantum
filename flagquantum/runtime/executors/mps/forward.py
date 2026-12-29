@@ -89,6 +89,7 @@ from .scheduling import (
 from .state import (
     MPSPartition,
     RankOwnedMPSState,
+    _zero_product_sites,
     initial_mps_ownership,
 )
 
@@ -358,19 +359,9 @@ def execute_torch_distributed_mps_forward(
                 threshold=rebalance_threshold,
                 rotation_bonds=rotation_bonds,
             )
-        # |0> is written as a device-side comparison rather than by assigning the
-        # integer 1 into a slice: assigning a host scalar lifts one fresh device
-        # scalar per owned site, which a profiler records as a host-to-device copy
-        # per site in the measured region, while a comparison produces the same
-        # amplitude on the device without staging anything through the host.
-        zero_state = (torch.arange(2, device=resolved_device) == 0).to(resolved_dtype)
-        local_tensors = {}
-        for wire in ownership[rank]:
-            tensor = torch.zeros(
-                (bsz, 1, 2, 1), dtype=resolved_dtype, device=resolved_device
-            )
-            tensor[:, :, 0, :] = zero_state[0]
-            local_tensors[wire] = tensor
+        local_tensors = _zero_product_sites(
+            ownership[rank], bsz, resolved_dtype, resolved_device
+        )
         factorization_workspace_policy = factorization_workspace_policy or (
             FactorizationWorkspacePolicy(
                 svd_driver=_forward_svd_driver(
