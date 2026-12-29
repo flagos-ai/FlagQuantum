@@ -70,7 +70,7 @@ class _Dependencies:
 
     @cached_property
     def commuting(self) -> _Dependencies | None:
-        """Share relaxed cones between the host search and one tighter retry."""
+        """Share relaxed cones between the host search and tighter retries."""
         # Within a run of diagonal operands and controls on a qubit, only
         # other qubits impose order. A target must still precede the entire
         # run and the next target, so its cone includes every later use.
@@ -1023,7 +1023,10 @@ def multi_layout(
         stages = min(_MAX_HOST_STEPS, max(8, 2 * crossings + 2))
         budget = min(len(original.swaps), stages * bits)
         paths = _host_candidates(graph, budget, crossings)
-        for attempt in range(2):
+        # A strict route and a commuting route can each save a crossing.
+        # Allow one more tightening pass after both improve, while bounding
+        # planning time independently of the original number of crossings.
+        for attempt in range(3):
             prior_bytes = best_key[0]
             for host_path in paths:
                 geometry = _geometry(ir, host_path, bits, model)
@@ -1040,7 +1043,7 @@ def multi_layout(
                     best_placement = host_placement
                     best_key = host_key
                     break
-            if attempt or best_key[0] == prior_bytes or best_key[2] == 0:
+            if attempt == 2 or best_key[0] == prior_bytes or best_key[2] == 0:
                 break
             # Tightening the limit can expose a different anchor even if
             # the first improvement already used commuting controls.

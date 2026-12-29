@@ -840,7 +840,7 @@ def _check_wire_order(original, program, order, *, commuting):
 
 
 @pytest.mark.parametrize("bits", [2, 3])
-@pytest.mark.parametrize("n,depth,expected", [(26, 96, 8), (28, 80, 6)])
+@pytest.mark.parametrize("n,depth,expected", [(26, 88, 7), (26, 96, 8), (28, 80, 6)])
 def test_long_host_residency_preserves_local_progress(
     monkeypatch, bits, n, depth, expected
 ):
