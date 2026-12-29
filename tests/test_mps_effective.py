@@ -1,0 +1,173 @@
+"""Check projected local actions against independently embedded dense operators."""
+
+import json
+import sys
+from pathlib import Path
+
+import pytest
+import torch
+
+from benchmarks.runners.tn import mps_effective
+from flagquantum.algorithms.many_body.spin import transverse_field_ising
+from flagquantum.algorithms.primitives.hamiltonian import Hamiltonian, pauli_term
+from flagquantum.simulation.mps.effective import effective_hamiltonian
+from flagquantum.simulation.mps.mpo import MPOEnvironment, local_mpo
+from flagquantum.simulation.mps.state import MPSState
+from flagquantum.simulation.numerics.matrix_free.lanczos import lowest_ritz_pair
+
+pytestmark = pytest.mark.unit
+
+
+@pytest.mark.parametrize(
+    "start,width", [(0, 1), (2, 1), (4, 1), (0, 2), (1, 2), (3, 2)]
+)
+@pytest.mark.parametrize(
+    "device",
+    [
+        "cpu",
+        pytest.param(
+            "cuda",
+            marks=pytest.mark.skipif(
+                not torch.cuda.is_available(), reason="requires CUDA"
+            ),
+        ),
+    ],
+)
+def test_local_projection(start: int, width: int, device: str) -> None:
+    generator = torch.Generator().manual_seed(237)
+    psi = torch.randn(32, dtype=torch.complex128, generator=generator).to(device)
+    state = MPSState.from_statevector(psi / psi.norm(), 5)
+    state.move_orthogonality_center(start)
+    terms = [(0.31, ()), (-0.4, ((0, "y"),)), (0.22, ((4, "x"),))]
+    terms.extend([(float(i + 1), ((i, "z"), (i + 1, "y"))) for i in range(4)])
+    cores, shift = local_mpo(terms, 5, psi)
+    env = MPOEnvironment(state.tensors, cores)
+    action = effective_hamiltonian(env, start, width, offset=shift)
+    stop = start + width
+    left = psi.new_ones((1, 1))
+    for site in state.tensors[:start]:
+        left = torch.einsum("ia,apb->ipb", left, site[0]).reshape(-1, site.shape[-1])
+    right = psi.new_ones((1, 1))
+    for site in reversed(state.tensors[stop:]):
+        right = torch.einsum("apb,bj->apj", site[0], right).reshape(site.shape[1], -1)
+    local = torch.eye(2**width, dtype=psi.dtype, device=device)
+    embedding = torch.kron(torch.kron(left.contiguous(), local), right.T.contiguous())
+    h = Hamiltonian([pauli_term(c, dict(ops)) for c, ops in terms])
+    projected = embedding.mH @ h.matrix(device=device) @ embedding
+    shape = (left.shape[1],) + (2,) * width + (right.shape[0],)
+    seed = torch.randn(shape, dtype=psi.dtype, generator=generator).to(device)
+    torch.testing.assert_close(action(seed).flatten(), projected @ seed.flatten())
+    pair = lowest_ritz_pair(action, seed, max_iterations=seed.numel(), tolerance=1e-10)
+    assert pair.converged and pair.residual <= 1e-10
+    assert pair.value == pytest.approx(
+        torch.linalg.eigvalsh(projected)[0].item(), abs=1e-10
+    )
+    assert pair.vector.shape == seed.shape
+    assert pair.vector.norm().item() == pytest.approx(1.0)
+    assert (
+        action(pair.vector) - pair.value * pair.vector
+    ).norm().item() == pytest.approx(pair.residual)
+
+
+@pytest.mark.parametrize(
+    "dtype", [torch.float32, torch.float64, torch.complex64, torch.complex128]
+)
+def test_lanczos_iteration_limit_and_invariant_seed(dtype: torch.dtype) -> None:
+    diagonal = torch.tensor([1.0, -2.0, 4.0], dtype=dtype)
+    limited = lowest_ritz_pair(
+        diagonal.mul, torch.ones_like(diagonal), max_iterations=1, tolerance=1e-5
+    )
+    assert not limited.converged and limited.iterations == 1 and limited.residual > 1
+    exact = lowest_ritz_pair(
+        diagonal.mul, torch.ones_like(diagonal), max_iterations=5, tolerance=1e-5
+    )
+    assert exact.converged and exact.value == pytest.approx(-2.0, abs=1e-5)
+    invariant = lowest_ritz_pair(
+        diagonal.mul, diagonal.new_tensor([0, 0, 1]), max_iterations=3, tolerance=1e-5
+    )
+    assert invariant.converged and invariant.value == 4.0 and invariant.iterations == 1
+
+
+def test_lanczos_rejects_invalid_inputs() -> None:
+    x = torch.ones(4, dtype=torch.complex128)
+    for seed in [x * 0, x * torch.inf]:
+        with pytest.raises(ValueError, match="seed"):
+            lowest_ritz_pair(torch.neg, seed, max_iterations=1, tolerance=0.01)
+    with pytest.raises(ValueError, match="Hermitian"):
+        lowest_ritz_pair(lambda v: 1j * v, x, max_iterations=2, tolerance=0.01)
+    with pytest.raises(ValueError, match="Non-finite"):
+        lowest_ritz_pair(lambda v: v * torch.nan, x, max_iterations=2, tolerance=0.01)
+    with pytest.raises(ValueError, match="shape"):
+        lowest_ritz_pair(lambda v: v[:1], x, max_iterations=2, tolerance=0.01)
+
+
+def test_benchmark_cli(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    output = tmp_path / "local.json"
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "mps_effective",
+            "--sites",
+            "8",
+            "--bonds",
+            "4",
+            "--iterations",
+            "2",
+            "--repeats",
+            "1",
+            "--output",
+            str(output),
+        ],
+    )
+    mps_effective.main()
+    payload = json.loads(output.read_text())
+    assert payload["distribution_semantics"] == "single_device_fast_path"
+    assert payload["scalability_claim_allowed"] is False
+    (row,) = payload["rows"]
+    assert row["bond"] == 4 and row["iterations"] == 2
+    assert all(t > 0 for t in row["median_ms"].values())
+    with pytest.raises(ValueError, match="external bonds"):
+        mps_effective.measure(8, 16, torch.empty((), dtype=torch.complex128), 1, 2)
+
+
+def test_two_site_update_reuses_environments_after_split() -> None:
+    # With a full basis on each outer qubit the central problem spans all 16 states.
+    psi = torch.randn(
+        16, generator=torch.Generator().manual_seed(42), dtype=torch.complex128
+    )
+    state = MPSState.from_statevector(psi / psi.norm(), 4)
+    state.move_orthogonality_center(1)
+    terms = [(-0.7, ((i, "x"),)) for i in range(4)]
+    cores, _ = local_mpo(
+        terms + [(-1.0, ((i, "z"), (i + 1, "z"))) for i in range(3)], 4, psi
+    )
+    env = MPOEnvironment(state.tensors, cores)
+    theta = torch.einsum("aib,bjc->aijc", state.tensors[1][0], state.tensors[2][0])
+    pair = lowest_ritz_pair(
+        effective_hamiltonian(env, 1, 2), theta, max_iterations=16, tolerance=1e-10
+    )
+    assert pair.converged
+    state._split_pair(pair.vector.unsqueeze(0), 1)
+    env.invalidate(1, 3)
+    action = effective_hamiltonian(env, 2, 1)
+    center = state.tensors[2][0]
+    torch.testing.assert_close(
+        action(center), pair.value * center, atol=1e-10, rtol=1e-10
+    )
+    exact = transverse_field_ising(4, field=0.7).ground_energy()
+    assert pair.value == pytest.approx(exact.item(), abs=1e-10)
+
+
+def test_invalid_window_and_tensor_are_rejected() -> None:
+    site = torch.ones((1, 1, 2, 1), dtype=torch.complex128)
+    cores, _ = local_mpo([(1.0, ((0, "z"),))], 1, site)
+    env = MPOEnvironment([site], cores)
+    with pytest.raises(ValueError, match="one or two"):
+        effective_hamiltonian(env, 0, 3)
+    with pytest.raises(ValueError, match="outside"):
+        effective_hamiltonian(env, 0, 2)
+    with pytest.raises(ValueError, match="shape"):
+        effective_hamiltonian(env, 0, 1)(site)
+    with pytest.raises(ValueError, match="single MPS"):
+        effective_hamiltonian(MPOEnvironment([site.expand(2, -1, -1, -1)], cores), 0, 1)
