@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+import math
+from collections.abc import Mapping, Sequence
+from typing import Any
 
 import torch
 
@@ -100,6 +102,29 @@ def mps_center_norms(tensor: torch.Tensor) -> torch.Tensor:
     """Return squared state norms represented by one canonical center tensor."""
 
     return torch.sum(torch.abs(tensor.reshape(tensor.shape[0], -1)) ** 2, dim=1)
+
+
+def scale_independent_records(
+    records: Sequence[Sequence[dict[str, Any]]], order: Sequence[int]
+) -> None:
+    """Restore global Schmidt diagnostics in the original gate order.
+
+    Each unitary shard starts with unit squared norm and loses its local
+    discarded weight at every projection. Its singular values in the full
+    state carry the product of the other shards' norms.
+    """
+    norms = [1.0] * len(records)
+    cursors = [iter(group) for group in records]
+    for owner in order:
+        record = next(cursors[owner])
+        if record["method"] != "svd":
+            continue
+        scale = math.prod(norm for i, norm in enumerate(norms) if i != owner)
+        weight = float(record["discarded_weight"])
+        norms[owner] = max(0.0, norms[owner] - weight)
+        record["discarded_weight"] = scale * weight
+        if "singular_value_gap" in record:
+            record["singular_value_gap"] *= math.sqrt(scale)
 
 
 __all__ = (

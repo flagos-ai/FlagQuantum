@@ -18,6 +18,7 @@ from flagquantum.runtime.distributed import placement as _placement
 from flagquantum.runtime.distributed.scope_state import _resolve_process_group
 
 from ....simulation import matrices
+from ....simulation.mps.canonicalization import scale_independent_records
 from ....simulation.mps.compiled_layers import (
     apply_compiled_mps_two_site_bucket,
     apply_local_product_run,
@@ -85,16 +86,16 @@ from .p2p_transport import (
 )
 from .records import TorchDistributedMPSForwardResult
 from .scheduling import (
-    MPSForwardInstructionSchedule,
     _can_pipeline_boundary_batches,
     _fits_exact_sweep,
+    _forward_schedule,
     _full_rotation_sweeps,
+    _independent_sweep_order,
     _inspect_forward_gates,
     _rank_boundary_gate_batches,
     _rank_local_one_site_batches,
     _rank_local_two_site_batches,
     _same_host_pipeline_boundary_gate_batches,
-    plan_mps_forward_schedule,
 )
 from .state import (
     MPSPartition,
@@ -324,27 +325,13 @@ def execute_torch_distributed_mps_forward(
             and bool(rotation_bonds)
             and _fits_exact_sweep(rotation_bonds, ir.n_wires, max_bond)
         )
-        # Compiled caches and migration checkpoints both use input order.
-        if compile_site_kernels or rebalance_threshold != float("inf"):
-            size = len(ir.instructions)
-            policy = (
-                "compiled_layer_order" if compile_site_kernels else "rebalance_ordered"
-            )
-            instruction_schedule = MPSForwardInstructionSchedule(
-                tuple(range(size)),
-                int(bool(size)) if compile_site_kernels else size,
-                0,
-                policy=policy,
-            )
-        else:
-            instruction_schedule = plan_mps_forward_schedule(
-                ir.instructions,
-                ownership=ownership,
-            )
+        instruction_schedule = _forward_schedule(
+            ir.instructions, ownership, compile_site_kernels, rebalance_threshold
+        )
         product_splits: Mapping[int, int] = {}
         planned_rebalance = None
         migration_batches: tuple[_MigrationBatch, ...] = ()
-        full_sweeps = (
+        automatic = (
             canonical_truncation
             and not exact_plan
             and bsz == 1
@@ -353,10 +340,15 @@ def execute_torch_distributed_mps_forward(
                 factorization_workspace_policy is None
                 or factorization_workspace_policy.memory_budget_bytes is None
             )
-            and _full_rotation_sweeps(rotation_bonds, ir.n_wires)
+        )
+        full_sweeps = automatic and _full_rotation_sweeps(rotation_bonds, ir.n_wires)
+        shard_order = (
+            _independent_sweep_order(rotation_bonds, ownership, max_bond)
+            if automatic and not full_sweeps and global_error_budget is None
+            else None
         )
         stationary = full_sweeps and max_bond is not None and max_bond <= 32
-        if plan_rebalances and not stationary:
+        if plan_rebalances and not stationary and not shard_order:
             product_splits, planned_rebalance, migration_batches = _ordered_plan(
                 ir.instructions,
                 n_qubits=ir.n_wires,
@@ -810,6 +802,8 @@ def execute_torch_distributed_mps_forward(
             owners = {owner_by_wire[wire] for wire in wires}
             product = instruction_index in product_splits
             if sweep is not None and len(wires) == 2:
+                if shard_order:
+                    sweep.select_shard(shard_order[two_site_gate_index], state)
                 sweep.prepare(
                     state,
                     min(wires),
@@ -1091,7 +1085,7 @@ def execute_torch_distributed_mps_forward(
             and rotation_bonds is not None
         )
         options: dict[str, Any] = {}
-        if sweep is not None:
+        if sweep is not None and not shard_order:
             options["truncation_sweep"] = sweep
         if independent:
             options["independent_components"] = True
@@ -1158,6 +1152,8 @@ def execute_torch_distributed_mps_forward(
                 gathered_records = tuple(planned_records)
             else:
                 gathered_records = measured
+        if shard_order:
+            scale_independent_records(gathered_records, shard_order)
         truncation_records = tuple(
             record for rank_records in gathered_records for record in rank_records
         )
@@ -1204,9 +1200,13 @@ def execute_torch_distributed_mps_forward(
             ),
             point_to_point_transport=p2p_transport.communication_primitive,
             instruction_schedule_policy=(
-                "stationary_canonical_sweeps"
-                if stationary
-                else instruction_schedule.policy
+                "independent_canonical_sweeps"
+                if shard_order
+                else (
+                    "stationary_canonical_sweeps"
+                    if stationary
+                    else instruction_schedule.policy
+                )
             ),
             instruction_schedule_wave_count=instruction_schedule.wave_count,
             instruction_schedule_reordered_count=(

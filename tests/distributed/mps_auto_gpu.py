@@ -10,6 +10,7 @@ import torch
 import torch.distributed as dist
 
 from flagquantum.circuit import Circuit
+from flagquantum.runtime.executors.mps import forward
 from flagquantum.runtime.executors.mps.forward import (
     execute_torch_distributed_mps_forward as execute,
 )
@@ -33,38 +34,40 @@ def compare(device):
     rank, world = dist.get_rank(), dist.get_world_size()
     single = dist.new_group([0])
     gpu = device.type == "cuda"
-    original = torch.linalg.eigh
-
-    def paired(a, *args, **kwargs):
-        if a.ndim == 3 and a.shape[0] == 1:
-            values, vectors = original(a.expand(2, -1, -1), *args, **kwargs)
-            return values[:1], vectors[:1]
-        return original(a, *args, **kwargs)
-
-    for n, depth, cap in [(32, 5, 8), (32, 6, 16), (32, 7, 32), (16, 9, 64)]:
+    original = forward._independent_sweep_order
+    for n, depth, cap, interleave in [
+        (20, 6, 8, True),
+        (32, 7, 16, True),
+        (32, 8, 32, True),
+        (36, 9, 64, True),
+        (32, 8, 32, False),
+    ]:
         circuit = Circuit(n, device=device, dtype=torch.complex64)
         rng = random.Random(407)
         for _ in range(depth):
             for q in range(n):
                 circuit.rx(q, torch.tensor(rng.uniform(-1.5, 1.5), device=device))
                 circuit.ry(q, torch.tensor(rng.uniform(-3, 3), device=device))
-            for q in range(n - 1):
+            cuts = [j + r * (n // 2) for j in range(n // 2 - 1) for r in range(2)]
+            for q in (cuts if interleave else sorted(cuts)):
                 circuit.rzz(
                     q, q + 1, torch.tensor(rng.uniform(1.1, 2.0), device=device)
                 )
         ir = circuit.to_ir()
-        samples = {m: [] for m in ("default", "paired", "single")}
+        samples = {m: [] for m in ("ordered", "parallel", "single")}
         states = {}
         stats = {}
         for i in range(8):
-            modes = ("default", "paired", "single")
+            modes = ("ordered", "parallel", "single")
             for m in (modes if i % 2 == 0 else modes[::-1]):
                 w = 1 if m == "single" else world
                 dist.barrier()
                 if rank >= w:
                     continue
                 group = single if w == 1 else None
-                torch.linalg.eigh = original if m == "default" else paired
+                forward._independent_sweep_order = (
+                    (lambda *_: None) if m == "ordered" else original
+                )
                 reset_mps_gram_eigh_stats()
                 if gpu:
                     torch.cuda.synchronize(device)
@@ -123,31 +126,37 @@ def compare(device):
                                 Counter(rec["method"] for rec in r.truncation_records)
                             ),
                             residual=r.canonicalization.residual,
+                            policy=r.instruction_schedule_policy,
+                            discarded=sum(
+                                a["discarded_weight"] for a in r.truncation_records
+                            ),
+                            alignment_messages=r.alignment_messages,
                             scalability_claim_allowed=False,
                             blockers=["single-host development comparison"],
                         )
                     del state
                 del r
         if not rank:
-            a, b = states["default"], states["paired"]
+            a, b = states["ordered"], states["parallel"]
             c = states["single"]
             single_loss = 1 - abs(inner(c, b)) ** 2 / (
                 inner(c, c).real * inner(b, b).real
             )
             loss = 1 - abs(inner(a, b)) ** 2 / (inner(a, a).real * inner(b, b).real)
             print(
-                "MPS_PAIR_EIGH "
+                "MPS_COMPONENTS "
                 + json.dumps(
                     dict(
                         device=torch.cuda.get_device_name(device) if gpu else "cpu",
                         torch=str(torch.__version__),
                         n=n,
                         depth=depth,
+                        interleave=interleave,
                         cap=cap,
                         stats=stats,
                         infidelity=loss,
-                        speedup=stats["default"]["median_ms"]
-                        / stats["paired"]["median_ms"],
+                        speedup=stats["ordered"]["median_ms"]
+                        / stats["parallel"]["median_ms"],
                         single_loss=single_loss,
                     ),
                     allow_nan=False,
@@ -155,67 +164,6 @@ def compare(device):
                 flush=True,
             )
         dist.barrier()
-    torch.linalg.eigh = original
-    compare_gram(device)
+    forward._independent_sweep_order = original
     if not rank:
         dist.destroy_process_group(single)
-
-
-def compare_gram(device):
-    """Time each phase and compare batched and singleton dispatch."""
-    if dist.get_rank() == 0:
-        for n in (16, 32, 64, 128, 256, 512, 1024, 2048):
-            x = (
-                torch.randn(
-                    1,
-                    n,
-                    n,
-                    device=device,
-                    dtype=torch.complex64,
-                    generator=torch.Generator(device=device).manual_seed(643),
-                )
-                / n
-            )
-            samples = {name: [] for name in ("form", "eigh", "paired", "project")}
-            for i in range(12):
-                torch.cuda.synchronize(device)
-
-                def mark(name, t, i=i, samples=samples):
-                    torch.cuda.synchronize(device)
-                    if i >= 2:
-                        samples[name].append((time.perf_counter() - t) * 1000)
-
-                t = time.perf_counter()
-                a = x.cdouble()
-                gram = a @ a.mH
-                mark("form", t)
-                for mode in (("eigh", "paired") if i % 2 == 0 else ("paired", "eigh")):
-                    t = time.perf_counter()
-                    val, vec = torch.linalg.eigh(
-                        gram if mode == "eigh" else gram.expand(2, -1, -1)
-                    )
-                    mark(mode, t)
-                t = time.perf_counter()
-                left = vec[:1, :, -n // 2 :].flip(-1)
-                right = left.mH @ a
-                factors = (
-                    left.cfloat(),
-                    right.cfloat(),
-                    val[:1].flip(-1).clamp_min(0).sqrt().float(),
-                )
-                mark("project", t)
-            print(
-                "MPS_PHASE "
-                + json.dumps(
-                    dict(
-                        n=n,
-                        shape=list(factors[0].shape),
-                        samples=samples,
-                        device=torch.cuda.get_device_name(device),
-                        scalability_claim_allowed=False,
-                        blockers=["single-GPU phase timings"],
-                    )
-                ),
-                flush=True,
-            )
-    dist.barrier()

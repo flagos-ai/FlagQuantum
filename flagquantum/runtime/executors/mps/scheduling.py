@@ -313,6 +313,48 @@ def _diagonal_flags(instructions: Sequence[Instruction]) -> list[bool]:
     ]
 
 
+def _forward_schedule(
+    instructions: Sequence[Instruction],
+    ownership: Sequence[Sequence[int]],
+    compiled: bool,
+    threshold: float,
+) -> MPSForwardInstructionSchedule:
+    """Compiled caches and migration checkpoints both use input order."""
+    if not compiled and threshold == float("inf"):
+        return plan_mps_forward_schedule(instructions, ownership=ownership)
+    size = len(instructions)
+    return MPSForwardInstructionSchedule(
+        tuple(range(size)),
+        int(bool(size)) if compiled else size,
+        0,
+        policy="compiled_layer_order" if compiled else "rebalance_ordered",
+    )
+
+
+def _independent_sweep_order(
+    cuts: list[tuple[int, int]] | None,
+    ownership: tuple[tuple[int, ...], ...],
+    cap: int | None,
+) -> list[int] | None:
+    """Require multiple truncating shards and no two-site gate between owners."""
+    if not cuts or len(ownership) < 2 or cap is None:
+        return None
+    owners = [rank for rank, sites in enumerate(ownership) for _ in sites]
+    dims = [1] * (len(owners) + 1)
+    active: set[int] = set()
+    order = []
+    for _, left in cuts:
+        owner = owners[left]
+        if owner != owners[left + 1]:
+            return None
+        width = 2 * min(dims[left], dims[left + 2])
+        dims[left + 1] = min(width, cap)
+        if width > cap:
+            active.add(owner)
+        order.append(owner)
+    return order if len(active) > 1 else None
+
+
 def plan_mps_forward_schedule(
     instructions: Sequence[Instruction],
     *,
