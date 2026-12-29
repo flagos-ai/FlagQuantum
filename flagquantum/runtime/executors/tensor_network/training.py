@@ -470,52 +470,113 @@ def train_distributed_tensor_network(
             ket.nodes
         )
 
-    expectation, ket_count = bind_training()
-    labels = (
-        tuple(int(label) for label in sliced_labels)
-        if sliced_labels is not None
-        else _default_sliced_labels(
-            expectation, slice_count=slice_count, world_size=world_size
-        )
+    can_transfer = (
+        factor
+        and cone is not None
+        and cone.chain
+        and not x
+        and not y
+        and z == tuple(range(cone.program.n_wires))
+        and node_count == 1
+        and world_size in (4, 8)
+        and 64 <= cone.program.n_wires <= 256
+        and cone.program.n_wires % (2 * world_size) == 0
+        and step_count >= 4
+        and slice_batch_size in (None, 1)
+        and _collective_backend(process_group) == "nccl"
     )
-    if automatic:
-        # A deep open chain exposes at least four CX gates per site
-        # on average after folding. Keep shallow plans on the usual path.
-        deep_chain = (
-            cone is not None
-            and cone.chain
-            and sum(op.name == "cx" for op in cone.program.instructions)
-            >= 4 * expectation.n_qubits
+
+    # A cached chain layout already fixes the packed rotation order.
+    # Bind on a miss to compile that layout, or when ordinary slicing
+    # needs actual tensors. Never keep a previous call's parameters.
+    bound = None
+    if not can_transfer or cone is None or cone._grid() is None:
+        bound = bind_training()
+    batch = (
+        cone.angle_batch(parameters)
+        if cone is not None and step_count > 1 and cone.device.type == "cuda"
+        else None
+    )
+    # Only an automatic grid without checkpoints can keep its parameters
+    # packed across steps. Distinct scalar leaves can still alias storage.
+    # Hooks and aliased parameters must observe each individual write.
+    updates = None
+    if (
+        batch is not None
+        and step_count >= 4
+        and not any(
+            getattr(p, "_backward_hooks", None) or p.is_neg() or p.is_conj()
+            for p in parameters
         )
-        slicing = automatic_training_cuts(
-            expectation, labels, materialize=cone is not None, chain=deep_chain
+        and len({p.data_ptr() for p in parameters}) == len(parameters)
+    ):
+        updates = _ScalarUpdates()
+    chain = None
+    if can_transfer and cone is not None:
+        chain = prepare_chain(
+            cone,
+            batch if updates is not None else None,
+            rank,
+            world_size,
+            process_group,
         )
+    if chain is not None:
+        # The interval plan owns placement. Avoid searching for cuts
+        # and constructing a slice DAG that will never be executed.
+        tasks_by_rank = dict.fromkeys(range(world_size), 1)
+        slice_batch_size = 1
+        automatic_cpu = False
+        ket_count = 0
     else:
-        slicing = expectation.slicing_plan(sliced_labels=labels)
-    # The planner validates the frozen tasks and their identity once. Keep
-    # them local to this call so each step can reuse that validation.
-    tasks = plan_distributed_tn_slice_tasks(
-        slicing,
-        world_size=world_size,
-        local_world_size=local_world_size,
-    )
-    tasks_by_rank = {
-        owner: sum(task.owner_rank == owner for task in tasks.tasks)
-        for owner in range(world_size)
-    }
-    if any(count == 0 for count in tasks_by_rank.values()):
-        raise RuntimeError(
-            "every rank must own at least one tensor-network slice, got "
-            f"{tasks_by_rank}; increase slice_count or reduce world_size"
+        if bound is None:
+            bound = bind_training()
+        expectation, ket_count = bound
+        labels = (
+            tuple(int(label) for label in sliced_labels)
+            if sliced_labels is not None
+            else _default_sliced_labels(
+                expectation, slice_count=slice_count, world_size=world_size
+            )
         )
-    automatic_cpu = (
-        slice_batch_size is None
-        and expectation.nodes[0].tensor.device.type == "cpu"
-        and not torch.is_autocast_enabled("cpu")
-        and not torch.are_deterministic_algorithms_enabled()
-    )
-    if slice_batch_size is None:
-        slice_batch_size = training_batch_width(expectation, slicing, tasks_by_rank)
+        if automatic:
+            # A deep open chain exposes at least four CX gates per site
+            # on average after folding. Keep shallow plans on the usual path.
+            deep_chain = (
+                cone is not None
+                and cone.chain
+                and sum(op.name == "cx" for op in cone.program.instructions)
+                >= 4 * expectation.n_qubits
+            )
+            slicing = automatic_training_cuts(
+                expectation, labels, materialize=cone is not None, chain=deep_chain
+            )
+        else:
+            slicing = expectation.slicing_plan(sliced_labels=labels)
+        # The planner validates the frozen tasks and their identity once. Keep
+        # them local to this call so each step can reuse that validation.
+        tasks = plan_distributed_tn_slice_tasks(
+            slicing,
+            world_size=world_size,
+            local_world_size=local_world_size,
+        )
+        tasks_by_rank = {
+            owner: sum(task.owner_rank == owner for task in tasks.tasks)
+            for owner in range(world_size)
+        }
+        if any(count == 0 for count in tasks_by_rank.values()):
+            raise RuntimeError(
+                "every rank must own at least one tensor-network slice, got "
+                f"{tasks_by_rank}; increase slice_count or reduce world_size"
+            )
+        automatic_cpu = (
+            slice_batch_size is None
+            and expectation.nodes[0].tensor.device.type == "cpu"
+            and not torch.is_autocast_enabled("cpu")
+            and not torch.are_deterministic_algorithms_enabled()
+        )
+        if slice_batch_size is None:
+            slice_batch_size = training_batch_width(expectation, slicing, tasks_by_rank)
+    del bound
     owners = plan_tn_parameter_owners(len(parameters), world_size)
     ownership = plan_tn_parameter_ownership(len(parameters), world_size)
 
@@ -542,48 +603,6 @@ def train_distributed_tensor_network(
     communication_bytes = 0
     nonfinite_gradients = 0
     peak_local_tape_bytes = 0
-    batch = (
-        cone.angle_batch(parameters)
-        if cone is not None and step_count > 1 and cone.device.type == "cuda"
-        else None
-    )
-    # Only an automatic grid without checkpoints can keep its parameters
-    # packed across steps. Distinct scalar leaves can still alias storage.
-    # Hooks and aliased parameters must observe each individual write.
-    updates = None
-    if (
-        batch is not None
-        and step_count >= 4
-        and not any(
-            getattr(p, "_backward_hooks", None) or p.is_neg() or p.is_conj()
-            for p in parameters
-        )
-        and len({p.data_ptr() for p in parameters}) == len(parameters)
-    ):
-        updates = _ScalarUpdates()
-    chain = None
-    if (
-        factor
-        and cone is not None
-        and cone.chain
-        and not x
-        and not y
-        and z == tuple(range(expectation.n_qubits))
-        and node_count == 1
-        and world_size in (4, 8)
-        and 64 <= expectation.n_qubits <= 256
-        and expectation.n_qubits % (2 * world_size) == 0
-        and step_count >= 4
-        and slice_batch_size == 1
-        and _collective_backend(process_group) == "nccl"
-    ):
-        chain = prepare_chain(
-            cone,
-            batch if updates is not None else None,
-            rank,
-            world_size,
-            process_group,
-        )
     replay = None
     if (
         chain is None
@@ -648,9 +667,9 @@ def train_distributed_tensor_network(
                         updates = None
                     expectation, ket_count = bind_training()
             reverse = _execute_validated_sliced_reverse(
-                expectation,
-                slicing,
-                tasks,
+                None if chain else expectation,
+                None if chain else slicing,
+                None if chain else tasks,
                 parameters,
                 _ket_count=ket_count,
                 _packed_gradients_only=True,
@@ -660,7 +679,8 @@ def train_distributed_tensor_network(
                 process_group=process_group,
                 gradient_reduction=gradient_reduction,
                 slice_batch_size=slice_batch_size,
-                compiled_reverse=(automatic_cpu or slice_batch_size > 1)
+                compiled_reverse=chain is None
+                and (automatic_cpu or slice_batch_size > 1)
                 and slicing.contraction_path_source == "native_training",
                 checkpoint_budget_bytes=checkpoint_budget_bytes,
             )

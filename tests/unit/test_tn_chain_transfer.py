@@ -2,9 +2,11 @@
 
 import pytest
 import torch
+import torch.distributed as dist
 
 import flagquantum as fq
 from flagquantum.core.ir.circuit import ensure_circuit_ir
+from flagquantum.runtime.distributed import placement
 from flagquantum.simulation.tensor_network.chain_transfer import (
     ChainTransfer,
     transfer_pullback,
@@ -94,3 +96,86 @@ def test_unequal_rotation_families_and_reordered_angles(
     assert ChainTransfer.build(ir, permutation, z[:-1], 0, n, device) is None
     assert ChainTransfer.build(ir, permutation, z, 1, n, device) is None
     assert ChainTransfer.build(ir, permutation[:-1], z, 0, n, device) is None
+
+
+@pytest.mark.parametrize("mismatch", ["rank", "world", "host", "group"])
+def test_interval_rejects_changed_placement(
+    monkeypatch: pytest.MonkeyPatch, mismatch: str
+) -> None:
+    from unittest.mock import Mock
+
+    from flagquantum.runtime.executors.tensor_network import (
+        distributed_sliced_reverse as reverse,
+    )
+
+    group = object()
+    chain = Mock()
+    chain.interval.world = 8 if mismatch == "world" else 4
+    chain.interval.rank = 1 if mismatch == "rank" else 0
+    chain.group = object() if mismatch == "group" else group
+    monkeypatch.setattr(dist, "get_world_size", lambda group: 4)
+    monkeypatch.setattr(dist, "get_rank", lambda group: 0)
+    monkeypatch.setattr(
+        placement,
+        "resolve_local_world_size",
+        lambda size: 2 if mismatch == "host" else size,
+    )
+    with pytest.raises(RuntimeError, match="interval placement"):
+        reverse._execute_validated_sliced_reverse(
+            None, None, None, (), process_group=group, _chain_replay=chain
+        )
+    chain.run.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "cached,admitted", [(True, True), (False, True), (True, False), (False, False)]
+)
+def test_interval_binds_only_on_miss_or_fallback(
+    monkeypatch: pytest.MonkeyPatch, cached: bool, admitted: bool
+) -> None:
+    from unittest.mock import Mock
+
+    from flagquantum.runtime.executors.tensor_network import training
+
+    class ReachedReverseError(Exception):
+        pass
+
+    class ReachedSlicesError(Exception):
+        pass
+
+    group = object()
+    monkeypatch.setattr(dist, "is_initialized", lambda: True)
+    monkeypatch.setattr(dist, "get_world_size", lambda group: 4)
+    monkeypatch.setattr(dist, "get_rank", lambda group: 0)
+    monkeypatch.setattr(placement, "resolve_local_world_size", lambda size: size)
+    monkeypatch.setattr(training, "_resolve_process_group", lambda group: group)
+    monkeypatch.setattr(training, "_collective_backend", lambda group: "nccl")
+    cone = Mock()
+    cone.device.type = "cuda"
+    cone.chain = True
+    cone.program.n_wires = 64
+    cone._grid.return_value = object() if cached else None
+    cone.bind_expectation.return_value = (Mock(), 1)
+    monkeypatch.setattr(training, "training_cone", Mock(return_value=cone))
+    chain = Mock()
+    chain.interval.rank = 0
+    chain.interval.world = 4
+    chain.group = group
+    chain.run.side_effect = ReachedReverseError
+    monkeypatch.setattr(
+        training, "prepare_chain", Mock(return_value=chain if admitted else None)
+    )
+    monkeypatch.setattr(
+        training, "_default_sliced_labels", Mock(side_effect=ReachedSlicesError)
+    )
+    p = torch.tensor(0.25, dtype=torch.float64, requires_grad=True)
+    with pytest.raises(ReachedReverseError if admitted else ReachedSlicesError):
+        training.train_distributed_tensor_network(
+            object(),
+            [p],
+            steps=4,
+            observable=dict.fromkeys(range(64), "z"),
+            process_group=group,
+        )
+    assert cone.bind_expectation.call_count == int(not cached or not admitted)
+    assert chain.run.call_count == int(admitted)

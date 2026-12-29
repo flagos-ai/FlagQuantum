@@ -247,9 +247,9 @@ def execute_distributed_sliced_tn_explicit_reverse(
 
 
 def _execute_validated_sliced_reverse(
-    plan: TensorNetworkContractionPlan | TensorNetworkExpectationPlan,
-    slicing: TensorNetworkSlicingPlan,
-    tasks: DistributedTNSliceTaskPlan,
+    plan: TensorNetworkContractionPlan | TensorNetworkExpectationPlan | None,
+    slicing: TensorNetworkSlicingPlan | None,
+    tasks: DistributedTNSliceTaskPlan | None,
     parameters: Sequence[torch.Tensor],
     *,
     process_group: Any | None,
@@ -272,29 +272,51 @@ def _execute_validated_sliced_reverse(
         raise ValueError(
             f"gradient_reduction must be one of {sorted(GRADIENT_REDUCTION_MODES)}"
         )
-    if tasks.world_size != world_size:
-        raise RuntimeError("TN slice task plan world size does not match process group")
-    # The task plan decides which node owns each slice, so a plan built from a
-    # different placement than the one this process group runs on would place
-    # slices on hosts that do not exist. Fail closed instead of reporting a
-    # topology the collective never used.
-    if tasks.local_world_size != _placement.resolve_local_world_size(world_size):
-        raise RuntimeError(
-            "TN slice task plan local world size does not match the process "
-            f"group placement: plan={tasks.local_world_size} "
-            f"placement={_placement.resolve_local_world_size(world_size)}"
-        )
-    if (
-        tasks.slicing_labels != slicing.sliced_labels
-        or tasks.slice_shape != slicing.slice_shape
-    ):
-        raise ValueError("TN slice task plan does not match the slicing plan")
-    local_tasks = tuple(task for task in tasks.tasks if task.owner_rank == rank)
-    if not local_tasks:
-        raise RuntimeError(
-            "distributed sliced TN reverse requires at least one task per rank"
-        )
+    if _chain_replay is not None:
+        interval = _chain_replay.interval
+        local_world_size = _placement.resolve_local_world_size(world_size)
+        if (
+            interval.world != world_size
+            or interval.rank != rank
+            or local_world_size != world_size
+            or _chain_replay.group is not process_group
+        ):
+            raise RuntimeError("TN interval placement does not match the process group")
+        node_count = 1
+        identity = interval.identity
+        local_count = 1
+    else:
+        if tasks is None or plan is None or slicing is None:
+            raise ValueError("a sliced reverse requires a complete slice plan")
+        if tasks.world_size != world_size:
+            raise RuntimeError(
+                "TN slice task plan world size does not match process group"
+            )
+        # The task plan decides which node owns each slice, so a plan built from a
+        # different placement than the one this process group runs on would place
+        # slices on hosts that do not exist. Fail closed instead of reporting a
+        # topology the collective never used.
+        if tasks.local_world_size != _placement.resolve_local_world_size(world_size):
+            raise RuntimeError(
+                "TN slice task plan local world size does not match the process "
+                f"group placement: plan={tasks.local_world_size} "
+                f"placement={_placement.resolve_local_world_size(world_size)}"
+            )
+        if (
+            tasks.slicing_labels != slicing.sliced_labels
+            or tasks.slice_shape != slicing.slice_shape
+        ):
+            raise ValueError("TN slice task plan does not match the slicing plan")
+        local_tasks = tuple(task for task in tasks.tasks if task.owner_rank == rank)
+        if not local_tasks:
+            raise RuntimeError(
+                "distributed sliced TN reverse requires at least one task per rank"
+            )
 
+        local_world_size = tasks.local_world_size
+        node_count = tasks.node_count
+        identity = tasks.identity
+        local_count = len(local_tasks)
     cuda_parameter = next(
         (parameter for parameter in parameters if parameter.is_cuda), None
     )
@@ -315,6 +337,8 @@ def _execute_validated_sliced_reverse(
             cone = _grid_replay.cone
             plan, _ket_count = _grid_replay.grid.bind(cone.program, cone.device, angles)
     if local is None:
+        if plan is None or slicing is None or _chain_replay is not None:
+            raise RuntimeError("missing local TN transfer result")
         local = execute_sliced_tn_explicit_reverse(
             plan,
             slicing,
@@ -446,16 +470,12 @@ def _execute_validated_sliced_reverse(
         value=value,
         parameter_gradients=gradients,
         _scalar_gradients=scalar_gradients,
-        task_plan_identity=(
-            _chain_replay.interval.identity
-            if _chain_replay
-            else stages.identity if stages else tasks.identity
-        ),
+        task_plan_identity=stages.identity if stages else identity,
         rank=rank,
         world_size=world_size,
-        local_world_size=tasks.local_world_size,
-        node_count=tasks.node_count,
-        local_task_count=1 if stages or _chain_replay else len(local_tasks),
+        local_world_size=local_world_size,
+        node_count=node_count,
+        local_task_count=1 if stages else local_count,
         local_cuda_graph_replays=local.cuda_graph_replays,
         local_real_batches=local.real_batches,
         local_packed_gate_pullbacks=local.packed_gate_pullbacks,
