@@ -360,7 +360,7 @@ def test_paired_grid_requires_isolated_warmup_and_headroom(
 
     packed = torch.empty(2, 8, dtype=dtype)
     gib = 1024**3
-    free = 72 * gib
+    free = (48 if packed.is_complex() else 26) * gib
     monkeypatch.setattr(replay, "cuda_free_bytes", lambda device: free)
 
     def width(size: int, wide: bool = True, isolate: bool = True) -> int:
@@ -374,3 +374,14 @@ def test_paired_grid_requires_isolated_warmup_and_headroom(
     assert width(16 * gib, wide=False) == 0
     free -= 1
     assert width(16 * gib) == 0
+    # A smaller tape must not bypass the minimum headroom. At the
+    # crossover a single extra byte requires rounding up, even for RY.
+    free = (44 if packed.is_complex() else 24) * gib
+    assert width(14 * gib) == 2
+    crossover = (40 * gib * 4) // 11
+    if not packed.is_complex():
+        crossover -= crossover % 2
+    assert width(crossover) == 2
+    assert width(crossover + 1) == 0
+    free -= 1
+    assert width(14 * gib) == 0

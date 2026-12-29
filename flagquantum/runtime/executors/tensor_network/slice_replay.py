@@ -290,14 +290,19 @@ def _capture_width(
         and packed.dtype in (torch.float64, torch.complex128)
         and tape_bytes <= _STAGED_REAL_TAPE_LIMIT
     ):
-        # Warmup and capture no longer coexist. Budget two physical tapes
-        # plus 4 GiB for stage copies, solver workspaces and fragmentation.
-        # Keep the original margin when it already permits a small tape.
+        # Warmup and capture no longer coexist. The tape estimate is
+        # per row in complex128 bytes, even for structurally real grids.
         physical = tape_bytes if packed.is_complex() else (tape_bytes + 1) // 2
-        physical *= len(packed)
-        required = min(12 * physical, 2 * physical + 4 * 1024**3)
+        overhead = 4 * 1024**3
         if len(packed) == 2:
-            required = max(required, 72 * 1024**3)
+            # Budget both rows plus 3/8 extra for reverse scratch. Keep
+            # fixed headroom for exchanges, workspaces and fragmentation
+            # even when the paired tape is smaller than the measured grid.
+            physical *= 2
+            floor = 44 if packed.is_complex() else 24
+            required = max(floor * 1024**3, (11 * physical + 7) // 8 + overhead)
+        else:
+            required = min(12 * physical, 2 * physical + overhead)
         return len(packed) if cuda_free_bytes(packed.device) >= required else 0
     # Two rows require an isolated warmup and a bounded wide grid.
     if staged and packed.ndim == 2 and len(packed) == 2:
