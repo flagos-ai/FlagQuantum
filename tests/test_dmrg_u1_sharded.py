@@ -15,7 +15,7 @@ import torch.multiprocessing as mp
 
 from flagquantum.algorithms.many_body.spin import heisenberg_chain_hamiltonian
 from flagquantum.algorithms.primitives.hamiltonian import Hamiltonian, pauli_term
-from flagquantum.simulation.mps import u1, u1_mpo, u1_tiles
+from flagquantum.simulation.mps import u1, u1_jacobi, u1_mpo, u1_tiles
 from flagquantum.simulation.mps.dmrg import _coefficient, run_dmrg
 from flagquantum.simulation.mps.models import MPSConfig
 from flagquantum.simulation.mps.u1_residual import residual_norm_squared
@@ -247,6 +247,65 @@ def _check_tiled(group: dist.ProcessGroup, device: str) -> None:
         assert amount[0] == amount[1] > 0
 
 
+@pytest.mark.parametrize("size", [2, 3, 8])
+def test_jacobi_pair_coverage(size: int) -> None:
+    rounds = u1_jacobi.schedule(size)
+    assert len(rounds) == 2 * size - 1
+    for pairs in rounds:
+        assert sorted(i for pair in pairs for i in pair) == list(range(2 * size))
+    assert len({pair for pairs in rounds for pair in pairs}) == math.comb(2 * size, 2)
+
+
+def _check_jacobi(group: dist.ProcessGroup) -> None:
+    for dtype in (torch.float64, torch.complex128):
+        for rows, cols in [(13, 19), (17, 11)]:
+            x = torch.randn(
+                (rows, cols), dtype=dtype, generator=torch.Generator().manual_seed(71)
+            )
+            mesh = Mesh(group, x[0, 0], "jacobi")
+            solver = u1_jacobi.Jacobi(mesh, rows, cols)
+            local = {
+                k: x[solver.offsets[k] : solver.offsets[k + 1]]
+                for k, r in solver.home.items()
+                if r == mesh.rank
+            }
+            values = solver.solve(local)
+            torch.testing.assert_close(
+                values, torch.linalg.svdvals(x), atol=1e-11, rtol=1e-11
+            )
+            assert solver.pivot < rows
+            factors = x.new_zeros((rows, cols + rows))
+            for k, t in solver.blocks.items():
+                factors[solver.offsets[k] : solver.offsets[k + 1]] = t
+            factors = mesh.sum(factors)
+            a, q = factors[:, :cols], factors[:, cols:]
+            torch.testing.assert_close(
+                q @ q.mH, torch.eye(rows, dtype=dtype), atol=1e-11, rtol=1e-11
+            )
+            torch.testing.assert_close(q @ x, a, atol=1e-11, rtol=1e-11)
+            torch.testing.assert_close(
+                a @ a.mH,
+                torch.diag(a.norm(dim=1).square()).to(dtype),
+                atol=1e-10,
+                rtol=1e-10,
+            )
+            with (
+                patch.object(u1_jacobi, "_MAX_SWEEPS", 1),
+                pytest.raises(RuntimeError, match="did not converge"),
+            ):
+                solver.solve(local)
+            failure = (
+                torch.linalg.LinAlgError("forced")
+                if mesh.rank == 0
+                else torch.linalg.eigh
+            )
+            with (
+                patch("torch.linalg.eigh", side_effect=failure),
+                pytest.raises(RuntimeError, match="pivot eigensolve failed"),
+            ):
+                solver.solve(local)
+
+
 def _worker(rank: int, url: str) -> None:
     torch.set_num_threads(1)
     dist.init_process_group(
@@ -255,6 +314,7 @@ def _worker(rank: int, url: str) -> None:
     try:
         group = dist.group.WORLD
         assert group is not None
+        _check_jacobi(group)
         _check_tiled(group, "cpu")
         _check_routing(group)
         _check_split(group)
@@ -478,6 +538,37 @@ def _check_panels(group: dist.ProcessGroup) -> None:
         )
 
 
+def _check_jacobi_split(group: dist.ProcessGroup) -> None:
+    window = u1.Window({0: 71, 1: 80}, {1: 75, 2: 85})
+    for dtype in (torch.float64, torch.complex128):
+        x = torch.randn(
+            window.size,
+            device="cuda",
+            dtype=dtype,
+            generator=torch.Generator(device="cuda").manual_seed(54),
+        )
+        x = x / x.norm()
+        mesh = Mesh(group, x[0], "jacobi split")
+        for reverse in (False, True):
+            with patch.object(u1_tiles, "_MIN_ELEMENTS", 1):
+                shard = Shard(mesh, window)
+            assert shard.tiled
+            vector = torch.cat([x[window.parts[k]] for k in shard.vector.parts])
+            with patch.object(u1_jacobi, "_LOCAL_LIMIT", 128):
+                a, b, bond, loss = shard.split(
+                    vector, 129, 0.0, reverse, {}, driver="gram_eigh_fp64"
+                )
+            aa, bb, expected, discarded = window.split(x, 129, 0.0, reverse)
+            assert bond == expected and loss == pytest.approx(discarded, abs=1e-10)
+            assert mesh.jacobi_charges == 1 + int(reverse)
+            assert mesh.panel_charges == 0
+            torch.testing.assert_close(
+                mesh.sum(window.join(a, b)), window.join(aa, bb), atol=1e-10, rtol=1e-9
+            )
+        assert mesh.transfers["jacobi_sent_bytes"] > 0
+        assert mesh.jacobi_pivot <= 80
+
+
 def _cuda_split_worker(rank: int, url: str) -> None:
     torch.cuda.set_device(rank)
     dist.init_process_group(
@@ -493,6 +584,17 @@ def _cuda_split_worker(rank: int, url: str) -> None:
         assert group is not None
         _check_tiled(group, "cuda")
         _check_panels(group)
+        _check_jacobi_split(group)
+        from benchmarks.runners.tn.dmrg_u1_split import measure
+
+        mesh = Mesh(group, torch.empty((), dtype=torch.float64, device="cuda"), "audit")
+        with patch.object(u1_jacobi, "_LOCAL_LIMIT", 160):
+            audit = measure(mesh, 512)
+        assert audit["stage"] == "synthetic_center_split_only"
+        assert audit["distribution_semantics"] == "sharded_across_ranks"
+        assert not audit["scalability_claim_allowed"] and "energy" not in audit
+        assert audit["final_bond"] == 512 and audit["jacobi_charges"] == 3
+        assert audit["peak_window_elements"] == math.comb(20, 10)
         # The two ranks own different shapes, and reversing the sweep
         # exchanges the tall and wide projection cases.
         window = u1.Window({0: 135, 1: 145}, {1: 140, 2: 150})
