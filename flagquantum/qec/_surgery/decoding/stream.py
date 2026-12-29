@@ -104,7 +104,7 @@ class _WindowCache:
             i, j = edge.detectors
             self.edges[i].append(edge)
             if j < graph.num_detectors:
-                reach[i] = max(reach[i], j)
+                reach[i] = max(int(reach[i]), j)
         self.reach = reach
 
     def fork(self, native: Any) -> _WindowCache:
