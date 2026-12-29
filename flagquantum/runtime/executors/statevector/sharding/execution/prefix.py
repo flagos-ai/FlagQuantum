@@ -7,6 +7,8 @@ from typing import TYPE_CHECKING
 
 import torch
 
+from flagquantum.core.operators.schema import get_operator_schema
+
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
@@ -177,19 +179,17 @@ def projection_gate(
         or len(set(g.wires)) != len(g.wires)
     ):
         return False
-    if g.name in ("cx", "cz") and len(g.wires) == 2 and not g.params:
-        return True
-    if not (
-        (g.name in ("rx", "ry", "rz") and len(g.wires) == 1)
-        or (g.name in ("crx", "cry", "crz") and len(g.wires) == 2)
-    ):
-        return False
-    if set(g.params) != {"theta"}:
-        return False
-    theta = g.params["theta"]
-    if type(theta) not in (float, int) or not abs(theta) <= 8:
-        return False
-    return True
+    # The prefix runs through the ordinary local executor. Its state is
+    # identical on every rank for any built-in local unitary with literal
+    # parameters. Never read a device tensor to decide on a collective.
+    schema = get_operator_schema(g.name)
+    return (
+        schema is not None
+        and schema.unitary
+        and schema.arity == len(g.wires) <= 2
+        and g.params.keys() == set(schema.parameters)
+        and all(type(v) in (float, int) and abs(v) <= 8 for v in g.params.values())
+    )
 
 
 def initial_sectors(sweep: _ShardedForwardSweep) -> InitialSectors | None:
