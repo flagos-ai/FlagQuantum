@@ -609,7 +609,10 @@ def train_distributed_tensor_network(
     if (
         chain is None
         and factor
-        and world_size in (4, 8)
+        and (
+            world_size in (4, 8)
+            or (world_size == 2 and node_count == 1 and slicing.n_slices == 4)
+        )
         and step_count >= 4
         and slice_batch_size == 1
         and parameters[0].is_cuda

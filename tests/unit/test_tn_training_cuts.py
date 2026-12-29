@@ -1234,13 +1234,55 @@ def test_grid_stages_bound_peak_and_cover_each_binary_assignment(
             )
             == world
         )
-    assert staged_training_cuts(plan, original, 2) is None
+    # Four independent slices can be redistributed as two staged rows.
+    # An eight-slice plan still cannot be used by two workers.
+    two = staged_training_cuts(plan, original, 2)
+    assert (two is not None) == (world == 4)
     assert (
         staged_training_cuts(
             plan, replace(original, sliced_labels=(labels[0],) * len(labels)), world
         )
         is None
     )
+
+
+@pytest.mark.parametrize("side,groups", [(18, 5), (20, 3), (22, 3)])
+def test_two_ranks_compare_both_independent_grid_rows(
+    monkeypatch: pytest.MonkeyPatch, side: int, groups: int
+) -> None:
+    from flagquantum.runtime.executors.tensor_network.staged_cuts import (
+        staged_training_cuts,
+    )
+    from flagquantum.runtime.executors.tensor_network.training_cone import training_cone
+
+    monkeypatch.setattr(torch, "are_deterministic_algorithms_enabled", lambda: False)
+    cone = training_cone(
+        _dense_grid(side, mixed=True), ((), (), tuple(range(side**2))), 2
+    )
+    assert cone is not None
+    plan, _ = cone.bind_expectation()
+    labels = training._default_sliced_labels(plan, slice_count=2, world_size=2)
+    original = automatic_training_cuts(plan, labels, materialize=True)
+    assert original.n_slices == 4
+    staged = staged_training_cuts(plan, original, 2)
+    assert staged is not None
+    assert len(staged.groups) == groups
+    assert len(staged.reductions) == groups - 1
+    assert all(len(group) == 1 for group in staged.groups)
+    for rank in range(2):
+        assert staged.assignment(rank) == tuple(
+            (group[0], rank) for group in staged.groups
+        )
+    # Rows execute serially, so compare peak against one row and charge
+    # boundary writes to both the forward and reverse.
+    assert max(s.intermediate_size for s in staged.path) <= original.peak_size
+    assert sum(s.estimated_cost for s in staged.path) < original.per_slice_cost
+    traffic = 2 * sum(staged.path[i].intermediate_size for i in staged.reductions)
+    assert sum(s.intermediate_size for s in staged.path) + traffic < sum(
+        s.intermediate_size for s in original.contraction_path
+    )
+    assert staged_training_cuts(plan, replace(original, slice_shape=(4,)), 2) is None
+    assert staged_training_cuts(plan, replace(original, per_slice_cost=1), 2) is None
 
 
 def test_wide_grid_checks_fallback_and_staged_tapes_separately(

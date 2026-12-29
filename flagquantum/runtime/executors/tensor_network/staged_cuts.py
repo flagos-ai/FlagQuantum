@@ -69,6 +69,7 @@ def _project_repeated_peaks(
     eligible: set[int],
     width: int,
     largest: int,
+    rows: int,
 ) -> _StagedCuts | None:
     """Restart a cut at each narrow boundary in a chain of costly pairs."""
     ends = [i for i, step in enumerate(full) if step.estimated_cost == largest]
@@ -98,7 +99,11 @@ def _project_repeated_peaks(
     new_peak, new_cost, new_writes = _path_score(projected)
     traffic = 2 * sum(full[i].intermediate_size for i in ends[:-1])
     # Small pairs amortize extra collectives only with substantial savings.
-    if new_peak >= peak or 2 * new_cost > cost or 2 * (new_writes + traffic) > writes:
+    if (
+        new_peak >= peak
+        or 2 * new_cost > rows * cost
+        or 2 * (new_writes + traffic) > rows * writes
+    ):
         return None
     return _StagedCuts(
         tuple(groups),
@@ -115,6 +120,7 @@ def _partition(
     path: _Path,
     labels: tuple[int, ...],
     width: int,
+    rows: int = 1,
 ) -> _StagedCuts | None:
     full = _restore_bonds(path, operands, outputs)
     if not full:
@@ -128,12 +134,12 @@ def _partition(
     if largest < 1 << 30:
         # No individual pair reaches the ordinary heavy-section threshold.
         return _project_repeated_peaks(
-            operands, outputs, full, path, eligible, width, largest
+            operands, outputs, full, path, eligible, width, largest, rows
         )
     # The baseline can leave an entire heavy section unsliced.
     # Rank the remaining bonds by the work they cover there. Only try a
     # further section if multiple bonds close together on the same pair.
-    if width == 2 or len(operands) > _PACKED_REPLAY_LIMIT:
+    if width <= 2 or len(operands) > _PACKED_REPLAY_LIMIT:
         uncovered = [
             step
             for step in full
@@ -208,6 +214,10 @@ def _partition(
         return None
     peak, cost, writes = _path_score(local)
     old_peak, old_cost, old_writes = _path_score(path)
+    # Compare against all independent rows that this rank would execute.
+    # The rows run sequentially, so their peak is still a single row.
+    old_cost *= rows
+    old_writes *= rows
     # Require headroom for both the forward and adjoint communication.
     if peak > old_peak or 4 * cost > 3 * old_cost or writes >= old_writes:
         return None
@@ -268,7 +278,10 @@ def staged_training_cuts(
     slicing: TensorNetworkSlicingPlan,
     world_size: int,
 ) -> _StagedCuts | None:
-    """Consider only automatic binary plans with one assignment per rank."""
+    """Close independent binary cuts with one staged assignment per rank."""
+    # The grid planner selects at least two cuts. On two ranks each
+    # worker would otherwise replay two of the four assignments.
+    rows = 2 if world_size == 2 else 1
     wide = (
         world_size in (4, 8)
         and slicing.n_slices == 1 << _WIDE_GRID_BITS
@@ -286,9 +299,9 @@ def staged_training_cuts(
             return None
         slicing = seed
     elif (
-        world_size not in (4, 8)
-        or slicing.n_slices != world_size
-        or slicing.slice_shape != (2,) * (world_size.bit_length() - 1)
+        world_size not in (2, 4, 8)
+        or slicing.n_slices != world_size * rows
+        or slicing.slice_shape != (2,) * (slicing.n_slices.bit_length() - 1)
         or slicing.contraction_path_source != "native_training"
         or slicing.canonicalize_unit_extent_labels
         or slicing.per_slice_cost < 1 << 30
@@ -301,4 +314,5 @@ def staged_training_cuts(
         slicing.contraction_path,
         slicing.sliced_labels,
         world_size.bit_length() - 1,
+        rows,
     )
