@@ -25,6 +25,7 @@ from flagquantum.runtime.distributed.scope_state import (
 from .records import MPSReverseContractError
 from .state import RankOwnedMPSState
 from .transport import (
+    StaticP2PBatch,
     _p2p_timeout,
     _recv_tensor_batch_p2p,
     _recv_tensor_p2p,
@@ -59,11 +60,9 @@ def begin_reverse_layer_halo_prefetch(
 
     The result describes the *layer*, not this rank: a rank that owns neither
     qubit of a cut still receives a prefetch object (with no transfers) for as
-    long as the layer cuts anything. The caller follows a non-``None`` prefetch
-    with a full-group split-metadata collective, so returning ``None`` merely
-    because this rank has nothing to send would leave that collective short of
-    participants. Only a layer with no cut qubit at all returns ``None``, which
-    every rank decides identically.
+    long as the layer cuts anything. All ranks must follow the same layer
+    schedule, including any collective needed for dynamic splits. Only a
+    layer with no cut qubit at all returns ``None``.
     """
     boundary = tuple(
         (index, left_wire, state.owner(left_wire), state.owner(left_wire + 1))
@@ -243,9 +242,7 @@ def _require_positive_dimensions(dimensions: Iterable[object]) -> None:
             )
 
 
-def encode_reverse_record(
-    payload: Mapping[str, Any], reference: torch.Tensor
-) -> torch.Tensor:
+def _reverse_record_values(payload: Mapping[str, Any]) -> list[float]:
     inputs = tuple(tuple(shape) for shape in payload["input_shapes"])
     outputs = tuple(tuple(shape) for shape in payload["output_shapes"])
     if (
@@ -269,7 +266,15 @@ def encode_reverse_record(
         float(info.get("discarded_weight", 0.0)),
         float(info.get("singular_value_gap", "nan")),
     ]
-    return torch.tensor(values, dtype=torch.float64, device=reference.device)
+    return values
+
+
+def encode_reverse_record(
+    payload: Mapping[str, Any], reference: torch.Tensor
+) -> torch.Tensor:
+    return torch.tensor(
+        _reverse_record_values(payload), dtype=torch.float64, device=reference.device
+    )
 
 
 def _decode_reverse_values(values: Sequence[float]) -> _ReverseRecordMetadata:
@@ -326,16 +331,18 @@ def all_reduce_reverse_layer_records(
     """Exchange one disjoint layer's dynamic metadata in one collective."""
     if not entries:
         return {}
-    schemas = torch.zeros(
-        (len(entries), 21), dtype=torch.float64, device=reference.device
-    )
     group = _resolve_process_group()
     rank = dist.get_rank(group)
-    for position, (instruction_index, owner) in enumerate(entries):
-        if rank == owner:
-            schemas[position].copy_(
-                encode_reverse_record(payloads[instruction_index], reference)
-            )
+    # Stage the entire host-known schema once, including zero rows for
+    # splits owned elsewhere, rather than enqueueing a copy per gate.
+    zero = [0.0] * 21
+    local_rows = [
+        _reverse_record_values(payloads[index]) if rank == owner else zero
+        for index, owner in entries
+    ]
+    schemas = torch.tensor(local_rows, dtype=torch.float64, device="cpu").to(
+        reference.device, non_blocking=True
+    )
     dist.all_reduce(schemas, op=dist.ReduceOp.SUM, group=group)
     rows = schemas.detach().cpu().tolist()
     return {
@@ -349,8 +356,31 @@ def static_shape_generation(shape: Sequence[int]) -> int:
     return int.from_bytes(hashlib.sha256(content).digest()[:7], "little")
 
 
+def prefer_ordered_cuda_layers(device: torch.device, world_size: int) -> bool:
+    """Keep layer synchronization on single-host CUDA with interior ranks."""
+    return (
+        device.type == "cuda"
+        and world_size > 2
+        and _placement.resolve_local_world_size(world_size) == world_size
+    )
+
+
+def adjacent_cut_batch(
+    count: int, device: torch.device, world_size: int
+) -> StaticP2PBatch | None:
+    """Keep single-host CUDA on the lower-latency ordered exchanges."""
+    if count != 2 or prefer_ordered_cuda_layers(device, world_size):
+        return None
+    return StaticP2PBatch()
+
+
 def send_static_reverse_tensor(
-    tensor: torch.Tensor, *, destination: int, sequence: int, shape: Sequence[int]
+    tensor: torch.Tensor,
+    *,
+    destination: int,
+    sequence: int,
+    shape: Sequence[int],
+    batch: StaticP2PBatch | None = None,
 ) -> None:
     with record_function("flagquantum::mps::p2p_static_send"):
         _send_tensor_static_p2p(
@@ -360,11 +390,17 @@ def send_static_reverse_tensor(
             expected_shape=shape,
             shape_generation=static_shape_generation(shape),
             process_group=_resolve_process_group(),
+            batch=batch,
         )
 
 
 def receive_static_reverse_tensor(
-    reference: torch.Tensor, *, source: int, sequence: int, shape: Sequence[int]
+    reference: torch.Tensor,
+    *,
+    source: int,
+    sequence: int,
+    shape: Sequence[int],
+    batch: StaticP2PBatch | None = None,
 ) -> torch.Tensor:
     try:
         with record_function("flagquantum::mps::p2p_static_recv"):
@@ -375,6 +411,7 @@ def receive_static_reverse_tensor(
                 expected_shape=shape,
                 shape_generation=static_shape_generation(shape),
                 process_group=_resolve_process_group(),
+                batch=batch,
             )
     except RuntimeError as exc:
         raise MPSReverseContractError(str(exc)) from exc
@@ -382,6 +419,8 @@ def receive_static_reverse_tensor(
 
 __all__ = (
     "ReverseLayerHaloPrefetch",
+    "prefer_ordered_cuda_layers",
+    "adjacent_cut_batch",
     "begin_reverse_layer_halo_prefetch",
     "broadcast_reverse_record",
     "all_reduce_reverse_layer_records",

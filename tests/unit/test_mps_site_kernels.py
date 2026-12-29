@@ -273,3 +273,30 @@ def test_kernel_stats_distinguish_eager_from_compiled_claims():
     assert stats["ry_bucket_calls"] == 1
     assert stats["compiled_calls"] == 0
     assert stats["dynamo_graphs"] == 0
+
+
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+@pytest.mark.parametrize("shared", [True, False])
+def test_eager_ry_bucket_matches_split_channel_pullback(dtype, shared):
+    rng = torch.Generator().manual_seed(947)
+    sites = (
+        torch.randn(3, 2, 5, 2, 4, generator=rng, dtype=dtype)
+        .transpose(2, 4)
+        .requires_grad_()
+    )
+    shape = (3, 2, 2) if shared else (3, 2, 2, 2)
+    gates = torch.randn(*shape, generator=rng, dtype=dtype, requires_grad=True)
+    expanded = gates.unsqueeze(1).expand(-1, 2, -1, -1) if shared else gates
+    expected = torch.view_as_complex(
+        site_kernels._ry_bucket_real(
+            torch.view_as_real(sites), torch.view_as_real(expanded)
+        ).contiguous()
+    )
+    actual = apply_ry_bucket(sites, gates, compiled=False)
+    incoming = torch.randn(*actual.shape, 2, generator=rng, dtype=dtype)[..., 0]
+    assert actual.is_contiguous()
+    torch.testing.assert_close(actual, expected)
+    torch.testing.assert_close(
+        torch.autograd.grad(actual, (sites, gates), incoming),
+        torch.autograd.grad(expected, (sites, gates), incoming),
+    )

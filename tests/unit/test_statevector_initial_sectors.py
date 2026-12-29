@@ -700,40 +700,81 @@ def test_two_host_four_rank_default_admits_literal_layout(monkeypatch):
     assert not automatic()
 
 
+# CZ operands and CRY controls may move within a run.
+# Each target still separates its preceding and following runs.
+def _ordered_runs(gates, qubit):
+    runs = [[]]
+    for name, qubits, params in gates:
+        entry = (name, qubits, tuple(sorted(params.items())))
+        if name == "cz" or (name == "cry" and qubits[0] == qubit):
+            runs[-1].append(entry)
+        else:
+            runs.extend([[entry], []])
+    return [sorted(run) for run in runs]
+
+
 @pytest.mark.parametrize(
-    "n, depth, seed, crossings",
-    [(27, 18, 618, 1), (28, 24, 618, 1), (26, 28, 47, 2), (28, 40, 618, 3)],
+    "n, depth, seed, crossings, bits",
+    [
+        (27, 18, 618, 1, 3),
+        (28, 24, 618, 1, 3),
+        (26, 28, 47, 2, 3),
+        (28, 40, 618, 3, 3),
+        (28, 26, 29, 2, 3),
+        (26, 32, 157, 2, 3),
+        (28, 28, 71, 2, 2),
+        (28, 36, 29, 3, 2),
+        (26, 50, 157, 4, 2),
+        (26, 50, 777, 4, 3),
+        (28, 50, 618, 4, 3),
+        (28, 46, 618, 3, 3),
+        (30, 46, 47, 3, 2),
+        (30, 46, 29, 4, 3),
+    ],
 )
+@pytest.mark.parametrize("strict", [True, False])
 def test_host_residency_reduces_crossings_and_preserves_dependencies(
-    monkeypatch, n, depth, seed, crossings
+    monkeypatch, n, depth, seed, crossings, bits, strict
 ):
     from flagquantum.runtime.executors.statevector.sharding.execution.prefix import (
         local_projection,
     )
     from flagquantum.runtime.executors.statevector.sharding.planning.multirank import (
         _dependencies,
-        _host_route,
+        _host_routes,
         multi_layout,
     )
 
     monkeypatch.delenv("FQ_STATEVECTOR_RANK_COSTS", raising=False)
     monkeypatch.delenv("FQ_STATEVECTOR_INTER_NODE_KET_CHECKPOINTS", raising=False)
+    # Exercise the strict search independently of the commuting fallback.
+    from flagquantum.runtime.executors.statevector.sharding.planning import multirank
+
+    if strict:
+        monkeypatch.setattr(multirank._Dependencies, "commuting", None)
+    tightened = not strict and (n, depth, seed, bits) == (30, 46, 29, 3)
+    if tightened:
+        crossings = 3
+    monkeypatch.setattr(multirank, "_placements", SimpleNamespace())
     original = _random_program(n, depth, seed)
-    graph = _dependencies(original, 3, cross_node=True)
-    assert _host_route(graph, 1, allow_replacement=True) is None
+    world = 1 << bits
+    graph = _dependencies(original, bits, cross_node=True)
+    assert not list(_host_routes(graph, 1, crossings=6))
     if crossings > 1:
-        assert _host_route(graph, 24) is None
-        assert _host_route(graph, 24, allow_replacement=True) is not None
+        assert not list(_host_routes(graph, 8 * bits, crossings=2))
+        assert 1 <= len(list(_host_routes(graph, 10 * bits, crossings=6))) <= 8
     for _ in range(2):
-        program, order, plan = multi_layout(original, 8, merge=True, local_world_size=4)
+        program, order, plan = multi_layout(
+            original, world, merge=True, local_world_size=world // 2
+        )
         groups = {
             i: list(g)
             for i, g in itertools.groupby(plan.swaps, lambda s: s.before_instruction)
         }
         sweep = SimpleNamespace(
             ir=program,
-            world_size=8,
-            local_world_size=4,
+            world_size=world,
+            local_world_size=world // 2,
             forward_only=True,
             dtype=torch.complex64,
             swaps_before=groups,
@@ -742,7 +783,7 @@ def test_host_residency_reduces_crossings_and_preserves_dependencies(
         assert projection is not None
         assert (
             sum(
-                s.sharded_physical_qubit == n - 3
+                s.sharded_physical_qubit == n - bits
                 for s in plan.swaps
                 if s.before_instruction != projection.stop
             )
@@ -759,4 +800,104 @@ def test_host_residency_reduces_crossings_and_preserves_dependencies(
                 for g in program.instructions
                 if order[q] in g.wires
             ]
-            assert actual == expected
+            if tightened:
+                assert _ordered_runs(actual, order[q]) == _ordered_runs(
+                    expected, order[q]
+                )
+            else:
+                assert actual == expected
+
+
+@pytest.mark.parametrize("bits", [2, 3])
+def test_host_floor_skips_only_losing_routes(monkeypatch, bits):
+    from flagquantum.runtime.executors.statevector.sharding.planning import multirank
+
+    monkeypatch.delenv("FQ_STATEVECTOR_RANK_COSTS", raising=False)
+    monkeypatch.delenv("FQ_STATEVECTOR_INTER_NODE_KET_CHECKPOINTS", raising=False)
+    ir = _random_program(30, 46, 47)
+    emit = multirank._emit
+    emitted = []
+
+    def count(*args):
+        emitted.append(1)
+        return emit(*args)
+
+    def plan():
+        monkeypatch.setattr(multirank, "_placements", SimpleNamespace())
+        return multirank.multi_layout(
+            ir, 1 << bits, merge=True, local_world_size=1 << (bits - 1)
+        )
+
+    monkeypatch.setattr(multirank, "_emit", count)
+    result = plan()
+    pruned = len(emitted)
+    emitted.clear()
+    monkeypatch.setattr(multirank, "_host_floor", lambda *args: 0)
+    assert plan() == result
+    assert pruned < len(emitted)
+
+
+def test_host_search_rejects_unreachable_crossing_budget() -> None:
+    from flagquantum.runtime.executors.statevector.sharding.planning.multirank import (
+        _dependencies,
+        _host_routes,
+    )
+
+    graph = _dependencies(_random_program(26, 50, 777), 3, cross_node=True)
+    assert not list(_host_routes(graph, 30, crossings=4))
+    assert list(_host_routes(graph, 30, crossings=5))
+
+
+@pytest.mark.parametrize("depth,expected", [(40, False), (46, True)])
+def test_host_lookahead_is_a_fallback(monkeypatch, depth, expected):
+    from flagquantum.runtime.executors.statevector.sharding.planning import multirank
+
+    monkeypatch.delenv("FQ_STATEVECTOR_RANK_COSTS", raising=False)
+    monkeypatch.delenv("FQ_STATEVECTOR_INTER_NODE_KET_CHECKPOINTS", raising=False)
+    monkeypatch.setattr(multirank, "_placements", SimpleNamespace())
+    original = multirank._host_routes
+    calls = []
+
+    def track(*args, **kwargs):
+        calls.append((kwargs.get("lookahead", False), kwargs["crossings"]))
+        yield from original(*args, **kwargs)
+
+    monkeypatch.setattr(multirank, "_host_routes", track)
+    multirank.multi_layout(
+        _random_program(28, depth, 618), 8, merge=True, local_world_size=4
+    )
+    assert calls == (
+        [(False, 4), (True, 4), (True, 3)] if expected else [(False, 4), (True, 3)]
+    )
+
+
+def test_search_remaps_follow_source_index_and_destination():
+    from flagquantum.runtime.executors.statevector.sharding.planning.multirank import (
+        _emit,
+        _State,
+    )
+
+    ir = _random_program(6, 1)
+    original = ir.instructions
+    previous = list(original)
+    # Emit the second rotation before the first. The two have different angles.
+    mask = (1 << len(original)) - 1
+    path = [_State((), mask ^ 2), _State((), 0)]
+
+    def emit(order):
+        return _emit(ir, path, (order, None), previous)[0].instructions
+
+    order = (1, 0, 2, 3, 4, 5)
+    first = emit(order)
+    second = emit((1, 0, 3, 2, 4, 5))
+    assert first[0] is second[0]
+    assert first[1] is second[1]
+    assert first[2] is not second[2]
+    assert second[0].params == original[1].params
+    assert second[1].params == original[0].params
+    assert second[0].wires == (0,)
+    assert second[1].wires == (1,)
+    assert second[2].wires == (3,)
+    restored = emit(tuple(range(6)))
+    assert restored == (original[1], original[0], *original[2:])
+    assert first == _emit(ir, path, (order, None))[0].instructions
