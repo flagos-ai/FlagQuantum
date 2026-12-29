@@ -846,6 +846,12 @@ def test_replay_sharing_is_scoped_to_batchable_rows(
     monkeypatch.setattr(replay, "_replay_enabled", lambda *_: True)
     monkeypatch.setattr(replay, "_run_packed", run)
     rows = (((4, 0),), ((4, 1),))
+    # An additional rank-owned cut is fixed even when other rows vary.
+    fixed = next(k for node in plan.nodes for k in node.labels if 4 not in node.labels)
+    local = tuple((*row, (fixed, 1)) for row in rows)
+    assert replay._shared_slice_inputs(plan.nodes, layout, local) == expected
+    changed = (*local, ((4, 0), (fixed, 0)))
+    assert replay._shared_slice_inputs(plan.nodes, layout, changed) < expected
     streamed = replace(layout, tape_bytes=replay._PACKED_TAPE_LIMIT + 1)
     for current, count in ((layout, 1), (layout, 2), (streamed, 2)):
         run.reset_mock()

@@ -1,15 +1,18 @@
 """Contraction orders for nearest-neighbour sweeps and folded grids."""
 
+from functools import lru_cache
 from math import isqrt
 
 from flagquantum.simulation.tensor_network.contraction import (
     _pair_steps_from_dynamic_path,
 )
 from flagquantum.simulation.tensor_network.models import (
+    DEFAULT_WRITE_WEIGHT,
     PairContractionStep,
     TensorNetworkExpectationPlan,
 )
 
+_Rect = tuple[int, int, int, int]
 _GENERAL_NODE_LIMIT = 2048
 _SWEEP_NODE_LIMIT = 3072
 
@@ -103,10 +106,75 @@ def diagonal_sweep(
     return _pair_steps_from_dynamic_path(plan.nodes, plan.output_labels, active.pairs)
 
 
+def _partition_cells(
+    plan: TensorNetworkExpectationPlan,
+    cells: list[list[int]],
+    side: int,
+    active: _LiveOperands,
+) -> None:
+    """Rank rectangular splits by peak boundary and estimated work."""
+    labels: dict[int, int] = {}
+    masks = []
+    for cell in cells:
+        mask = 0
+        for i in cell:
+            for label, dim in zip(
+                plan.nodes[i].labels, plan.nodes[i].tensor.shape, strict=True
+            ):
+                if dim > 1:
+                    mask |= 1 << labels.setdefault(label, len(labels))
+        masks.append(mask)
+    output = sum(1 << labels[k] for k in plan.output_labels if k in labels)
+    splits: dict[_Rect, tuple[_Rect, _Rect]] = {}
+
+    @lru_cache(None)
+    def solve(box: _Rect) -> tuple[int, int, int]:
+        a, b, c, d = box
+        inside, outside = 0, output
+        for i, mask in enumerate(masks):
+            r, s = divmod(i, side)
+            if a <= r < b and c <= s < d:
+                inside |= mask
+            else:
+                outside |= mask
+        boundary = inside & outside
+        width = boundary.bit_count()
+        if b - a == d - c == 1:
+            return width, 0, boundary
+        options = [((a, j, c, d), (j, b, c, d)) for j in range(a + 1, b)]
+        options.extend(((a, b, c, j), (a, b, j, d)) for j in range(c + 1, d))
+
+        def score(pair: tuple[_Rect, _Rect]) -> tuple[int, int]:
+            p, x, left = solve(pair[0])
+            q, y, right = solve(pair[1])
+            return max(p, q, width), x + y + (1 << (left | right).bit_count()) + (
+                DEFAULT_WRITE_WEIGHT << width
+            )
+
+        splits[box] = min(options, key=score)
+        return (*score(splits[box]), boundary)
+
+    def build(box: _Rect) -> int:
+        if box in splits:
+            left, right = splits[box]
+            return active.merge(build(left), build(right))
+        cell = cells[box[0] * side + box[2]]
+        root = cell[0]
+        for i in cell[1:]:
+            root = active.merge(root, i)
+        return root
+
+    region = (0, side, 0, side)
+    solve(region)
+    build(region)
+    solve.cache_clear()
+
+
 def paired_row_sweep(
     plan: TensorNetworkExpectationPlan,
     *,
     chain: bool = False,
+    partition: bool = False,
     column_first: bool = False,
 ) -> tuple[PairContractionStep, ...]:
     """Group adjacent chain sites or columns within each pair of grid rows.
@@ -223,6 +291,11 @@ def paired_row_sweep(
                 left, right = right, left
             cells.append(left + right)
         stride = side // 2
+        if partition:
+            _partition_cells(plan, cells, stride, active)
+            return _pair_steps_from_dynamic_path(
+                nodes, plan.output_labels, active.pairs
+            )
         if column_first:
             # Start at the top right. Entering cells from the other axis
             # can close the last CX matching before the next row opens.

@@ -672,11 +672,15 @@ def test_binary_rotations_revisit_changed_child_and_parent() -> None:
     )
 
 
-@pytest.mark.parametrize("limit, crossing", [(None, 6), (270, 6), (300, 10)])
+@pytest.mark.parametrize(
+    "limit, crossing, partition",
+    [(None, 6, False), (270, 6, False), (300, 10, False), (300, 10, True)],
+)
 def test_exposed_grid_bonds_preserve_values_and_pullbacks(
     monkeypatch: pytest.MonkeyPatch,
     limit: int | None,
     crossing: int,
+    partition: bool,
 ) -> None:
     from flagquantum.runtime.executors.tensor_network import training_cone as binder
     from flagquantum.runtime.executors.tensor_network.training_sweep import (
@@ -703,7 +707,7 @@ def test_exposed_grid_bonds_preserve_values_and_pullbacks(
             assert len(plan.nodes) <= limit
         assert plan.nodes[2 * count].name == "batch_identity"
         actual = execute_pair_steps(
-            plan.nodes, plan.output_labels, paired_row_sweep(plan)
+            plan.nodes, plan.output_labels, paired_row_sweep(plan, partition=partition)
         ).real.sum()
         monkeypatch.setattr(binder, "_SWEEP_NODE_LIMIT", 3072)
         original, _ = cone.bind_expectation()

@@ -867,7 +867,13 @@ def _shared_slice_inputs(
     # Large tapes also always stream through a one-row graph.
     shared: frozenset[str] = frozenset()
     if len(assignments) > 1 and layout.tape_bytes <= _PACKED_TAPE_LIMIT:
-        cuts = {label for label, _ in assignments[0]}
+        # Both callers validate the label order. Rank ownership can
+        # fix some sliced bonds for every row of this capture.
+        cuts = {
+            label
+            for i, (label, value) in enumerate(assignments[0])
+            if any(row[i][1] != value for row in assignments[1:])
+        }
         shared = frozenset(
             key
             for key, node in zip(layout.keys, nodes, strict=True)

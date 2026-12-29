@@ -962,6 +962,8 @@ def _grid_cuts(
         tape_limit = _PACKED_TAPE_LIMIT
         # One additional cut still fits four assignments per rank.
         counts = (*counts, 4)
+    # Changing the number of cuts only changes the projections.
+    starts: list[tuple[tuple[PairContractionStep, ...], int]] = []
     for count in counts:
         if len(eligible) < count:
             return None
@@ -981,17 +983,28 @@ def _grid_cuts(
             )
         peak, cost, writes = _path_score(path)
         if small_grid and not stage_seed and peak >= 1 << 18:
-            other = paired_row_sweep(plan, column_first=True)
-            for order, weight in (
-                (sweep, 0),
-                (sweep, 1),
-                (other, DEFAULT_WRITE_WEIGHT),
-            ):
-                if not order:
-                    continue
-                start = _rotate_binary_path(
-                    order, specs, plan.output_labels, frozenset(), True, weight
-                )
+            if not starts:
+                other = paired_row_sweep(plan, column_first=True)
+                for order, weight in (
+                    (sweep, 0),
+                    (sweep, 1),
+                    (other, DEFAULT_WRITE_WEIGHT),
+                ):
+                    if order:
+                        starts.append(
+                            (
+                                _rotate_binary_path(
+                                    order,
+                                    specs,
+                                    plan.output_labels,
+                                    frozenset(),
+                                    True,
+                                    weight,
+                                ),
+                                weight,
+                            )
+                        )
+            for start, weight in starts:
                 trial, candidate = _project_cuts(
                     start,
                     specs,
@@ -1018,8 +1031,12 @@ def _grid_cuts(
         if small_grid and not stage_seed and count == 4:
             # Only pay for wider exploration after both ordinary sweeps
             # failed the packed tape check. Try to recover a cut as well.
-            initial = _rotate_binary_path(
-                sweep, specs, plan.output_labels, frozenset(), True, 0
+            initial = (
+                starts[0][0]
+                if starts
+                else _rotate_binary_path(
+                    sweep, specs, plan.output_labels, frozenset(), True, 0
+                )
             )
             limit = _STREAMED_COMPLEX_LIMIT
             for seed in range(4):
@@ -1050,6 +1067,44 @@ def _grid_cuts(
                         cuts, path = trial, candidate
                         peak, cost, writes = high, work, volume
                     break
+            # If only one local bit remains, try to eliminate it. Use
+            # the cell boundary tree and favor writes during projection
+            # to fit the larger row. Compare total work across all slices.
+            if len(cuts) == 3 and len(labels) == 2:
+                tree = paired_row_sweep(plan, partition=True)
+                root = _rotate_binary_path(
+                    tree, specs, plan.output_labels, frozenset(), True, 0
+                )
+                for seed in range(4):
+                    order = _rotate_binary_path(
+                        root,
+                        specs,
+                        plan.output_labels,
+                        frozenset(),
+                        False,
+                        0,
+                        anneal_seed=seed,
+                    )
+                    trial, candidate = _project_cuts(
+                        order,
+                        specs,
+                        plan.output_labels,
+                        eligible,
+                        2,
+                        True,
+                        write_weight=16 * DEFAULT_WRITE_WEIGHT,
+                    )
+                    if not candidate:
+                        continue
+                    high, work, volume = _path_score(candidate)
+                    if (
+                        high <= peak_limit
+                        and (volume + inputs) * size <= limit
+                        and ((work + DEFAULT_WRITE_WEIGHT * volume) << 2)
+                        < ((cost + DEFAULT_WRITE_WEIGHT * writes) << len(cuts))
+                    ):
+                        cuts, path = trial, candidate
+                        peak, cost, writes = high, work, volume
             tape_limit = limit
         if stage_seed or (
             peak <= peak_limit and (writes + inputs) * size <= tape_limit
