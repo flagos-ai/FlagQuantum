@@ -592,3 +592,54 @@ def test_batch_views_preserve_shared_sites_and_sample_order() -> None:
     for q, original in tensors.items():
         actual = torch.cat([part[q] for part in chunks])
         torch.testing.assert_close(actual, original, rtol=0, atol=0)
+
+
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+@pytest.mark.parametrize("from_right", [False, True])
+@pytest.mark.parametrize("device", ["cpu", "cuda"])
+def test_repeated_prefix_replay(
+    dtype: torch.dtype, from_right: bool, device: str
+) -> None:
+    from flagquantum.runtime.executors.mps import identity_replay as replay
+    from flagquantum.simulation.mps.observables import transfer_identity_environment
+
+    if device == "cuda" and not torch.cuda.is_available():
+        pytest.skip("CUDA is required")
+    generator = torch.Generator(device=device).manual_seed(128)
+    results = []
+    for count in (32, 30, 31, 30):
+        site = (
+            torch.randn(2, 8, 2, 8, device=device, dtype=dtype, generator=generator) / 4
+        )
+        seed = torch.randn(2, 8, 8, device=device, dtype=dtype, generator=generator)
+        expected = seed
+        for _ in range(count):
+            expected = transfer_identity_environment(
+                expected, site, from_right=from_right
+            )
+        if device == "cuda":
+            actual = replay._replay_identity_block(
+                seed, [site] * count, from_right=from_right
+            )
+            assert actual is not None
+            assert (
+                replay._replay_identity_block(
+                    seed, [site] * 29 + [site.view_as(site)], from_right=from_right
+                )
+                is None
+            )
+            assert (
+                replay._replay_identity_block(
+                    seed, [site.detach().requires_grad_()] * 30, from_right=from_right
+                )
+                is None
+            )
+        else:
+            outputs = replay._repeat_environment(
+                seed, site, replay.BLOCK, from_right, save_prefixes=True
+            )
+            assert outputs.shape == (3, *seed.shape)
+            actual = outputs[count - 30]
+        results.append((actual, expected))
+    for actual, expected in results:
+        torch.testing.assert_close(actual, expected)

@@ -13,6 +13,7 @@ from flagquantum.simulation.mps.observables import transfer_identity_environment
 
 BLOCK = 32
 _STRIDE = 8
+_REPEAT_START = BLOCK - 2
 _PACK_RIGHT = sys.platform == "darwin" and platform.machine() == "arm64"
 
 
@@ -30,24 +31,34 @@ def _transfer_prefixes(data: torch.Tensor, from_right: bool) -> torch.Tensor:
 
 
 def _repeat_environment(
-    environment: torch.Tensor, site: torch.Tensor, count: int, from_right: bool
+    environment: torch.Tensor,
+    site: torch.Tensor,
+    count: int,
+    from_right: bool,
+    *,
+    save_prefixes: bool = False,
 ) -> torch.Tensor:
     """Reuse fixed matrix views without reassociating any bond products."""
     batch, left, physical, right = site.shape
     columns = site.reshape(batch, left, physical * right)
     rows = site.reshape(batch, left * physical, right)
+    outputs: list[torch.Tensor] = []
     if from_right:
         bra = rows.conj().resolve_conj()
         ket = columns.transpose(1, 2)
-        for _ in range(count):
+        for step in range(1, count + 1):
             carried = torch.bmm(bra, environment)
             environment = torch.bmm(carried.reshape_as(columns), ket)
+            if save_prefixes and step >= _REPEAT_START:
+                outputs.append(environment)
     else:
         adjoint = rows.mH.resolve_conj()
-        for _ in range(count):
+        for step in range(1, count + 1):
             carried = torch.bmm(environment, columns)
             environment = torch.bmm(adjoint, carried.reshape_as(rows))
-    return environment
+            if save_prefixes and step >= _REPEAT_START:
+                outputs.append(environment)
+    return torch.stack(outputs) if outputs else environment
 
 
 def _repeat_cpu(
@@ -103,7 +114,9 @@ def _capture(
     def execute() -> torch.Tensor:
         if repeated:
             seed = buffer[0, :, :, 0, :].contiguous()
-            return _repeat_environment(seed, buffer[1], BLOCK, from_right)
+            return _repeat_environment(
+                seed, buffer[1], BLOCK, from_right, save_prefixes=True
+            )
         return _transfer_prefixes(buffer, from_right)
 
     execute()
@@ -129,7 +142,6 @@ def _replay_identity_block(
     """Replay a full uniform block, declining unsupported layouts and gradients."""
     if (
         not 0 < len(sites) <= BLOCK
-        or len(sites) % _STRIDE != 0
         or not environment.is_cuda
         or environment.requires_grad
     ):
@@ -151,7 +163,9 @@ def _replay_identity_block(
         )
     ):
         return None
-    repeated = len(sites) == BLOCK and all(site is first for site in sites)
+    repeated = len(sites) >= _REPEAT_START and all(site is first for site in sites)
+    if not repeated and len(sites) % _STRIDE:
+        return None
     capture = _capture_repeated if repeated else _capture_regular
     captured = capture(first.device, first.dtype, first.shape, from_right, repeated)
     if captured is None:
@@ -159,7 +173,8 @@ def _replay_identity_block(
     buffer, graph = captured
     # Keep concatenation four-dimensional, then expose the site axis by view.
     if repeated:
-        return graph.replay(upload=(buffer, _pack_inputs(environment, [first])))
+        outputs = graph.replay(upload=(buffer, _pack_inputs(environment, [first])))
+        return outputs[len(sites) - _REPEAT_START]
     packed = _pack_inputs(environment, sites)
     # Only the selected prefix contributes. Later transfers read the private
     # buffer suffix and cannot modify an earlier environment.
@@ -213,6 +228,14 @@ def transfer_identity_run(
     # The caller flushes at BLOCK or a saved site. Keep at most seven
     # remaining products eager without capturing another graph.
     count = len(sites) - len(sites) % _STRIDE
+    # One or two saved sites can end a repeated block just short of
+    # its full width. Read that prefix from the same captured execution.
+    if (
+        environment.is_cuda
+        and _REPEAT_START <= len(sites) < BLOCK
+        and all(site is sites[0] for site in sites)
+    ):
+        count = len(sites)
     if count:
         chunk = sites if count == len(sites) else sites[:count]
         result = _replay_identity_block(environment, chunk, from_right=from_right)

@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from contextlib import nullcontext
 from dataclasses import dataclass
+from itertools import pairwise
 
 import torch
 import torch.distributed as dist
@@ -98,7 +99,13 @@ def _scan_pauli_sites(
             (environment.device.type == "cpu" and len(sites) >= BLOCK)
             or (
                 environment.is_cuda
-                and len(sites) >= BLOCK * 4
+                and (
+                    len(sites) >= BLOCK * 4
+                    or (
+                        len(sites) >= BLOCK * 2
+                        and any(tensors[i] is tensors[j] for i, j in pairwise(sites))
+                    )
+                )
                 and environment.device.index == cuda_current_device()
                 and not cuda_stream_is_capturing(environment.device)
                 and not torch.is_inference_mode_enabled()
