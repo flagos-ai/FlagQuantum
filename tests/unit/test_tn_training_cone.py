@@ -375,3 +375,102 @@ def test_prepared_chain_rebinds_crossing_controls_and_gradients() -> None:
         with torch.no_grad():
             angles[0].add_(0.23)
             angles[9].sub_(0.31)
+
+
+def _square_grid(
+    side: int, depth: int, active: int
+) -> tuple[fq.Circuit, list[torch.Tensor]]:
+    circuit = fq.Circuit(side**2, device="cpu", dtype=torch.complex128)
+    params: list[torch.Tensor] = []
+    for layer in range(depth):
+        for i in range(side**2):
+            row, col = divmod(i, side)
+            live = min(row, col) >= side - active
+            angle = _rotation(0.03 + len(params) * 0.002 if live else 0.0)
+            if live:
+                params.append(angle)
+            (circuit.ry, circuit.rx, circuit.rz)[(row + col + layer) % 3](
+                i, theta=angle
+            )
+        for line in range(side):
+            for j in range(layer // 2 % 2, side - 1, 2):
+                if layer % 2:
+                    circuit.cx(j * side + line, (j + 1) * side + line)
+                else:
+                    circuit.cx(line * side + j, line * side + j + 1)
+    return circuit, params
+
+
+@pytest.mark.parametrize("side,depth", [(6, 10), (8, 8), (10, 7)])
+def test_cell_sweep_bounds_and_tape(
+    side: int, depth: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from flagquantum.core.ir.circuit import ensure_circuit_ir
+    from flagquantum.runtime.executors.tensor_network.slice_replay import (
+        _PACKED_TAPE_LIMIT,
+    )
+    from flagquantum.runtime.executors.tensor_network.training_cone import _bounded_grid
+
+    monkeypatch.setattr(torch, "are_deterministic_algorithms_enabled", lambda: False)
+    c, _ = _square_grid(side, depth, side)
+    axes = ((), (), tuple(range(side**2)))
+    for world in (4, 8):
+        cone = training_cone(c, axes, world)
+        assert cone is not None and cone.cell_sweep and cone.fuse_pairs
+        plan, _ = cone.bind_expectation()
+        labels = _default_sliced_labels(plan, slice_count=2, world_size=world)
+        cuts = automatic_training_cuts(plan, labels)
+        assert cuts.n_slices in (world, 8)
+        assert len(cuts.contraction_path) == len(plan.nodes) - 1
+        assert cuts.peak_size <= 1 << 23
+        assert (
+            sum(step.intermediate_size for step in cuts.contraction_path) * 16
+            < _PACKED_TAPE_LIMIT
+        )
+    c.cx(0, side + 1)
+    assert not _bounded_grid(ensure_circuit_ir(c))
+    deeper, _ = _square_grid(side, depth + 1, side)
+    assert not _bounded_grid(ensure_circuit_ir(deeper))
+
+
+def test_cell_sweep_matches_active_corner(monkeypatch: pytest.MonkeyPatch) -> None:
+    from flagquantum.runtime.executors.tensor_network.sliced_reverse import (
+        execute_sliced_tn_explicit_reverse,
+    )
+
+    monkeypatch.setattr(torch, "are_deterministic_algorithms_enabled", lambda: False)
+    # All incoming controls outside the bottom-right corner are zero.
+    # The nine live qubits span horizontal and vertical cell boundaries.
+    c, params = _square_grid(6, 7, 3)
+    cone = training_cone(c, ((), (), tuple(range(36))), 4)
+    assert cone is not None and cone.cell_sweep
+    for _ in range(2):
+        small = fq.Circuit(9, device="cpu", dtype=torch.complex128)
+        for layer in range(7):
+            for i in range(9):
+                row, col = divmod(i, 3)
+                (small.ry, small.rx, small.rz)[(row + col + layer) % 3](
+                    i, theta=params[layer * 9 + i]
+                )
+            for line in range(3):
+                j = 1 - layer // 2 % 2
+                if layer % 2:
+                    small.cx(j * 3 + line, (j + 1) * 3 + line)
+                else:
+                    small.cx(line * 3 + j, line * 3 + j + 1)
+        ref = small.expectation_ps(z=list(range(9))).real.sum()
+        grad = torch.autograd.grad(ref, params)
+        plan, _ = cone.bind_expectation()
+        labels = _default_sliced_labels(plan, slice_count=2, world_size=4)
+        cuts = automatic_training_cuts(plan, labels)
+        out = execute_sliced_tn_explicit_reverse(plan, cuts, params)
+        torch.testing.assert_close(out.value.real.sum(), ref, rtol=1e-10, atol=1e-12)
+        for g, expected in zip(out.parameter_gradients, grad, strict=True):
+            torch.testing.assert_close(
+                torch.zeros_like(expected) if g is None else g,
+                expected,
+                rtol=1e-10,
+                atol=1e-12,
+            )
+        with torch.no_grad():
+            params[4].add_(0.2)

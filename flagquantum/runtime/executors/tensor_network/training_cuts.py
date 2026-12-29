@@ -31,6 +31,7 @@ from flagquantum.simulation.tensor_network.path_search import (
 from .slice_replay import (
     _EIGHT_RANK_LIMIT,
     _PACKED_REPLAY_LIMIT,
+    _PACKED_TAPE_LIMIT,
     _PREPARED_GRID_LIMIT,
     _SINGLE_REAL_TAPE_LIMIT,
 )
@@ -870,12 +871,14 @@ def _grid_cuts(
     the ordinary tape budget and must never be executed directly. The
     independent fallback and captured schedule each check their own tape.
     """
+    prepared = any(node.name.endswith(":prepared") for node in plan.nodes)
+    small_grid = not chain and len(plan.nodes) <= min(
+        _GENERAL_NODE_LIMIT, _SWEEP_NODE_LIMIT
+    )
     if (
         (len(plan.nodes) > _PREPARED_GRID_LIMIT and not stage_seed)
         or len(labels) not in (2, 3)
-        or (
-            not chain and len(plan.nodes) <= min(_GENERAL_NODE_LIMIT, _SWEEP_NODE_LIMIT)
-        )
+        or (small_grid and not prepared)
         or not any(x.name.endswith(":crossing") for x in plan.nodes)
     ):
         return None
@@ -900,7 +903,6 @@ def _grid_cuts(
     specs = tuple(
         (node.name, node.labels, tuple(node.tensor.shape)) for node in plan.nodes
     )
-    prepared = any(node.name.endswith(":prepared") for node in plan.nodes)
     # Compact replay can drop the batch axis even for a rank-25
     # intermediate. Avoid doubling the slice count just to fit that
     # axis. If one row exceeds the replay budget, retry with a third
@@ -913,6 +915,11 @@ def _grid_cuts(
     )
     if prepared and len(plan.nodes) > _PACKED_REPLAY_LIMIT and not stage_seed:
         counts = (*counts, _WIDE_GRID_BITS)
+    # A compact double layer can still overflow the complex replay tape.
+    # Score both axes and a product-first rotation before adding a cut.
+    tape_limit = _SINGLE_REAL_TAPE_LIMIT
+    if small_grid and not stage_seed:
+        tape_limit = _PACKED_TAPE_LIMIT
     for count in counts:
         if len(eligible) < count:
             return None
@@ -931,8 +938,43 @@ def _grid_cuts(
                 sweep, specs, plan.output_labels, eligible, count, True
             )
         peak, cost, writes = _path_score(path)
+        if small_grid and not stage_seed and peak >= 1 << 18:
+            other = paired_row_sweep(plan, column_first=True)
+            for order, weight in (
+                (sweep, 0),
+                (sweep, 1),
+                (other, DEFAULT_WRITE_WEIGHT),
+            ):
+                if not order:
+                    continue
+                start = _rotate_binary_path(
+                    order, specs, plan.output_labels, frozenset(), True, weight
+                )
+                trial, candidate = _project_cuts(
+                    start,
+                    specs,
+                    plan.output_labels,
+                    eligible,
+                    count,
+                    True,
+                    write_weight=weight,
+                )
+                if not candidate:
+                    continue
+                high, work, volume = _path_score(candidate)
+                if (
+                    high <= min(peak, peak_limit)
+                    and (volume + inputs) * size <= tape_limit
+                    and (
+                        work + DEFAULT_WRITE_WEIGHT * volume
+                        < cost + DEFAULT_WRITE_WEIGHT * writes
+                        or (writes + inputs) * size > tape_limit
+                    )
+                ):
+                    peak, cost, writes = high, work, volume
+                    cuts, path = trial, candidate
         if stage_seed or (
-            peak <= peak_limit and (writes + inputs) * size <= _SINGLE_REAL_TAPE_LIMIT
+            peak <= peak_limit and (writes + inputs) * size <= tape_limit
         ):
             break
     else:

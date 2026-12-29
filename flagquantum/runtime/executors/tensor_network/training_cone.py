@@ -180,6 +180,7 @@ class TrainingCone:
     fuse_pairs: bool = False
     chain: bool = False
     grid_limit: int = _PREPARED_GRID_LIMIT
+    cell_sweep: bool = False
 
     @cached_property
     def _layout_key(self) -> _LayoutKey:
@@ -277,7 +278,7 @@ class TrainingCone:
             )
             if (
                 factors
-                and (wide or dense or deep_chain)
+                and (wide or dense or deep_chain or self.cell_sweep)
                 and len(plan.nodes) <= self.grid_limit + 2 * plan.n_qubits
             ):
                 folded, size = _split_grid(
@@ -287,6 +288,7 @@ class TrainingCone:
                     *factors[0],
                     z if not x and not y else (),
                     chain=self.chain,
+                    cell_sweep=self.cell_sweep,
                     prepared_limit=self.grid_limit,
                 )
                 if wide or folded is not plan:
@@ -466,6 +468,34 @@ def _trace_targets(
     return replace(plan, nodes=tuple(nodes), path=())
 
 
+def _bounded_grid(ir: CircuitIR) -> bool:
+    """Check complete alternating horizontal and vertical CX matchings.
+
+    Each new pair of rows increases the open boundary of a cell sweep.
+    Bound both side and depth before compiling the full double layer.
+    """
+    side = isqrt(ir.n_wires)
+    if side * side != ir.n_wires or side not in (6, 8, 10):
+        return False
+    gates = iter(ir.instructions)
+    for layer in range(4 + 36 // side):
+        for wire in range(ir.n_wires):
+            op = next(gates, None)
+            if op is None:
+                return wire == 0 and layer >= 7
+            if op.wires != (wire,):
+                return False
+        stride = side if layer % 2 else 1
+        for line in range(side):
+            first = line if layer % 2 else line * side
+            for col in range((layer // 2) % 2, side - 1, 2):
+                u = first + col * stride
+                op = next(gates, None)
+                if op is None or op.name != "cx" or op.wires != (u, u + stride):
+                    return False
+    return next(gates, None) is None
+
+
 def _bounded_chain(ir: CircuitIR, *, vectors: bool = False) -> bool:
     """Recognize full rotation rows alternating even and odd CX matchings.
 
@@ -578,8 +608,15 @@ def training_cone(source: Any, axes: _Axes, world_size: int) -> TrainingCone | N
     # A folded output can save work even when every input site survives.
     if rotations < max(2, (world_size - 1).bit_length()) or not omitted:
         return None
+    cell_sweep = (
+        folded
+        and global_z
+        and world_size in (4, 8)
+        and len(active) == ir.n_wires
+        and _bounded_grid(ir)
+    )
     chain = False
-    if folded and 5 * len(kept) > 4 * len(ir.instructions):
+    if folded and not cell_sweep and 5 * len(kept) > 4 * len(ir.instructions):
         chain = (
             device.type == "cuda"
             and len(active) == ir.n_wires
@@ -644,6 +681,7 @@ def training_cone(source: Any, axes: _Axes, world_size: int) -> TrainingCone | N
             if world_size == 8 and not chain and width > 576 and global_z
             else _PREPARED_GRID_LIMIT
         ),
+        cell_sweep,
     )
 
 
@@ -656,6 +694,7 @@ def _split_grid(
     z: tuple[int, ...] = (),
     *,
     chain: bool = False,
+    cell_sweep: bool = False,
     prepared_limit: int = _PREPARED_GRID_LIMIT,
 ) -> tuple[TensorNetworkExpectationPlan, int]:
     """Expose binary control bonds across alternating two-column boundaries.
@@ -673,6 +712,14 @@ def _split_grid(
     boundary = []
     for i, (u, v) in enumerate(edges):
         if v == u + side:
+            # Vertical links across 2x2 cells otherwise carry both target
+            # legs into the next row pair. Traced targets are already split.
+            if (
+                cell_sweep
+                and (u // side) % 2
+                and len(plan.nodes[start + i].labels) == 4
+            ):
+                indices.append(i)
             continue
         if v != u + 1 or v % side == 0:
             return plan, count
@@ -689,7 +736,7 @@ def _split_grid(
     prepared: tuple[torch.Tensor, ...] = ()
     if chain and expanded - 2 * plan.n_qubits > _PACKED_REPLAY_LIMIT:
         return plan, count
-    if chain or expanded > _PACKED_REPLAY_LIMIT:
+    if chain or cell_sweep or expanded > _PACKED_REPLAY_LIMIT:
         # The cone starts in the computational zero state. Contract the
         # first matching against its two zero inputs in one batched call.
         width = plan.n_qubits

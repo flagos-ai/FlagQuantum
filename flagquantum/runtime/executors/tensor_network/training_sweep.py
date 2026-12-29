@@ -107,6 +107,7 @@ def paired_row_sweep(
     plan: TensorNetworkExpectationPlan,
     *,
     chain: bool = False,
+    column_first: bool = False,
 ) -> tuple[PairContractionStep, ...]:
     """Group adjacent chain sites or columns within each pair of grid rows.
 
@@ -222,6 +223,14 @@ def paired_row_sweep(
                 left, right = right, left
             cells.append(left + right)
         stride = side // 2
+        if column_first:
+            # Start at the top right. Entering cells from the other axis
+            # can close the last CX matching before the next row opens.
+            cells = [
+                cells[row * stride + col]
+                for col in reversed(range(stride))
+                for row in range(stride)
+            ]
         for i in range(stride, len(cells), side):
             cells[i : i + stride] = reversed(cells[i : i + stride])
         columns = cells
