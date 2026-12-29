@@ -205,3 +205,109 @@ def test_cuda_matches_exact_energy() -> None:
     )
     assert result.converged and result.state.device.type == "cuda"
     assert result.energy == pytest.approx(h.ground_energy().item(), abs=1e-9)
+
+
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+def test_normalized_readout_and_stopping_ignore_center_scale(
+    dtype: torch.dtype, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from flagquantum.simulation.mps import dmrg
+
+    def rescale(
+        state: MPSState, *args: object, **kwargs: object
+    ) -> tuple[float, float, int]:
+        state.tensors[0] = state.tensors[0] * 3
+        return 0.0, 0.0, 1
+
+    monkeypatch.setattr(dmrg, "_sweep", rescale)
+    h = Hamiltonian(
+        [
+            pauli_term(0.125, "I", 0),
+            pauli_term(0.700000002, "Z", 2),
+            pauli_term(0.300000004, "YX", (0, 1)),
+        ]
+    )
+    initial = MPSState.zero(3, device="cpu", dtype=dtype)
+    result = dmrg.run_dmrg(
+        h, n_qubits=3, initial_state=initial, dtype=dtype, tolerance=1e-12
+    )
+    assert result.converged and result.sweeps == 2
+    assert result.energy_history == pytest.approx([0.825000002] * 2, abs=1e-13)
+    assert result.energy_variance == pytest.approx(0.300000004**2, abs=1e-13)
+    assert all(site.dtype == dtype for site in result.state.tensors)
+
+
+@pytest.mark.parametrize("value", [0.0, float("nan"), float("inf")])
+def test_invalid_measurement_norm_fails_closed(value: float) -> None:
+    from flagquantum.simulation.mps.mpo import local_energy_and_norm, local_mpo
+
+    state = MPSState.zero(3, device="cpu", dtype=torch.complex64)
+    cores, _ = local_mpo([], 3, torch.empty((), dtype=torch.complex128))
+    state.tensors[-1] = state.tensors[-1] * value
+    with pytest.raises(RuntimeError, match="state norm"):
+        local_energy_and_norm(state.tensors, cores)
+
+
+@pytest.mark.parametrize(
+    "device",
+    [
+        "cpu",
+        pytest.param(
+            "cuda",
+            marks=[
+                pytest.mark.gpu,
+                pytest.mark.skipif(
+                    not torch.cuda.is_available(), reason="requires CUDA"
+                ),
+            ],
+        ),
+    ],
+)
+def test_single_precision_measurements_match_normalized_dense_state(
+    device: str,
+) -> None:
+    h = heisenberg_chain_hamiltonian(6, anisotropy=0.72914329, field=0.18431574)
+    result = fq.experimental.simulation.run_dmrg(
+        h,
+        n_qubits=6,
+        device=device,
+        dtype=torch.complex64,
+        max_bond=2,
+        max_sweeps=2,
+        local_tolerance=1e-5,
+    )
+    # Promote before the first contraction to avoid rounding the reference.
+    psi = torch.ones((1, 1), dtype=torch.complex128)
+    for site in result.state.tensors:
+        assert site.dtype == torch.complex64
+        psi = (
+            psi @ site[0].to(device="cpu", dtype=torch.complex128).flatten(1)
+        ).reshape(-1, site.shape[-1])
+    psi = psi.flatten() / psi.norm()
+    applied = h.matrix() @ psi
+    energy = torch.vdot(psi, applied).real.item()
+    variance = (applied - energy * psi).norm().square().item()
+    assert result.energy == pytest.approx(energy, abs=1e-12)
+    assert result.energy_variance == pytest.approx(variance, abs=1e-12)
+    assert sum(result.discarded_weights) > 0
+
+
+def test_single_precision_ising_residuals() -> None:
+    n = 16
+    result = fq.experimental.simulation.run_dmrg(
+        transverse_field_ising(n, field=0.7),
+        n_qubits=n,
+        max_bond=64,
+        max_sweeps=4,
+        dtype=torch.complex64,
+        cutoff=1e-6,
+        tolerance=1e-5,
+        local_tolerance=1e-5,
+    )
+    # Open-chain free-fermion ground energy.
+    chain = 0.7 * torch.eye(n, dtype=torch.float64) + torch.diag(torch.ones(n - 1), 1)
+    assert result.energy == pytest.approx(
+        -torch.linalg.svdvals(chain).sum().item(), abs=2e-6
+    )
+    assert result.converged and result.residual_history[-1] <= 1e-5
+    assert all(site.dtype == torch.complex64 for site in result.state.tensors)

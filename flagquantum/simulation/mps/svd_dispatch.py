@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable
 from functools import lru_cache
 from typing import cast
@@ -43,6 +44,43 @@ def _stats_launcher() -> _Stats:
     return cast(_Stats, _load_cataloged_kernel(implementation))
 
 
+def _component_bounds(factor: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    # Conjugation preserves finiteness. Read the underlying real components
+    # in storage order, avoiding a conjugate copy and a matrix-sized mask.
+    if factor.is_conj():
+        factor = factor.conj()
+    if not factor.is_contiguous() and factor.mT.is_contiguous():
+        factor = factor.mT
+    return torch.aminmax(torch.view_as_real(factor))
+
+
+def _single_svd_statistics(
+    u: torch.Tensor,
+    s: torch.Tensor,
+    vh: torch.Tensor,
+    limit: int,
+    cutoff: float,
+) -> tuple[int, float | None, float] | None:
+    """Validate a complex singleton split and read its cutoff count together."""
+    bounds = (*_component_bounds(u), *torch.aminmax(s), *_component_bounds(vh))
+    if cutoff > 0:
+        # The dispatch width limit keeps the count exactly representable
+        # even when the real component type is float32.
+        *values, count = torch.stack((*bounds, (s > cutoff).sum())).tolist()
+        rank = max(1, min(int(count), limit))
+    else:
+        values = torch.stack(bounds).tolist()
+        rank = limit
+    if not all(map(math.isfinite, values)):
+        return None
+    if rank == s.shape[-1]:
+        return rank, None, 0.0
+    gap = (s[0, rank - 1] - s[0, rank]).abs()
+    weight = s[0, rank:].square().sum()
+    gap_value, weight_value = torch.stack((gap, weight)).tolist()
+    return rank, gap_value, weight_value
+
+
 def _svd_validator(
     matrix: torch.Tensor,
     config: MPSConfig,
@@ -51,20 +89,37 @@ def _svd_validator(
     """Provide a check that collects diagnostics only after a successful solve."""
     if (
         not matrix.is_cuda
-        or not _opt_in_environment_flag("FQ_MPS_SVD_STATS")
         or matrix.requires_grad
-        or matrix.dtype != torch.complex64
+        or matrix.dtype not in (torch.complex64, torch.complex128)
         or matrix.ndim not in (3, 4)
         or matrix.shape[-3] != 1
         or matrix.shape[0] > 65535
         or not matrix.numel()
-        or max(matrix.shape[-2:]) > 64
-        or cuda_stream_is_capturing(matrix.device)
         or (config.max_bond is not None and config.max_bond < 1)
     ):
         return None
     width = min(matrix.shape[-2:])
+    use_triton = (
+        matrix.dtype == torch.complex64
+        and max(matrix.shape[-2:]) <= 64
+        and _opt_in_environment_flag("FQ_MPS_SVD_STATS")
+    )
+    if not use_triton and (matrix.ndim != 3 or width > 2**24):
+        return None
+    if cuda_stream_is_capturing(matrix.device):
+        return None
     limit = min(width, int(config.max_bond)) if config.max_bond is not None else width
+
+    if not use_triton:
+
+        def validate_single(u: torch.Tensor, s: torch.Tensor, vh: torch.Tensor) -> bool:
+            row = _single_svd_statistics(u, s, vh, limit, config.cutoff)
+            if row is None:
+                return False
+            statistics.append(row)
+            return True
+
+        return validate_single
 
     def validate(u: torch.Tensor, s: torch.Tensor, vh: torch.Tensor) -> bool:
         with torch.profiler.record_function("flagquantum::mps::svd_statistics"):

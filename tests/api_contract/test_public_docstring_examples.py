@@ -169,6 +169,7 @@ REFERENCE_DOCTEST_MODULES = (
     "flagquantum.drawer.resources.call_graph",
     "flagquantum.drawer.resources.flame_graph",
     "flagquantum.drawer.registers.register_score_data",
+    "flagquantum.simulation.mps.dmrg",
     "flagquantum.simulation.numerics.qsp_fft_complement",
     "flagquantum.simulation.numerics.qsp_optimization",
 )
