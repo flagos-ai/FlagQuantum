@@ -198,3 +198,138 @@ def test_sparse_pauli_scan_matches_dense_batch(
     torch.testing.assert_close(actual, expected, rtol=1e-5, atol=1e-4)
     for index, grad in adjoints.items():
         torch.testing.assert_close(grad, gradients[index], rtol=1e-5, atol=1e-4)
+
+
+def test_untouched_site_honors_custom_identity(monkeypatch: pytest.MonkeyPatch) -> None:
+    from flagquantum.runtime.executors.mps import reverse_observables as scan
+
+    zero = torch.tensor([1, 0], dtype=torch.complex128).reshape(1, 1, 2, 1)
+    state = RankOwnedMPSState(2, 1, 0, 1, MPSConfig(), {0: zero, 1: zero}, ((0, 1),))
+    original = scan.gate_entry
+    x = torch.tensor([[0, 1], [1, 0]], dtype=torch.complex128)
+    monkeypatch.setattr(
+        scan, "gate_entry", lambda name: x if name == "i" else original(name)
+    )
+    value, gradients = mps_expectation_and_adjoints(
+        state, {0: "z"}, adjoint_qubits=(0,), _untouched_zero=True
+    )
+    assert value.item() == 0
+    assert set(gradients) == {0}
+    torch.testing.assert_close(gradients[0], torch.zeros_like(zero))
+
+
+@pytest.mark.parametrize("from_right", [False, True])
+@pytest.mark.parametrize("device", ["cpu", "cuda"])
+@pytest.mark.parametrize("count", [8, 16, 24, 32])
+def test_identity_replay_refreshes_inputs(
+    device: str, from_right: bool, count: int
+) -> None:
+    from flagquantum.runtime.executors.mps import identity_replay as replay
+    from flagquantum.simulation.mps.observables import transfer_identity_environment
+
+    if device == "cuda" and not torch.cuda.is_available():
+        pytest.skip("CUDA is required")
+    generator = torch.Generator(device=device).manual_seed(98)
+    results = []
+    for _ in range(2):
+        data = (
+            torch.randn(
+                count + 1,
+                2,
+                4,
+                2,
+                4,
+                generator=generator,
+                device=device,
+                dtype=torch.complex64,
+            )
+            / 3
+        )
+        first, *sites = data.unbind()
+        incoming = first[:, :, 0, :].contiguous()
+        expected = incoming
+        for site in sites:
+            expected = transfer_identity_environment(
+                expected, site, from_right=from_right
+            )
+        if device == "cuda":
+            actual = replay._replay_identity_block(
+                incoming, sites, from_right=from_right
+            )
+            assert actual is not None
+        else:
+            # Poison the unused graph storage to expose any suffix dependency.
+            buffer = data.new_full((replay.BLOCK + 1, *first.shape), float("nan"))
+            buffer[: count + 1].copy_(replay._pack_inputs(incoming, sites))
+            actual = replay._transfer_prefixes(buffer, from_right)[count // 8 - 1]
+        results.append((actual, expected))
+        sites[1] = sites[1].detach().requires_grad_()
+        assert (
+            replay._replay_identity_block(incoming, sites, from_right=from_right)
+            is None
+        )
+    for actual, expected in results:
+        torch.testing.assert_close(actual, expected, rtol=1e-5, atol=1e-8)
+
+
+@pytest.mark.parametrize("from_right", [False, True])
+def test_identity_tail_keeps_order_across_blocks(
+    monkeypatch: pytest.MonkeyPatch, from_right: bool
+) -> None:
+    from flagquantum.runtime.executors.mps import identity_replay as replay
+    from flagquantum.simulation.mps.observables import transfer_identity_environment
+
+    generator = torch.Generator().manual_seed(102)
+    sites = [
+        torch.randn(2, 3, 2, 3, generator=generator, dtype=torch.complex128).transpose(
+            1, 3
+        )
+        / 2.5
+        for _ in range(27)
+    ]
+    seed = torch.randn(2, 3, 3, generator=generator, dtype=torch.complex128)
+    calls: list[int] = []
+
+    def run(
+        environment: torch.Tensor, chunk: list[torch.Tensor], *, from_right: bool
+    ) -> torch.Tensor:
+        calls.append(len(chunk))
+        return replay._transfer_prefixes(
+            replay._pack_inputs(environment, chunk), from_right
+        )[-1]
+
+    monkeypatch.setattr(replay, "_replay_identity_block", run)
+    expected = seed
+    for site in sites:
+        expected = transfer_identity_environment(expected, site, from_right=from_right)
+    actual = replay.transfer_identity_run(seed, sites, from_right=from_right)
+    assert calls == [24]
+    torch.testing.assert_close(actual, expected)
+
+
+@pytest.mark.parametrize("requests", [(), (2,), (1, 3), (0, 3)])
+def test_shared_return_stops_before_last_contraction(
+    requests: tuple[int, ...], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from flagquantum.runtime.executors.mps import reverse_observables as scan
+
+    site = torch.tensor([1, 0], dtype=torch.complex128).reshape(1, 1, 2, 1)
+    state = RankOwnedMPSState(
+        4, 1, 0, 1, MPSConfig(), dict.fromkeys(range(4), site), ((0, 1, 2, 3),)
+    )
+    expected = mps_expectation_and_adjoints(state, {}, adjoint_qubits=requests)
+    directions: list[bool] = []
+    transfer = scan.transfer_identity_environment
+
+    def trace(
+        env: torch.Tensor, tensor: torch.Tensor, *, from_right: bool
+    ) -> torch.Tensor:
+        directions.append(from_right)
+        return transfer(env, tensor, from_right=from_right)
+
+    monkeypatch.setattr(scan, "transfer_identity_environment", trace)
+    actual = mps_expectation_and_adjoints(
+        state, {}, adjoint_qubits=requests, _shared_requests=True
+    )
+    torch.testing.assert_close(actual, expected, rtol=0, atol=0)
+    assert directions == [False] * 4 + [True] * (3 - min(requests, default=3))
