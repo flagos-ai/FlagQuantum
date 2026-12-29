@@ -115,17 +115,23 @@ class ChainTransfer:
         # Merge neighbours and keep any unpaired tail in the same batch.
         return (pairs + 1) // 2 if self.depth == 10 else pairs
 
-    def matrix(self, angles: torch.Tensor) -> torch.Tensor:
-        """Sum internal control histories, then pair bra and ket histories."""
+    @property
+    def matrix_bytes(self) -> int:
+        """A dense double layer remains local even for a vector exchange."""
+        side = 1 << (self.depth - 2)
+        return side * side * self.flip.element_size()
+
+    def boundary(self, angles: torch.Tensor, *, vector: bool) -> torch.Tensor:
+        """Build a transfer matrix, or its open-end vector for a single cut."""
         a = (
             torch.nn.functional.pad(angles, (0, 1))
             .index_select(0, self.indices)
             .view(self.depth, self.width)
         )
-        return _matrix(a, self)
+        return _boundary(a, self, vector)
 
 
-def _matrix(a: torch.Tensor, meta: ChainTransfer) -> torch.Tensor:
+def _boundary(a: torch.Tensor, meta: ChainTransfer, vector: bool) -> torch.Tensor:
     r, c = meta.incoming, meta.controls
     family, flip, signs, end = meta.family, meta.flip, meta.signs, meta.end
     last = meta.last
@@ -196,14 +202,23 @@ def _matrix(a: torch.Tensor, meta: ChainTransfer) -> torch.Tensor:
     )
     transfer = gram.view(count, b, b, b, b).transpose(2, 3)
     t = transfer.reshape(count, b * b, b * b)
-    while len(t) > 1:
+    while len(t) > (2 if vector else 1):
         pair = torch.bmm(t[:-1:2], t[1::2])
         t = torch.cat([pair, t[-1:]]) if len(t) % 2 else pair
+    if vector:
+        # With only two ranks, the left interval starts at history zero
+        # and the right interval ends there. Project before the last
+        # product to avoid building unused rows or columns.
+        if last:
+            tail = t[-1, :, 0]
+            return t[0] @ tail if len(t) == 2 else tail
+        head = t[0, 0]
+        return head @ t[1] if len(t) == 2 else head
     return t[0]
 
 
 def transfer_pullback(
-    angles: torch.Tensor, matrix: torch.Tensor, peers: torch.Tensor, index: int
+    angles: torch.Tensor, local: torch.Tensor, peers: torch.Tensor, index: int
 ) -> torch.Tensor:
     """Differentiate only the local block inside the global scalar contraction.
 
@@ -212,9 +227,13 @@ def transfer_pullback(
     Each interval contributes a disjoint angle gradient. Only the replicated
     value needs averaging before the existing sum.
     """
-    value = (matrix if index == 0 else peers[0])[0]
-    for i in range(1, len(peers)):
-        value = value @ (matrix if i == index else peers[i])
-    objective = value[0].real
+    if len(peers) == 2:
+        # Both vectors already include the bra. This dot is bilinear.
+        objective = (local @ peers[1 - index]).real
+    else:
+        value = (local if index == 0 else peers[0])[0]
+        for i in range(1, len(peers)):
+            value = value @ (local if i == index else peers[i])
+        objective = value[0].real
     (gradient,) = torch.autograd.grad(objective, angles)
     return torch.cat((objective.detach().view(1) / len(peers), gradient))

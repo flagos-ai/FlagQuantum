@@ -19,6 +19,8 @@ pytestmark = pytest.mark.unit
     "depth,parts,n",
     [
         (6, 1, 8),
+        (6, 2, 8),
+        (6, 8, 16),
         (8, 2, 8),
         (10, 4, 8),
         (10, 2, 8),
@@ -62,6 +64,7 @@ def test_unequal_rotation_families_and_reordered_angles(
     packed = torch.stack(list(reversed(values)))
     width = n // parts
     blocks = []
+    boundaries = []
     for i in range(parts):
         transfer = ChainTransfer.build(
             ir, permutation, z, i * width, (i + 1) * width, device
@@ -70,19 +73,22 @@ def test_unequal_rotation_families_and_reordered_angles(
         assert transfer.transfer_count == (
             (width + 2) // 4 if depth == 10 else width // 2
         )
-        blocks.append(transfer.matrix(packed))
-    # Each rank sees all matrices but differentiates only its own
-    # interval. The scalar reduction must count the objective once.
-    peers = torch.stack(blocks).detach()
-    contributions = []
-    for rank in range(parts):
-        interval = ChainTransfer.build(
-            ir, permutation, z, rank * width, (rank + 1) * width, device
-        )
-        assert interval is not None
-        contributions.append(
-            transfer_pullback(packed, interval.matrix(packed), peers, rank)
-        )
+        blocks.append(transfer.boundary(packed, vector=False))
+        boundary = transfer.boundary(packed, vector=parts == 2)
+        if parts == 2:
+            expected_edge = blocks[-1][0] if i == 0 else blocks[-1][:, 0]
+            torch.testing.assert_close(boundary, expected_edge, rtol=1e-10, atol=1e-12)
+        boundaries.append(boundary)
+        assert blocks[-1].nbytes == transfer.matrix_bytes
+    # The exchange is detached. Each rank differentiates only its own
+    # interval and the scalar reduction must count the objective once.
+    peers = torch.stack(boundaries).detach()
+    side = 1 << (depth - 2)
+    assert peers.shape == ((2, side) if parts == 2 else (parts, side, side))
+    contributions = [
+        transfer_pullback(packed, boundary, peers, rank)
+        for rank, boundary in enumerate(boundaries)
+    ]
     reduced_value = torch.stack(contributions).sum(0)
     result = blocks[0][0]
     for block in blocks[1:]:
@@ -190,3 +196,25 @@ def test_interval_binds_only_on_miss_or_fallback(
         )
     assert cone.bind_expectation.call_count == int(not cached or not admitted)
     assert chain.run.call_count == int(admitted)
+
+
+@pytest.mark.parametrize("world", [2, 4, 8])
+def test_boundary_payload_does_not_shrink_local_matrix_accounting(world: int) -> None:
+    from unittest.mock import Mock
+
+    from flagquantum.runtime.executors.tensor_network.chain_replay import ChainReplay
+
+    interval = Mock()
+    interval.world = world
+    interval.rank = 0
+    interval.transfer.width = 24
+    interval.transfer.transfer_count = 6
+    interval.transfer.matrix_bytes = 256 * 256 * 16
+    shape = (world, 256) if world == 2 else (world, 256, 256)
+    payload = torch.empty(shape, dtype=torch.complex128)
+    interval.graphs.boundaries = [torch.view_as_real(payload)]
+    interval.graphs.replay.return_value = torch.zeros(3, dtype=torch.float64)
+    replay = ChainReplay(interval, Mock(), Mock(), Mock())
+    result = replay.run(torch.zeros(2, dtype=torch.float64))
+    assert replay.payload_bytes == (4096 if world == 2 else 1048576)
+    assert result.peak_slice_tensor_bytes == max(6, world) * 1048576

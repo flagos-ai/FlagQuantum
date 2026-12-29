@@ -86,8 +86,10 @@ class ChainReplay:
             nonfinite_parameter_gradient_count=bad,
             saved_tape_bytes=0,
             rematerialized_operation_count=0,
-            peak_slice_tensor_bytes=max(part.transfer.transfer_count, part.world)
-            * self.payload_bytes,
+            peak_slice_tensor_bytes=max(
+                part.transfer.transfer_count * part.transfer.matrix_bytes,
+                part.world * self.payload_bytes,
+            ),
             cuda_graph_replays=2,
             packed_gate_pullbacks=1,
             execution_semantics="open_chain_transfer",
@@ -138,7 +140,7 @@ def prepare_chain(
         token = sha256(
             repr(
                 (
-                    "chain-transfer-v1",
+                    "chain-vectors-v1" if world == 2 else "chain-transfer-v1",
                     batch.grid.key,
                     batch.grid.order,
                     batch.grid.z,
@@ -153,11 +155,11 @@ def prepare_chain(
             buffer: torch.Tensor, split: Callable[[torch.Tensor], torch.Tensor]
         ) -> torch.Tensor:
             angles = buffer.detach().requires_grad_()
-            matrix = transfer.matrix(angles)
-            blocks = matrix.real.new_zeros((world, *matrix.shape, 2))
-            blocks[rank].copy_(torch.view_as_real(matrix.detach()))
+            local = transfer.boundary(angles, vector=world == 2)
+            blocks = local.real.new_zeros((world, *local.shape, 2))
+            blocks[rank].copy_(torch.view_as_real(local.detach()))
             peers = torch.view_as_complex(split(blocks))
-            return transfer_pullback(angles, matrix, peers, rank)
+            return transfer_pullback(angles, local, peers, rank)
 
         # Release the previous interval and its private pool before
         # allocating the new graph. Do not flush caller-owned caches.
