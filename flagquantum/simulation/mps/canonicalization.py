@@ -61,20 +61,18 @@ def local_mixed_canonical_residual(
     for wire, tensor in tensors.items():
         if wire == center:
             continue
-        for batch_tensor in tensor:
-            if wire < center:
-                matrix = batch_tensor.reshape(-1, batch_tensor.shape[-1])
-                key = (True, tuple(matrix.shape))
-            else:
-                matrix = batch_tensor.reshape(batch_tensor.shape[0], -1)
-                key = (False, tuple(matrix.shape))
-            groups.setdefault(key, []).append(matrix)
-    for (left_canonical, _shape), matrices in groups.items():
-        if len(matrices) == 1:
-            matrix = matrices[0]
+        batch, *shape = tensor.shape
+        if batch:
+            groups.setdefault((wire < center, tuple(shape)), []).append(tensor)
+    for (left_canonical, _shape), batches in groups.items():
+        # Keep the site batch intact and concatenate in the original site order.
+        sites = batches[0] if len(batches) == 1 else torch.cat(batches)
+        stacked = sites.flatten(1, 2) if left_canonical else sites.flatten(2, 3)
+        if stacked.shape[0] == 1:
+            matrix = stacked[0]
             gram = matrix.mH @ matrix if left_canonical else matrix @ matrix.mH
         else:
-            stacked = torch.stack(matrices)
+            stacked = stacked.contiguous()
             gram = (
                 torch.bmm(stacked.mH, stacked)
                 if left_canonical
