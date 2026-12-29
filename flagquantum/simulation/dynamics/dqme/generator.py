@@ -243,6 +243,7 @@ class Generator:
                     )
                 )
 
+        self.projection: tuple[torch.Tensor, torch.Tensor] | None = None
         self.physical_matrix: torch.Tensor | None = None
         self.fused: list[tuple[torch.Tensor, ...]] | None = None
 
@@ -319,6 +320,40 @@ class Generator:
                     (offsets, sources, weights[order].reshape(-1, 2), destinations)
                 )
 
+    def prepare_overlap(self, initial: torch.Tensor) -> None:
+        """Project owned rows while a single interaction's halo is in flight."""
+        if self.fused is None or len(self.groups) != 1 or self.physical_matrix is None:
+            return
+        d = initial.size(-1)
+        basis = torch.eye(d * d, device=initial.device, dtype=initial.dtype).reshape(
+            -1, d, d
+        )
+        operator = self.groups[0].operator
+        boundary = torch.cat(
+            ((operator @ basis).flatten(1), (basis @ operator).flatten(1)), dim=1
+        )
+        self.projection = torch.cat((self.physical_matrix, boundary), dim=1), boundary
+
+    def _project_shard(
+        self, owned: torch.Tensor, finish: Callable[[], torch.Tensor]
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        """Keep batch order identical to concatenating the input blocks first."""
+        assert self.projection is not None
+        interior, boundary = self.projection
+        width = owned.size(-1) ** 2
+        x = owned.reshape(-1, width)
+        free, left, right = torch.split(x @ interior, width, 1)
+        out = torch.addcmul(
+            free.reshape(len(owned), -1, width),
+            self.decay[: len(owned), None, None],
+            x.reshape(len(owned), -1, width),
+            value=-1,
+        )
+        # Only these two products depend on the incoming rows.
+        halo = finish().reshape(-1, width)
+        hl, hr = torch.split(halo @ boundary, width, 1)
+        return out.contiguous(), torch.cat((left, hl)), torch.cat((right, hr))
+
     def _free(self, flat: torch.Tensor) -> torch.Tensor:
         if self.liouvillian is not None:
             free = self.liouvillian.derivative(flat)
@@ -334,6 +369,12 @@ class Generator:
         self, owned: torch.Tensor, finish: Callable[[], torch.Tensor] | None = None
     ) -> torch.Tensor:
         """Compute local terms while boundary rows are in flight."""
+        if finish is not None and self.projection is not None:
+            from ...kernels.triton.numerics.dqme import accumulate
+
+            assert self.fused is not None
+            out, left, right = self._project_shard(owned, finish)
+            return accumulate(out, left, right, *self.fused[0]).reshape_as(owned)
         d = owned.size(-1)
         local = owned.reshape(len(owned), -1, d * d)
         if self.physical_matrix is not None:

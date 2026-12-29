@@ -405,3 +405,54 @@ def test_csr_replay_reweights_without_resorting(monkeypatch):
     assert not torch.equal(first[2], replay[2])
     torch.testing.assert_close(replay, build(eta, None))
     assert torch.autograd.grad(replay[2].abs().sum(), eta)[0].abs().item() > 0
+
+
+@pytest.mark.parametrize("dim,remote", [(2, 1), (3, 0), (4, 2)])
+def test_shard_projection_preserves_batch_order_and_gradients(dim, remote, monkeypatch):
+    from flagquantum.simulation.dynamics.dqme import generator
+
+    monkeypatch.setattr(generator, "can_fuse", lambda *args: True)
+    rng = torch.Generator().manual_seed(42)
+
+    def sample(*shape):
+        return torch.randn(*shape, dtype=C, generator=rng, requires_grad=True)
+
+    h, q = sample(dim, dim), sample(dim, dim)
+    owned = sample(3, 2, dim, dim)
+    halo = sample(remote, 2, dim, dim)
+    edges = torch.tensor([[0, 1, 0, 1], [1, 2, 0, 2]])
+    domain = generator.Domain(3, 3 + remote, [edges])
+    gamma = sample(1)
+    eta = torch.ones_like(gamma)
+    gen = generator.Generator(h, (q,), (1,), (eta, eta, gamma), 2, domain=domain)
+    gen.prepare_local(owned[0])
+    basis = torch.eye(dim**2, dtype=C).view(-1, dim, dim)
+    gen.physical_matrix = gen._free(basis).flatten(1)
+    gen.prepare_overlap(owned[0])
+    projected = gen._project_shard(owned, lambda: halo)
+    flat = torch.cat((owned, halo)).reshape(-1, dim, dim)
+    free = gen._free(owned) - gen.decay[:3, None, None, None] * owned
+    expected = (free.flatten(2), (q @ flat).flatten(1), (flat @ q).flatten(1))
+    torch.testing.assert_close(projected, expected)
+    seeds = tuple(torch.randn_like(x) for x in expected)
+    args = (owned, halo, h, q, gamma)
+    actual = torch.autograd.grad(projected, args, seeds, retain_graph=True)
+    torch.testing.assert_close(actual, torch.autograd.grad(expected, args, seeds))
+
+
+def test_shard_binding_preserves_fixed_operators():
+    from flagquantum.runtime.evolution.shard_grad import bind_inputs
+
+    p = dqme.plan(
+        torch.eye(2),
+        [1.0, 0.0],
+        [0.0, 0.1],
+        coupling=torch.eye(2),
+        bath=dqme.BosonicBath([torch.tensor(0.1, requires_grad=True)], [1.0]),
+        max_tier=2,
+        options=fq.ExecutionOptions(require_gradients=True),
+    ).problem
+    bound = bind_inputs(p, None)
+    assert bound.initial.requires_grad
+    assert bound.hamiltonian is p.hamiltonian
+    assert bound.couplings[0] is p.couplings[0]

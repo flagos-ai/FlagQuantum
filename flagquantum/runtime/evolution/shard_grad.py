@@ -123,12 +123,15 @@ class _Readout(torch.autograd.Function):
 
 def bind_inputs(p: Problem, c: TorchDistributedContext) -> Problem:
     """Pack small physical inputs so every rank uses the same reduction order."""
+    # Keep the state connected on every rank for reverse halo exchanges.
+    # Packing fixed operators would give them artificial gradients whenever
+    # a bath parameter is trainable, retaining products at every RK stage.
     operators = (p.hamiltonian, *p.couplings)
     inputs = (
         p.initial,
         *p.coefficients,
         *p.collapse,
-        *(v for v in operators if isinstance(v, torch.Tensor)),
+        *(v for v in operators if isinstance(v, torch.Tensor) and v.requires_grad),
     )
     packed = torch.cat([v.reshape(-1) for v in inputs])
     # Older PyTorch releases do not annotate Function.apply.
@@ -144,7 +147,7 @@ def bind_inputs(p: Problem, c: TorchDistributedContext) -> Problem:
     )
 
     def restore(op: Operator) -> Operator:
-        return next(pieces) if isinstance(op, torch.Tensor) else op
+        return next(pieces) if isinstance(op, torch.Tensor) and op.requires_grad else op
 
     return replace(
         p,

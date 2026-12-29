@@ -204,6 +204,10 @@ def evolve_local(
             p.workspace.csr.clear()
             p.workspace.domain = part.domain
     gen.prepare_local(p.initial, workspace=p.workspace)
+    # The packed projection amortizes its extra copies in the adjoint.
+    # Keep the lower-traffic path for probes and forward CUDA graphs.
+    if torch.is_grad_enabled() and p.initial.requires_grad:
+        gen.prepare_overlap(p.initial)
     indices = torch.tensor(part.indices, device=p.initial.device, dtype=torch.long)
     state = p.initial.new_zeros(part.size, *p.initial.shape)
     if part.start == 0:
