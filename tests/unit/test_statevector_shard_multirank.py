@@ -789,8 +789,13 @@ def test_two_host_control_schedule_matches_dense_state(monkeypatch, name):
     _replay_two_hosts(monkeypatch, circuit, n, world, torch.complex128, 1e-12)
 
 
-@pytest.mark.parametrize("world", [4, 8])
-def test_commuting_controls_save_one_host_exchange(monkeypatch, world):
+@pytest.mark.parametrize(
+    "world,seed,depth,exchanges",
+    [(4, 1, 12, 1), (8, 1, 12, 1), (4, 100, 22, 2), (8, 6, 22, 2)],
+)
+def test_commuting_controls_reduce_host_exchanges(
+    monkeypatch, world, seed, depth, exchanges
+):
     """Compare every amplitude after reordering controls separated by CZ gates."""
     import torch
 
@@ -799,11 +804,11 @@ def test_commuting_controls_save_one_host_exchange(monkeypatch, world):
     )
 
     n = 8
-    rng = Random(1)
+    rng = Random(seed)
     circuit = fq.Circuit(n, dtype=torch.complex64)
     for q in range(n):
         circuit.ry(q, rng.uniform(-2, 2))
-    for _ in range(12):
+    for _ in range(depth):
         qubits = list(range(n))
         rng.shuffle(qubits)
         for i in range(0, n, 2):
@@ -817,8 +822,8 @@ def test_commuting_controls_save_one_host_exchange(monkeypatch, world):
         n - bits, world_size=world, local_world_size=world // 2
     )
     key, _ = place(candidate, model, link_times(model, bits))
-    # Strict per-qubit order required two half-shard transfers.
-    assert key[0] == model.shard_bytes // 2
+    # The deeper cases needed three half-shard transfers before the retry.
+    assert key[0] == exchanges * (model.shard_bytes // 2)
 
 
 def _replay_two_hosts(monkeypatch, circuit, n, world, dtype, tol):

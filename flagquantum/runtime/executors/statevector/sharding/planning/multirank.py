@@ -67,6 +67,29 @@ class _Dependencies:
             cross_node=self.cross_node,
         )
 
+    @cached_property
+    def commuting(self) -> _Dependencies | None:
+        """Share relaxed cones between the host search and one tighter retry."""
+        # Within a run of diagonal operands and controls on a qubit, only
+        # other qubits impose order. A target must still precede the entire
+        # run and the next target, so its cone includes every later use.
+        n = self.ir.n_wires
+        suffix = [0] * n
+        target = [0] * n
+        cones = [0] * len(self.cones)
+        for i in reversed(range(len(self.cones))):
+            bit = 1 << i
+            qubits = self.ir.instructions[i].wires
+            cone = bit
+            for w in qubits:
+                cone |= suffix[w] if self.blocking_uses[w] & bit else target[w]
+            for w in qubits:
+                suffix[w] |= cone
+                if self.blocking_uses[w] & bit:
+                    target[w] = cone
+            cones[i] = cone
+        return replace(self, cones=cones) if cones != self.cones else None
+
     def blocked(self, w: int, remaining: int) -> int:
         pending = remaining & self.blocking_uses[w]
         return self.cones[(pending & -pending).bit_length() - 1] if pending else 0
@@ -162,29 +185,9 @@ def _host_candidates(
         yield from _host_routes(graph, budget, crossings=crossings)
     if crossings >= 4:
         yield from _host_routes(graph, budget, crossings=crossings, lookahead=True)
-
-    # Within a run of diagonal operands and controls on a qubit, only
-    # other qubits impose order. A target must still precede the entire
-    # run and the next target, so its cone includes every later use.
-    n = graph.ir.n_wires
-    suffix = [0] * n
-    target = [0] * n
-    cones = [0] * len(graph.cones)
-    for i in reversed(range(len(graph.cones))):
-        bit = 1 << i
-        qubits = graph.ir.instructions[i].wires
-        cone = bit
-        for w in qubits:
-            cone |= suffix[w] if graph.blocking_uses[w] & bit else target[w]
-        for w in qubits:
-            suffix[w] |= cone
-            if graph.blocking_uses[w] & bit:
-                target[w] = cone
-        cones[i] = cone
-    if cones != graph.cones:
-        yield from _host_routes(
-            replace(graph, cones=cones), budget, crossings=crossings, lookahead=True
-        )
+    relaxed = graph.commuting
+    if relaxed is not None:
+        yield from _host_routes(relaxed, budget, crossings=crossings, lookahead=True)
 
 
 def _host_routes(
@@ -1010,20 +1013,32 @@ def multi_layout(
     if prefer_local and best_key[0] >= model.shard_bytes:
         crossings = best_key[2]
         budget = min(len(original.swaps), (10 if crossings >= 4 else 8) * bits)
-        for host_path in _host_candidates(graph, budget, crossings):
-            geometry = _geometry(ir, host_path, bits, model)
-            # Even with a free projected first boundary, every later swap
-            # on the host slot sends half a shard. Reject ties before
-            # remapping gates or pricing local tiles for each permutation.
-            if _host_floor(geometry, local, bits, model) >= best_key[0]:
-                continue
-            host_candidate = _emit(ir, host_path, geometry, previous)
-            host_key, host_placement = place(host_candidate, model, links)
-            if host_key[0] < best_key[0]:
-                best_route = host_path
-                best_candidate = host_candidate
-                best_placement = host_placement
+        paths = _host_candidates(graph, budget, crossings)
+        for attempt in range(2):
+            prior_bytes = best_key[0]
+            for host_path in paths:
+                geometry = _geometry(ir, host_path, bits, model)
+                # Even with a free projected first boundary, every later swap
+                # on the host slot sends half a shard. Reject ties before
+                # remapping gates or pricing local tiles for each permutation.
+                if _host_floor(geometry, local, bits, model) >= best_key[0]:
+                    continue
+                host_candidate = _emit(ir, host_path, geometry, previous)
+                host_key, host_placement = place(host_candidate, model, links)
+                if host_key[0] < best_key[0]:
+                    best_route = host_path
+                    best_candidate = host_candidate
+                    best_placement = host_placement
+                    best_key = host_key
+                    break
+            if attempt or best_key[0] == prior_bytes or best_key[2] < 2:
                 break
+            # Tightening the limit can expose a different anchor even if
+            # the first improvement already used commuting controls.
+            relaxed = graph.commuting
+            if relaxed is None:
+                break
+            paths = _host_routes(relaxed, budget, crossings=best_key[2], lookahead=True)
 
     selected = baseline_route if best_route is None else best_route
     remember(
