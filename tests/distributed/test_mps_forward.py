@@ -32,7 +32,7 @@ def test_rank_owned_mps_forward_varying_partitions_and_boundaries(
 
 @pytest.mark.gpu
 @pytest.mark.distributed_accel
-def test_rank_owned_mps_forward_nccl() -> None:
+def test_rank_owned_mps_forward_nccl(capfd: pytest.CaptureFixture[str]) -> None:
     if torch.cuda.device_count() < 2 or not torch.distributed.is_nccl_available():
         pytest.skip("requires two CUDA devices and NCCL")
     subprocess.run(
@@ -50,3 +50,19 @@ def test_rank_owned_mps_forward_nccl() -> None:
         check=True,
         timeout=180,
     )
+
+    # Validation branch only. Emit the paired measurements after the regular test.
+    with capfd.disabled():
+        subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "torch.distributed.run",
+                "--standalone",
+                "--nproc-per-node=2",
+                str(ROOT / "tests/distributed/mps_truncation_pair.py"),
+            ],
+            cwd=ROOT,
+            check=True,
+            timeout=150,
+        )
