@@ -187,6 +187,18 @@ def _host_candidates(
         )
 
 
+def _last_blockers(blocking_uses: list[int]) -> int:
+    """Mark the last blocking gate per wire, or return zero for an idle wire."""
+    # A cone containing any blocker on a wire includes its last blocker,
+    # even when controls commute. One gate may block multiple wires.
+    mask = 0
+    for pending in blocking_uses:
+        if not pending:
+            return 0
+        mask |= 1 << (pending.bit_length() - 1)
+    return mask
+
+
 def _host_routes(
     graph: _Dependencies,
     budget: int,
@@ -199,16 +211,17 @@ def _host_routes(
     n = graph.ir.n_wires
     full = (1 << len(graph.ir.instructions)) - 1
     roots = [graph.blocked(w, full) for w in range(n)]
+    last = _last_blockers(graph.blocking_uses)
     seeds: list[tuple[bool, int, int, int, tuple[int, ...], int]] = []
     for target, uses in enumerate(graph.blocking_uses):
         # A projected prefix can leave target on the host bit until its
         # next blocking gate. Find the earliest such gate whose dependency
         # cone leaves at least one finished qubit to replace target.
         forbidden = 0
-        while uses:
+        while uses and last:
             bit = uses & -uses
             cone = graph.cones[bit.bit_length() - 1]
-            if any(not pending & cone for pending in graph.blocking_uses):
+            if cone & last != last:
                 break
             forbidden |= bit
             uses ^= bit
