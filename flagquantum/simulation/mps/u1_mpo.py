@@ -113,7 +113,10 @@ def advance(
 ) -> Environment:
     """Store one matrix per MPO channel and ket charge."""
     result: Environment = {}
-    blocks = {key: x.to(torch.complex128) for key, x in site.items()}
+    blocks = {
+        key: x.to(torch.complex128) if x.dtype == torch.complex64 else x
+        for key, x in site.items()
+    }
     for source, target, bra_key, ket_key, weight in steps(env, blocks, core, reverse):
         if targets is not None and target not in targets:
             continue
@@ -132,7 +135,11 @@ class Environments:
     def __init__(self, state: U1State, cores: list[Core]) -> None:
         self.state = state
         self.cores = cores
-        boundary = torch.ones((1, 1), dtype=torch.complex128, device=state.device)
+        boundary = torch.ones(
+            (1, 1),
+            dtype=torch.float64 if state.dtype == torch.float64 else torch.complex128,
+            device=state.device,
+        )
         self.left: list[Environment] = [{("start", 0): boundary}]
         self.right: list[Environment] = [{("done", state.n_particles): boundary}]
 

@@ -28,6 +28,16 @@ def _initial_state(
     """Pair complementary charge spaces across a central 01."""
     if bond < 2 or bond & (bond - 1):
         raise ValueError("Expected a power-of-two bond of at least two.")
+
+    def basis_matrix(d: int, scale: float = 1.0) -> torch.Tensor:
+        if dtype != torch.float64:
+            return torch.eye(d, device=device, dtype=dtype)
+        # Paired reversal matrices cancel across the central bond. Sliding
+        # views over a single impulse store a d-by-d reversal in 2*d-1 values.
+        impulse = torch.zeros(2 * d - 1, device=device, dtype=dtype)
+        impulse[d - 1] = scale
+        return impulse.unfold(0, d, 1)
+
     depth = bond.bit_length() - 1
     particles = depth + 1
     half = [{q: math.comb(i, q) for q in range(i + 1)} for i in range(depth + 1)]
@@ -37,21 +47,35 @@ def _initial_state(
         first: u1.Site = {}
         last: u1.Site = {}
         for q, d in half[i + 1].items():
-            basis = torch.eye(d, device=device, dtype=dtype)
+            basis = basis_matrix(d)
+            scaled = (
+                basis_matrix(d, 1 / math.sqrt(2)) if dtype == torch.float64 else None
+            )
             start = 0
             for bit in (0, 1):
                 width = half[i].get(q - bit, 0)
                 if width:
-                    block = basis[start : start + width]
-                    first[q - bit, bit] = block if centered else block / math.sqrt(2)
+                    # Alternate the reversed leg so adjacent permutations
+                    # cancel on every internal bond, including unequal sectors.
+                    offset = (
+                        d - start - width if dtype == torch.float64 and i % 2 else start
+                    )
+                    block = basis[offset : offset + width]
+                    if centered:
+                        first[q - bit, bit] = block
+                    elif scaled is not None:
+                        first[q - bit, bit] = scaled[offset : offset + width]
+                    else:
+                        first[q - bit, bit] = block / math.sqrt(2)
                     last[particles - q, bit] = block.T
                     start += width
         left.append(first)
         right.append(last)
-    center = {
-        (q, 0): torch.eye(d, dtype=dtype, device=device) for q, d in half[-1].items()
+    center = {(q, 0): basis_matrix(d) for q, d in half[-1].items()}
+    partner = {
+        (q, 1): x if dtype == torch.float64 else x.clone()
+        for (q, _), x in center.items()
     }
-    partner = {(q, 1): x.clone() for (q, _), x in center.items()}
     if centered:
         center = {key: t / math.sqrt(bond) for key, t in center.items()}
     bonds = (

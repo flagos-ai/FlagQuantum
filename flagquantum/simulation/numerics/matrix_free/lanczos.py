@@ -92,7 +92,9 @@ def _reorthogonalize(
         coeff = (active @ w.conj()).conj() if large else active.conj() @ w
         if reduce_sum is not None:
             coeff = reduce_sum(coeff)
-        w = w - coeff @ active
+            w = torch.addmv(w, active.T, coeff, alpha=-1)
+        else:
+            w = w - coeff @ active
     return w
 
 
@@ -143,8 +145,11 @@ def lowest_ritz_pair(
     validate_krylov_dim(krylov_dim)
     if (reduce_sum is None) != (global_size is None):
         raise ValueError("Sharded Lanczos requires both reduction and global size.")
-    if reduce_sum is not None and initial.dtype != torch.complex128:
-        raise ValueError("Sharded Lanczos requires complex128.")
+    if reduce_sum is not None and initial.dtype not in (
+        torch.complex128,
+        torch.float64,
+    ):
+        raise ValueError("Sharded Lanczos requires double precision.")
     limit = min(max_iterations, initial.numel() if global_size is None else global_size)
     budget = limit
     if krylov_dim is not None and krylov_dim < limit:
@@ -240,8 +245,13 @@ def _cycle(
             w = w - tri[j, j - 1] * basis[j - 1]
         active = basis[: j + 1]
         w = _reorthogonalize(active, w, reduce_sum)
-        beta = length(w)
-        scale = length(y)
+        if reduce_sum is None:
+            beta = length(w)
+            scale = length(y)
+        else:
+            # Both squared norms are ready after reorthogonalization.
+            local = torch.stack((w.norm(), y.norm()))
+            beta, scale = reduce_sum(local.square()).sqrt().unbind()
         del y
         skip = False
         if beta.is_cuda:

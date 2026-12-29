@@ -32,6 +32,12 @@ def _heartbeat(done: threading.Event, rank: int, cuda: bool) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--device", choices=("cuda", "cpu"), default="cuda")
+    parser.add_argument(
+        "--precision", choices=("complex128", "float64"), default="complex128"
+    )
+    parser.add_argument(
+        "--svd-driver", choices=("gesvd", "gram_eigh_fp64"), default="gesvd"
+    )
     parser.add_argument("--bond", type=int, default=64)
     parser.add_argument("--iterations", type=int, default=24)
     parser.add_argument("--krylov-dim", type=int, default=8)
@@ -67,8 +73,8 @@ def main() -> None:
                 args.iterations,
                 args.sweeps,
                 0,
-                torch.complex128,
-                "gesvd",
+                getattr(torch, args.precision),
+                args.svd_driver,
                 group=dist.group.WORLD if size > 1 else None,
                 krylov_dim=args.krylov_dim,
             )

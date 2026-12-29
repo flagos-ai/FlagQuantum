@@ -36,6 +36,7 @@ def route(
     stage: str,
 ) -> dict[Key, torch.Tensor]:
     """Pack peer messages in layout order, reusing local blocks without copies."""
+    units = 2 if mesh.like.is_complex() else 1
     send: list[list[torch.Tensor]] = [[] for _ in range(mesh.size)]
     receive: list[list[Key]] = [[] for _ in range(mesh.size)]
     result = {}
@@ -52,24 +53,24 @@ def route(
             active = True
             if src == mesh.rank:
                 send[dst].append(local[key])
-                inputs[dst] += 2 * a * b
+                inputs[dst] += units * a * b
             if dst == mesh.rank:
                 receive[src].append(key)
-                outputs[src] += 2 * a * b
+                outputs[src] += units * a * b
     if active:
         # QR columns can be strided views. Pack them directly instead of
         # materializing a contiguous copy of every message before concatenation.
-        outgoing = mesh.like.new_empty(sum(inputs) // 2)
+        outgoing = mesh.like.new_empty(sum(inputs) // units)
         offset = 0
         for pieces in send:
             for piece in pieces:
                 end = offset + piece.numel()
                 outgoing[offset:end].view_as(piece).copy_(piece)
                 offset = end
-        incoming = mesh.like.new_empty(sum(outputs) // 2)
+        incoming = mesh.like.new_empty(sum(outputs) // units)
         dist.all_to_all_single(
-            torch.view_as_real(incoming).flatten(),
-            torch.view_as_real(outgoing).flatten(),
+            torch.view_as_real(incoming).flatten() if units == 2 else incoming,
+            torch.view_as_real(outgoing).flatten() if units == 2 else outgoing,
             outputs,
             inputs,
             group=mesh.group,

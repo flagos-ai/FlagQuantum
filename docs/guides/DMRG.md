@@ -31,7 +31,7 @@ The shift leaves eigenvectors and residual norms unchanged.
 
 The projected eigensolve and Rayleigh quotients use double precision.
 The solver checks the rounded candidate vector against the original
-complex128 environments with the same scalar shift. The final energy
+complex128 environments with the same scalar shift. For complex states, the final energy
 and variance also use complex128 on the same device. This increases
 environment storage and verification cost. It cannot recover information
 lost during truncation. A tolerance below the attainable precision of
@@ -99,8 +99,8 @@ compatible intermediate charges, even ones absent from the previous bond.
 It solves only for the allowed blocks. On CUDA, bounded batches of small
 complex128 contractions can use padded matrix products. Large complex128 windows group contributions that share an exterior
 overlap, applying it once per group. Only exact identity matrices are
-skipped. Complex64 uses individual block products. Environments, verification and
-the final QR variance contraction use complex128. The block iteration
+skipped. Complex64 uses individual block products. Complex states use complex128
+for environments, verification and the final QR variance contraction. The block iteration
 omits the additional local centering used by the unrestricted solver.
 
 Each middle charge has its own SVD. All singular values then compete for
@@ -111,6 +111,7 @@ is possible. With zero cutoff and enough space for every block rank,
 the split uses an identity gauge or reduced QR. The `split_counts` keys
 `u1_exact`, `u1_svd` and `u1_gram_eigh_fp64` count two-site updates.
 The Gram count includes mixed updates with at least one Gram block.
+In distributed mode the method counts describe the local blocks on each rank.
 Small caps can remove physically important sectors from a virtual bond.
 Check the final energy variance even when the particle count is exact and
 the stopping test passes.
@@ -142,9 +143,9 @@ the single-device path, even under `torchrun`.
 | Feature | One device | Single-node process group |
 | --- | --- | --- |
 | Particle number | Optional | Required |
-| Precision | complex64 or complex128 | complex128 |
+| Precision | complex64 or complex128 | complex128 or float64 for real operators |
 | Local solver | Lanczos, thick restart or Davidson | Lanczos with optional restart |
-| Split driver | gesvd, auto or CUDA Gram | gesvd |
+| Split driver | gesvd, auto or CUDA Gram | gesvd or explicit CUDA Gram |
 | Storage | Local | Sharded Krylov basis, split factors, MPS sites and cached environments |
 
 Save the following as `solve.py` and run
@@ -218,6 +219,44 @@ the largest logical MPS. Summing `local_mps_bytes_at_global_peak` across
 ranks recovers that total. The independent `peak_local_mps_bytes` maxima
 can occur at different windows. These counts exclude staging buffers,
 scalar boundaries, caller inputs and the final result.
+
+### Choose precision and factorization for a sharded sweep
+
+The defaults remain `torch.complex128` and `svd_driver="gesvd"`. For a
+real Hamiltonian such as the open Heisenberg chain, set
+`dtype=torch.float64` to use real storage, matrix products, Krylov
+vectors and communication buffers throughout. Each real entry takes
+eight bytes. Imaginary hopping requires complex128 and is rejected in
+real mode. A warm start must match the selected dtype. Changing
+precision changes the random perturbations.
+
+On CUDA, `svd_driver="gram_eigh_fp64"` uses a projected split for distributed
+charge blocks with both dimensions between 128 and 24576 inclusive.
+The tall case uses an additional QR to construct an orthonormal basis.
+Each owner computes projected row norms. Ranks apply one global truncation
+budget before gathering retained columns and rows from the local factors.
+Other shapes and numerical eigensolver failures use the standard SVD.
+Zero-cutoff splits that fit without truncation still use the exact path.
+Gram matrices square the condition number, so very small singular directions
+can change. Check variance and neighboring bond sizes against the default.
+The `auto` policy remains limited to single-device solves.
+
+Use identical problem sizes and iteration limits when comparing modes.
+
+```bash
+torchrun --standalone --nproc-per-node=2 -m benchmarks.runners.tn.dmrg_u1_sharded \
+  --bond 8192 --svd-driver gesvd --output /tmp/dmrg-standard
+torchrun --standalone --nproc-per-node=2 -m benchmarks.runners.tn.dmrg_u1_sharded \
+  --bond 8192 --svd-driver gram_eigh_fp64 --output /tmp/dmrg-projected
+torchrun --standalone --nproc-per-node=2 -m benchmarks.runners.tn.dmrg_u1_sharded \
+  --bond 8192 --precision float64 --svd-driver gram_eigh_fp64 --output /tmp/dmrg-real
+```
+
+The real benchmark represents the same initial state with read-only
+overlapping views of short impulse vectors. Alternating the reversed bond
+index cancels each permutation with its neighbor. This saves memory for the
+caller-owned initial state only. The solver validates the input and copies
+its blocks before updates. The returned state still occupies its full size.
 
 ### Interpret distributed communication
 
@@ -298,7 +337,7 @@ the central pair. Compare them to `initial_bond` and
 redistribute charge multiplicities and reduce neighboring bonds.
 
 For an opt-in CUDA comparison, repeat either GPU command with
-`--svd-driver gram_eigh_fp64`. This driver uses a double-precision Gram
+`--svd-driver gram_eigh_fp64`. The single-device driver uses a double-precision Gram
 projection on eligible blocks with 128 to 8192 rows and at least as
 many columns, up to 8192. Shapes refer to the sweep direction, with
 the orthonormal factor on the left. Tall and small blocks use standard
