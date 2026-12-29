@@ -222,3 +222,41 @@ def test_cpu_prefetch_joins_before_consumption(
         assert received.dtype == reference.dtype
         assert route._pending is None
         assert events == ["receive", "split", "wait"]
+
+
+@pytest.mark.parametrize("first", [True, False])
+def test_split_batch_exchange_counts_only_sent_payloads(
+    monkeypatch: pytest.MonkeyPatch, first: bool
+) -> None:
+    events = []
+    group = object()
+    monkeypatch.setattr(transport, "_resolve_process_group", lambda value: value)
+    monkeypatch.setattr(transport, "_peer_global_rank", lambda _, peer: peer + 6)
+    monkeypatch.setattr(transport, "_MPS_P2P_STATS", transport.mps_p2p_stats())
+    transport.reset_mps_p2p_stats()
+    monkeypatch.setattr(transport.dist, "P2POp", lambda *args: args)
+    monkeypatch.setattr(
+        transport.dist, "batch_isend_irecv", lambda ops: events.extend(ops) or []
+    )
+    outgoing = torch.empty(2, 8, dtype=torch.complex64)
+    incoming = torch.empty(2, 4, dtype=torch.complex64)
+    report = torch.empty(3, dtype=torch.float64)
+    for diagnostics in (None, report):
+        transport._exchange_split_batch(
+            outgoing,
+            incoming,
+            first=first,
+            peer=int(first),
+            process_group=group,
+            diagnostics=diagnostics,
+        )
+    send, receive = transport.dist.isend, transport.dist.irecv
+    pair = [send, receive] if first else [receive, send]
+    assert [event[0] for event in events] == pair * 2 + [pair[1]]
+    assert all(event[2:] == (6 + int(first), group) for event in events)
+    stats = transport.mps_p2p_stats()
+    assert stats["physical_message_count"] == stats["static_payload_message_count"] == 5
+    assert stats["logical_tensor_count"] == (2 if first else 3)
+    assert stats["logical_payload_bytes"] == 2 * outgoing.nbytes + (
+        0 if first else report.nbytes
+    )

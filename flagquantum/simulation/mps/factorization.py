@@ -360,6 +360,32 @@ def _gram_eigh_projected_svd(
     than a general thin SVD: the right factor is not orthonormal and its rows
     equal the retained singular values times a right singular basis.
     """
+    # Wide, nearly rank-deficient complex CUDA batches can return finite
+    # but non-orthogonal bases for later samples. Isolate each projection
+    # before promotion to bound workspace. The caller reduces the complete
+    # spectra across samples, so no single-sample statistics are appended.
+    if (
+        use_fp64
+        and matrix.is_complex()
+        and matrix.ndim >= 3
+        and min(matrix.shape[-2:]) >= 256
+        and math.prod(matrix.shape[:-2]) > 1
+        and _is_cuda_tensor(matrix)
+    ):
+        batch = matrix.shape[:-2]
+        parts = [
+            _gram_eigh_projected_svd(
+                item.unsqueeze(0), use_fp64=True, rank_limit=rank_limit
+            )
+            for item in matrix.flatten(0, -3).unbind()
+        ]
+
+        def restore(index: int) -> torch.Tensor:
+            values = torch.cat([part[index] for part in parts])
+            return values.reshape(*batch, *values.shape[1:])
+
+        return restore(0), restore(1), restore(2)
+
     output_dtype = matrix.dtype
     work = matrix
     if use_fp64 and output_dtype in (torch.complex64, torch.float32):

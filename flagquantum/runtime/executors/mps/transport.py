@@ -343,6 +343,42 @@ def _overlap_known_receive(
     )
 
 
+def _exchange_split_batch(
+    outgoing: torch.Tensor,
+    incoming: torch.Tensor,
+    *,
+    peer: int,
+    first: bool,
+    process_group: object | None,
+    diagnostics: torch.Tensor | None = None,
+) -> None:
+    """Exchange complementary samples and optionally the right owner's report."""
+    group = _resolve_process_group(process_group)
+    target = _peer_global_rank(group, peer)
+    send = dist.P2POp(dist.isend, outgoing.view(-1), target, group)
+    receive = dist.P2POp(dist.irecv, incoming.view(-1), target, group)
+    operations = [send, receive] if first else [receive, send]
+    sent = outgoing.nbytes
+    if diagnostics is not None:
+        operations.append(
+            dist.P2POp(dist.irecv if first else dist.isend, diagnostics, target, group)
+        )
+        if not first:
+            sent += diagnostics.nbytes
+    _MPS_P2P_STATS["logical_tensor_count"] += 1 + int(
+        diagnostics is not None and not first
+    )
+    _MPS_P2P_STATS["logical_payload_bytes"] += sent
+    _MPS_P2P_STATS["static_payload_message_count"] += len(operations)
+    _run_batched_p2p(
+        operations,
+        outgoing.device,
+        known_shape=True,
+        diagnostic=f"direction=split_batch,peer={peer},shape={tuple(outgoing.shape)}",
+        **_p2p_group_kwargs(group),
+    )
+
+
 def _known_shape_p2p(
     tensor: torch.Tensor,
     *,

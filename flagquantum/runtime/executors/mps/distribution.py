@@ -34,7 +34,7 @@ from .p2p_transport import (
     _CappedGateTransport,
 )
 from .state import RankOwnedMPSState, _owner, _weighted_ownership, initial_mps_ownership
-from .transport import _known_shape_p2p
+from .transport import _exchange_split_batch, _known_shape_p2p
 
 
 @dataclass(frozen=True, slots=True)
@@ -63,6 +63,7 @@ def _prefetch_context(
     site = state.ownership[state.rank][-1] + 1
     if (
         transport is not None
+        and not transport.share_splits
         and site < state.n_qubits
         and (
             sweep is None
@@ -184,6 +185,75 @@ def _one_way_split(
     return 1, _tensor_nbytes(site), record
 
 
+def _shared_boundary_split(
+    state: RankOwnedMPSState,
+    instruction: Instruction,
+    matrix: torch.Tensor,
+    transport: _CappedGateTransport,
+) -> tuple[int, int, dict[str, Any] | None]:
+    """Factor half the samples on each owner, then restore site ownership."""
+    left, right = sorted(instruction.wires)
+    first = left in state.local_tensors
+    site = left if first else right
+    peer = state.owner(right if first else left)
+    local = state.local_tensors[site]
+    half = state.bsz // 2
+    keep = slice(0, half) if first else slice(half, None)
+    send = slice(half, None) if first else slice(0, half)
+    other = transport.before if first else transport.left_before
+    incoming = local.new_empty((half, *other[1:]))
+    outgoing = local[send].contiguous()
+    _exchange_split_batch(
+        outgoing, incoming, peer=peer, first=first, process_group=state.process_group
+    )
+    size = outgoing.nbytes + incoming.nbytes
+    a, b = (local[keep], incoming) if first else (incoming, local[keep])
+    if matrix.ndim == 3 and matrix.shape[0] == state.bsz:
+        matrix = matrix[keep]
+    u, v, info = _apply_two_mps_tensors_with_info(
+        a, b, matrix, state.config, reverse=instruction.wires[0] > instruction.wires[1]
+    )
+    del a, b, incoming
+    # Zero cutoff and a fixed cap give both owners the same retained rank.
+    # Merge the batch extrema, including the actual driver after a fallback.
+    report = (
+        torch.tensor(
+            [
+                info["discarded_weight"],
+                info["singular_value_gap"],
+                _DRIVERS.index(info.get("svd_driver")),
+            ],
+            dtype=torch.float64,
+            device=local.device,
+        )
+        if not first
+        else torch.empty(3, dtype=torch.float64, device=local.device)
+    )
+    mine, outgoing = (u, v) if first else (v, u)
+    incoming = torch.empty_like(mine, memory_format=torch.contiguous_format)
+    _exchange_split_batch(
+        outgoing.contiguous(),
+        incoming,
+        peer=peer,
+        first=first,
+        process_group=state.process_group,
+        diagnostics=report,
+    )
+    state.local_tensors[site] = torch.cat(
+        (mine, incoming) if first else (incoming, mine)
+    )
+    size += outgoing.nbytes + incoming.nbytes + report.nbytes
+    if not first:
+        return 5, size, None
+    weight, gap, driver = report.tolist()
+    record: dict[str, Any] = {**info, "bond": left, "source": "rank_boundary_gate"}
+    record["discarded_weight"] = max(weight, info["discarded_weight"])
+    record["singular_value_gap"] = min(gap, info["singular_value_gap"])
+    if _DRIVERS[int(driver)] != info.get("svd_driver"):
+        record.pop("svd_driver", None)
+    return 5, size, record
+
+
 def apply_rank_boundary_gate(
     state: RankOwnedMPSState,
     instruction: Instruction,
@@ -194,6 +264,9 @@ def apply_rank_boundary_gate(
     right_work: Callable[[], None] | None = None,
 ) -> tuple[int, int, dict[str, Any] | None]:
     """Execute one adjacent two-site gate whose tensors have different owners."""
+    if isinstance(transport, _CappedGateTransport) and transport.shared_projection:
+        assert matrix is not None
+        return _shared_boundary_split(state, instruction, matrix, transport)
     if identity:
         assert isinstance(transport, _CappedGateTransport)
         return _one_way_split(state, instruction, matrix, transport)

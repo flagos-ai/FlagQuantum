@@ -160,7 +160,28 @@ axis as the waiting rotation. A change of axis, another owner or a
 possible truncation stops the run. Reports retain logical gate order.
 The number and order of truncated projections stay unchanged.
 
-On NVIDIA A100-SXM4-40GB, complete canonical sweeps can automatically
+### Batched boundary truncation
+
+With two Gloo or NCCL ranks, a complete canonical sweep can share
+truncating boundary gates across both owners. This applies to batches
+of 2 or 4 at caps 128, 256 and 512 with the default rebalance threshold,
+no global error budget and no explicit factorization policy. Each owner
+sends half its samples, performs full decompositions for the other half
+and returns the peer's updated sites. The site partition and sample order
+stay unchanged. A single sample's decomposition runs on one device.
+
+The left owner records the largest discarded weight and the smallest
+singular-value gap across the batch. If a solver fallback makes the two
+drivers differ, the record omits the driver. The return exchange includes
+three float64 values for these diagnostics and the driver index.
+Each shared projection uses five messages across two exchanges.
+Check `shared_boundary_splits` in the forward summary for the number of
+shared projections. To compare against one owner factoring the batch,
+supply an explicit `FactorizationWorkspacePolicy` with the same driver.
+
+### Automatic Gram selection
+
+On NVIDIA A100-SXM4-40GB, complete single-sample sweeps can automatically
 use the FP64 Gram eigensolver at caps 8, 16, 32, 64, 128, 256 and 512.
 At caps 8 and 16 the executor requests this solver directly because the
 pair matrices fall below the general automatic selection threshold.
@@ -169,7 +190,14 @@ single 64×64 or 128×128 matrix uses a two-entry broadcast batch to
 select the faster batched backend. Only the first result is used.
 This costs extra temporary memory. Other shapes keep the ordinary solve.
 
-Use a single complex64 sample under `torch.no_grad()` with the
+Shared boundary sweeps at caps 128, 256 and 512 on this A100 also
+qualify for automatic FP64 Gram projection. Wide complex CUDA batches
+with a smaller matrix dimension of at least 256 run FP64 Gram projection
+one matrix at a time on each device. In tests, a batched solve returned
+finite results but failed to preserve orthogonality for later samples.
+The two owners still execute their assigned samples concurrently.
+
+Use complex64 under `torch.no_grad()` with the
 default rebalance threshold, no global error budget and no explicit
 factorization policy. Compilation, graph capture and `torch.inference_mode()`
 retain their existing paths. Explicit `FQ_MPS_AUTO` and `FQ_MPS_SVD_DRIVER`

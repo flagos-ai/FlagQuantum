@@ -4,6 +4,7 @@ import pytest
 import torch
 
 import flagquantum as fq
+import flagquantum.runtime.executors.mps.factorization as runtime_factorization
 import flagquantum.runtime.executors.mps.forward as forward
 from flagquantum.runtime.executors.mps.factorization import (
     FactorizationWorkspacePolicy,
@@ -527,7 +528,7 @@ def test_rank_owned_forward_uses_environment_driver_without_policy(
         forward, "canonicalize_rank_owned_mps", capture_canonicalization
     )
     monkeypatch.setattr(forward, "_global_mps_layout", lambda _: ((), (0,)))
-    monkeypatch.setattr(forward, "mps_svd_driver", lambda _device: "auto")
+    monkeypatch.setattr(runtime_factorization, "mps_svd_driver", lambda _device: "auto")
 
     forward.execute_torch_distributed_mps_forward(
         fq.Circuit(1),
@@ -540,7 +541,9 @@ def test_rank_owned_forward_uses_environment_driver_without_policy(
 def test_capped_forward_driver_guards(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("FQ_MPS_SVD_DRIVER", raising=False)
     monkeypatch.delenv("FQ_MPS_AUTO", raising=False)
-    monkeypatch.setattr(forward, "cuda_stream_is_capturing", lambda _: False)
+    monkeypatch.setattr(
+        runtime_factorization, "cuda_stream_is_capturing", lambda _: False
+    )
     monkeypatch.setattr(
         torch.cuda, "get_device_name", lambda _: "NVIDIA A800-SXM4-80GB"
     )
@@ -555,7 +558,7 @@ def test_capped_forward_driver_guards(monkeypatch: pytest.MonkeyPatch) -> None:
         policy: str = "unsupported",
         sweeps: bool = False,
     ) -> str:
-        return forward._forward_svd_policy(
+        return runtime_factorization._forward_svd_policy(
             device,
             dtype=dtype,
             batch_size=batch,
@@ -604,7 +607,12 @@ def test_capped_forward_driver_guards(monkeypatch: pytest.MonkeyPatch) -> None:
             assert resolve(cap=cap) == "gesvd"
             assert resolve(cap=cap, sweeps=True, budget=1e-5) == "gesvd"
             assert resolve(cap=cap, sweeps=True, dtype=torch.complex128) == "gesvd"
-            assert resolve(cap=cap, sweeps=True, batch=2) == "gesvd"
+            for batch in (2, 4):
+                expected = "auto" if cap in (128, 256, 512) else "gesvd"
+                assert resolve(cap=cap, sweeps=True, batch=batch) == expected
+                assert resolve(cap=cap, batch=batch) == "gesvd"
+                assert resolve(cap=cap, sweeps=True, batch=batch, budget=0.0) == "gesvd"
+            assert resolve(cap=cap, sweeps=True, batch=3) == "gesvd"
             assert resolve(cap=cap, sweeps=True, cutoff=1e-6) == "gesvd"
         for cap in (4, 12, 24, 48, 96, 192, 1024):
             assert resolve(cap=cap, sweeps=True) == "gesvd"
@@ -620,7 +628,9 @@ def test_capped_forward_driver_guards(monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(
             torch.cuda, "get_device_name", lambda _: "NVIDIA A800-SXM4-80GB"
         )
-        monkeypatch.setattr(forward, "cuda_stream_is_capturing", lambda _: True)
+        monkeypatch.setattr(
+            runtime_factorization, "cuda_stream_is_capturing", lambda _: True
+        )
         assert resolve() == "gesvd"
 
 
@@ -717,12 +727,14 @@ def test_small_sweep_projection_matches_direct_svd(
     _enable_simulated_cuda(monkeypatch)
     monkeypatch.delenv("FQ_MPS_AUTO", raising=False)
     monkeypatch.delenv("FQ_MPS_SVD_DRIVER", raising=False)
-    monkeypatch.setattr(forward, "cuda_stream_is_capturing", lambda _: False)
+    monkeypatch.setattr(
+        runtime_factorization, "cuda_stream_is_capturing", lambda _: False
+    )
     monkeypatch.setattr(
         torch.cuda, "get_device_name", lambda _: "NVIDIA A100-SXM4-40GB"
     )
     monkeypatch.setattr(torch, "__version__", "2.13.0+cu126")
-    driver, paired = forward._forward_svd_policy(
+    driver, paired = runtime_factorization._forward_svd_policy(
         torch.device("cuda:0"),
         dtype=torch.complex64,
         batch_size=1,
@@ -760,4 +772,58 @@ def test_small_sweep_projection_matches_direct_svd(
     torch.testing.assert_close(actual, expected.to(actual.dtype), atol=1e-6, rtol=1e-5)
     assert info["discarded_weight"] == pytest.approx(
         s[cap:].square().sum().item(), abs=1e-6
+    )
+
+
+@pytest.mark.gpu
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA required")
+@pytest.mark.parametrize("batch", (2, 4))
+@torch.no_grad()
+def test_cuda_multisample_gram_keeps_every_basis_orthonormal(batch: int) -> None:
+    generator = torch.Generator(device="cuda").manual_seed(407)
+    matrix = torch.randn(
+        batch, 256, 256, device="cuda", generator=generator, dtype=torch.complex64
+    )
+    matrix /= matrix.norm(dim=(-1, -2), keepdim=True)
+    basis, spectrum, projected = _gram_eigh_projected_svd(
+        matrix, use_fp64=True, rank_limit=128
+    )
+    eye = torch.eye(128, device="cuda", dtype=matrix.dtype)
+    torch.testing.assert_close(
+        basis.mH @ basis, eye.expand(batch, -1, -1), atol=3e-6, rtol=3e-6
+    )
+    error = (matrix - basis @ projected).abs().square().sum((-1, -2))
+    torch.testing.assert_close(
+        error, spectrum[:, 128:].square().sum(-1), atol=1e-6, rtol=1e-5
+    )
+
+
+@torch.no_grad()
+def test_wide_complex_gram_isolates_samples_and_keeps_bucket_shape(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _enable_simulated_cuda(monkeypatch)
+    original = torch.linalg.eigh
+    calls = []
+
+    def check_single(gram: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        calls.append(tuple(gram.shape))
+        assert gram.shape == (1, 256, 256)
+        return original(gram)
+
+    monkeypatch.setattr(torch.linalg, "eigh", check_single)
+    generator = torch.Generator().manual_seed(407)
+    matrix = torch.randn(2, 2, 256, 256, generator=generator, dtype=torch.complex64)
+    matrix /= matrix.norm(dim=(-1, -2), keepdim=True)
+    statistics = []
+    left, singular, right = _gram_eigh_projected_svd(
+        matrix, use_fp64=True, rank_limit=128, statistics=statistics
+    )
+    assert len(calls) == 4 and not statistics
+    assert left.shape == (2, 2, 256, 128)
+    assert singular.shape == (2, 2, 256)
+    assert right.shape == (2, 2, 128, 256)
+    error = (matrix - left @ right).abs().square().sum((-1, -2))
+    torch.testing.assert_close(
+        error, singular[..., 128:].square().sum(-1), atol=1e-6, rtol=1e-5
     )

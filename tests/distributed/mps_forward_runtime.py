@@ -630,6 +630,70 @@ def check_boundary_gauges(device: torch.device) -> None:
         )
 
 
+@torch.no_grad()
+def check_shared_projection(device: torch.device) -> None:
+    """Check distinct angles, sample order, communication and batch extrema."""
+    import random
+
+    if dist.get_world_size() != 2:
+        return
+    for batch in (2, 4):
+        rng = random.Random(407)
+        circuit = Circuit(16, bsz=batch, device=device, dtype=torch.complex128)
+        for layer in range(9):
+            for q in range(16):
+                circuit.rx(
+                    q,
+                    torch.tensor(
+                        [rng.uniform(-2, 2) for _ in range(batch)], device=device
+                    ),
+                )
+                circuit.ry(q, rng.uniform(-2, 2))
+            for cut in range(15):
+                gate = circuit.ryy if layer == 7 else circuit.rzz
+                if layer == 8:
+                    gate(cut, cut + 1, 1.3)
+                else:
+                    angles = torch.tensor(
+                        [rng.uniform(1.1, 2) for _ in range(batch)], device=device
+                    )
+                    gate(cut + 1, cut, angles)
+        opts = dict(
+            device=device,
+            dtype=torch.complex128,
+            max_bond=128,
+            canonical_center=6,
+            canonical_truncation=True,
+        )
+        actual = execute_torch_distributed_mps_forward(circuit, **opts)
+        reference = execute_torch_distributed_mps_forward(
+            circuit,
+            factorization_workspace_policy=mps_forward.FactorizationWorkspacePolicy(),
+            **opts,
+        )
+        assert reference.shared_boundary_splits == 0
+        assert actual.summary()["shared_boundary_splits"] == 2
+        assert actual.boundary_messages == reference.boundary_messages + 6
+        assert actual.boundary_bytes == reference.boundary_bytes + 48
+        assert actual.partition_history == reference.partition_history
+        assert actual.canonicalization.residual < 1e-9
+        for a, b in zip(
+            actual.truncation_records, reference.truncation_records, strict=True
+        ):
+            for key in ("method", "source", "rank", "bond"):
+                assert a[key] == b[key]
+            for key in ("discarded_weight", "singular_value_gap"):
+                if key in b:
+                    assert abs(a[key] - b[key]) < 1e-9
+        state = gather_mps_for_validation(actual)
+        expected = gather_mps_for_validation(reference)
+        if dist.get_rank() == 0:
+            assert state is not None and expected is not None
+            torch.testing.assert_close(
+                state.to_statevector(), expected.to_statevector(), atol=1e-9, rtol=1e-9
+            )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--backend", choices=("gloo", "nccl"), default="gloo")
@@ -656,6 +720,7 @@ def main() -> None:
         check_initial_sweep_placement(device)
         check_exact_tail_gauges(device)
         check_boundary_gauges(device)
+        check_shared_projection(device)
         check_independent_sweeps(device)
         check_tiled_boundary_statistics(device)
         check_ordered_prefetch(device)

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 import threading
 from collections import OrderedDict
 from collections.abc import Callable, Mapping
@@ -37,7 +36,6 @@ from ....simulation.mps.rank_local import (
 )
 from ....simulation.mps.site_kernels import site_kernel_cache_policy
 from ....simulation.mps.state import MPSState
-from ....simulation.mps.training_policy import cuda_stream_is_capturing, mps_svd_driver
 from .canonicalization import (
     _TruncationSweep,
     _validate_canonical_inference,
@@ -76,6 +74,7 @@ from .errors import (
 from .factorization import (
     FactorizationWorkspacePolicy,
     MemoryProvider,
+    _forward_svd_policy,
     cuda_factorization_memory_snapshot,
 )
 from .metadata_transport import all_gather_json
@@ -200,47 +199,6 @@ def _ordered_plan(
             if len(_ROTATION_PLANS) > 8:
                 _ROTATION_PLANS.popitem(last=False)
     return result
-
-
-def _forward_svd_policy(
-    device: torch.device,
-    *,
-    dtype: torch.dtype,
-    batch_size: int,
-    max_bond: int | None,
-    cutoff: float,
-    global_error_budget: float | None,
-    truncation_gradient_policy: str,
-    canonical_sweeps: bool = False,
-) -> tuple[str, bool]:
-    """Limit automatic FP64 Gram routing to measured no-grad forwards."""
-    measured = canonical_sweeps and max_bond in (8, 16, 32, 64, 128, 256, 512)
-    if (
-        device.type == "cuda"
-        and dtype == torch.complex64
-        and batch_size == 1
-        and type(max_bond) is int
-        and (max_bond == 64 or measured)
-        and cutoff == 0
-        and global_error_budget is None
-        and truncation_gradient_policy == "unsupported"
-        and not torch.is_grad_enabled()
-        and not torch.is_inference_mode_enabled()
-        and "FQ_MPS_SVD_DRIVER" not in os.environ
-        and "FQ_MPS_AUTO" not in os.environ
-        and not torch.compiler.is_compiling()
-        and not cuda_stream_is_capturing(device)
-    ):
-        name = str(torch.get_device_module(device).get_device_name(device))
-        if max_bond == 64 and name.startswith("NVIDIA A800"):
-            return "auto", False
-        if measured and name == "NVIDIA A100-SXM4-40GB":
-            driver = "gram_eigh_fp64" if max_bond in (8, 16) else "auto"
-            return (
-                driver,
-                max_bond in (32, 64) and str(torch.__version__) == "2.13.0+cu126",
-            )
-    return mps_svd_driver(device), False
 
 
 def execute_torch_distributed_mps_forward(
@@ -375,6 +333,18 @@ def execute_torch_distributed_mps_forward(
         local_tensors = _zero_product_sites(
             ownership[rank], bsz, resolved_dtype, resolved_device
         )
+        share_splits = (
+            world_size == 2
+            and bsz in (2, 4)
+            and not exact_plan
+            and max_bond in (128, 256, 512)
+            and canonical_truncation
+            and rebalance_threshold == 1.5
+            and global_error_budget is None
+            and factorization_workspace_policy is None
+            and backend in ("nccl", "gloo")
+            and _full_rotation_sweeps(rotation_bonds, ir.n_wires)
+        )
         paired_eigh = False
         if factorization_workspace_policy is None:
             driver, paired_eigh = _forward_svd_policy(
@@ -384,7 +354,7 @@ def execute_torch_distributed_mps_forward(
                 max_bond=max_bond,
                 cutoff=cutoff,
                 global_error_budget=global_error_budget,
-                canonical_sweeps=full_sweeps,
+                canonical_sweeps=full_sweeps or share_splits,
                 truncation_gradient_policy=truncation_gradient_policy,
             )
             factorization_workspace_policy = FactorizationWorkspacePolicy(
@@ -508,7 +478,12 @@ def execute_torch_distributed_mps_forward(
         split_info: Mapping[str, Any] | None
         capped_transport = (
             _CappedGateTransport(
-                rank, p2p_transport.process_group, ir.n_wires, bsz, max_bond
+                rank,
+                p2p_transport.process_group,
+                ir.n_wires,
+                bsz,
+                max_bond,
+                share_splits=share_splits,
             )
             if world_size > 1
             and plan_rebalances
@@ -949,7 +924,9 @@ def execute_torch_distributed_mps_forward(
             else:
                 matrix = pair_rotations.pop(instruction_index, None)
                 if matrix is None and (
-                    capped_transport is None or rank == owner_by_wire[min(wires)]
+                    capped_transport is None
+                    or rank == owner_by_wire[min(wires)]
+                    or capped_transport.shared_projection
                 ):
                     matrix = instruction_matrix_for_mps(
                         instruction,
@@ -1178,6 +1155,9 @@ def execute_torch_distributed_mps_forward(
             alignment_bytes=sweep.bytes if sweep else 0,
             local_gate_count=local_count,
             boundary_gate_count=boundary_count,
+            shared_boundary_splits=(
+                capped_transport.shared_count if capped_transport else 0
+            ),
             boundary_messages=messages,
             boundary_bytes=byte_count,
             rebalance_messages=rebalance_messages,
