@@ -720,8 +720,15 @@ def check_causal_adam(device: torch.device) -> None:
             observable={8: "z"},
             record_parameter_gradients=True,
         )
+        # Only the middle angle contributes. Its RY and optional RXX
+        # must both execute on optimizer rank one to avoid the reduction.
+        sites = trained.site_ownership[1]
+        local = 8 in sites and (not pairs or 7 in sites)
         for step in trained.steps:
-            assert step.gradient_collective_count == 1
+            assert step.gradient_collective_count == int(not local)
+            assert step.gradient_collective_bytes == (
+                0 if local else angles[1].element_size()
+            )
             if dist.get_world_size() > 3:
                 assert step.gradient_bucket_count == 3
                 assert step.gradient_collective_bytes == angles[1].element_size()
@@ -759,6 +766,76 @@ def check_causal_adam(device: torch.device) -> None:
         )
 
 
+def check_owner_only_gradients(device: torch.device) -> None:
+    from flagquantum.runtime.executors.mps.training_engine import train_distributed_mps
+
+    rank, world = dist.get_rank(), dist.get_world_size()
+    for shared in (False, True):
+        circuit = Circuit(2 * world, device=device, dtype=torch.complex128)
+        angles = [
+            torch.tensor(0.2, dtype=torch.float64, device=device, requires_grad=True)
+            for _ in range(world)
+        ]
+        for i, angle in enumerate(angles):
+            circuit.ry(2 * i, angle)
+        if shared:
+            circuit.ry(2, angles[0])
+        result = train_distributed_mps(
+            circuit,
+            steps=1,
+            device=device,
+            optimizer="adam",
+            observable=dict.fromkeys(range(0, 2 * world, 2), "z"),
+            record_parameter_gradients=True,
+        )
+        step = result.steps[0]
+        assert step.gradient_collective_count == int(shared)
+        assert step.gradient_collective_bytes == int(shared) * angles[0].element_size()
+        assert len(step.parameter_gradients) == 1
+        index, gradient = step.parameter_gradients[0]
+        assert index == rank
+        theta = torch.tensor(0.2, dtype=torch.float64)
+        loss = theta.cos() ** world
+        derivative = theta.tan()
+        if shared:
+            loss = theta.cos() ** (world - 1) * (2 * theta).cos()
+            if rank == 0:
+                derivative += (2 * theta).tan()
+            elif rank == 1:
+                derivative = (2 * theta).tan()
+        assert abs(step.loss - loss.item()) < 1e-12
+        assert abs(gradient + (loss * derivative).item()) < 1e-12
+
+
+def check_remote_scalar_rows(device: torch.device) -> None:
+    """Route unequal owner rows from remote producers and check each column."""
+    from flagquantum.runtime.executors.mps.training_engine import train_distributed_mps
+
+    rank, world = dist.get_rank(), dist.get_world_size()
+    circuit = Circuit(2 * world, device=device, dtype=torch.complex128)
+    values = torch.arange(1, 2 * world, device=device, dtype=torch.float64) / 20
+    for i, value in enumerate(values):
+        # The final owner has one scalar. All other owners have two.
+        site = (2 * ((i + 1) % world)) + i // world
+        circuit.ry(site, value.clone().requires_grad_())
+    result = train_distributed_mps(
+        circuit,
+        steps=1,
+        device=device,
+        observable=dict.fromkeys(range(2 * world), "z"),
+        record_parameter_gradients=True,
+    )
+    step = result.steps[0]
+    assert step.gradient_collective_count == 1
+    assert step.gradient_collective_bytes == 2 * world * values.element_size()
+    assert tuple(i for i, _ in step.parameter_gradients) == tuple(
+        range(rank, len(values), world)
+    )
+    expected = -values.cos().prod() * values.tan()
+    for i, gradient in step.parameter_gradients:
+        assert abs(gradient - expected[i].item()) < 1e-12
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--backend", choices=("gloo", "nccl"), default="gloo")
@@ -773,6 +850,8 @@ def main() -> None:
     rank, world = dist.get_rank(), dist.get_world_size()
     try:
         check_causal_adam(device)
+        check_owner_only_gradients(device)
+        check_remote_scalar_rows(device)
         check_compiled_product_scan(device)
         check_initial_shape_exchange(device)
         check_untouched_sites(device)

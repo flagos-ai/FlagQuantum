@@ -176,6 +176,7 @@ def test_owner_scatter_padding_and_accumulation(
         assert packed.tolist() == [3.0, 0.0, 0.0, 4.0, 1.0, 0.0]
         out.copy_(torch.tensor([5.0, 4.0]))
 
+    monkeypatch.setattr(replay.dist, "get_backend", lambda group: "nccl")
     monkeypatch.setattr(replay.dist, "reduce_scatter_tensor", scatter)
     if modern:
         monkeypatch.setattr(
@@ -202,20 +203,121 @@ def test_owner_scatter_padding_and_accumulation(
     assert parameters[3].grad.item() == 14.0
 
 
-def test_zero_buckets_require_every_piece_and_respect_fused_scatter() -> None:
+def test_local_buckets_require_every_piece_and_respect_fused_scatter() -> None:
     from flagquantum.runtime.executors.mps.reverse_planning import (
-        _zero_gradient_buckets,
+        _local_gradient_buckets,
     )
 
     params = tuple(torch.empty(()) for _ in range(4))
     buckets = plan_mps_gradient_buckets(params, (1, 0, 1, 0), max_bucket_bytes=64)
-    assert _zero_gradient_buckets(buckets, frozenset(), 0) == set()
+    assert _local_gradient_buckets(buckets, frozenset(), 0) == set()
     partial = frozenset({0, 1, 2})
-    assert _zero_gradient_buckets(buckets, partial, 0) == {0}
-    assert _zero_gradient_buckets(buckets, partial, 2) == set()
-    assert _zero_gradient_buckets(buckets, frozenset(range(4)), 2) == {0, 1}
+    assert _local_gradient_buckets(buckets, partial, 0) == {0}
+    assert _local_gradient_buckets(buckets, partial, 2) == set()
+    assert _local_gradient_buckets(buckets, frozenset(range(4)), 2) == {0, 1}
 
     split = plan_mps_gradient_buckets(
         (torch.empty(5), torch.empty(2)), (0, 0), max_bucket_bytes=12
     )
-    assert _zero_gradient_buckets(split, frozenset({0}), 0) == {0, 1}
+    assert _local_gradient_buckets(split, frozenset({0}), 0) == {0, 1}
+
+
+def test_local_reduction_requires_exclusive_production_or_proven_zero() -> None:
+    from flagquantum.runtime.executors.mps.records import MPSParameterGradientOwnership
+    from flagquantum.runtime.executors.mps.reverse_planning import (
+        _local_gradient_buckets,
+    )
+
+    params = (torch.empty(5), torch.empty(2), torch.empty(2))
+    owners = (0, 0, 1)
+    layout = plan_mps_gradient_buckets(params, owners, max_bucket_bytes=12)
+    ownership = tuple(
+        MPSParameterGradientOwnership(i, ranks, 2, "reduce_sum_to_optimizer_owner")
+        for i, ranks in enumerate(((0,), (0, 1), (0,)))
+    )
+    # Two pieces from parameter zero, a shared parameter and a remote parameter.
+    assert _local_gradient_buckets(layout, frozenset(), 0, ownership) == {0, 1}
+    assert _local_gradient_buckets(layout, frozenset({1}), 0, ownership) == {0, 1, 2}
+    replicated = plan_mps_gradient_buckets(params, None, max_bucket_bytes=12)
+    assert not _local_gradient_buckets(replicated, frozenset(), 0, ownership)
+    mixed = plan_mps_gradient_buckets(params, owners, max_bucket_bytes=64)
+    assert not _local_gradient_buckets(mixed, frozenset(), 0, ownership)
+    assert _local_gradient_buckets(mixed, frozenset({1}), 0, ownership) == {0}
+    assert not _local_gradient_buckets(mixed, frozenset({1}), 2, ownership)
+    assert _local_gradient_buckets(mixed, frozenset({1, 2}), 2, ownership) == {0, 1}
+
+
+@pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
+def test_small_gloo_scatter_routes_padded_rows_and_accumulates(
+    dtype: torch.dtype, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from flagquantum.runtime.executors.mps import reverse_replay as replay
+
+    monkeypatch.setattr(replay.dist, "get_backend", lambda group: "gloo")
+
+    def exchange(out: torch.Tensor, packed: torch.Tensor, *, group: object) -> None:
+        assert group is None
+        assert packed.tolist() == [3.0, 0.0, 0.0, 4.0, 1.0, 0.0]
+        # Incoming rows in producer order. The second scalar is local.
+        out.copy_(packed.new_tensor([0.0, 0.0, 0.0, 4.0, -5.0, 0.0]))
+
+    monkeypatch.setattr(replay.dist, "all_to_all_single", exchange)
+    parameters = tuple(
+        torch.zeros((), dtype=dtype, requires_grad=True) for _ in range(4)
+    )
+    buckets = plan_mps_gradient_buckets(parameters, (2, 1, 0, 1), max_bucket_bytes=48)
+    for param in parameters:
+        param.grad = torch.full_like(param, 10.0)
+    previous = parameters[1].grad
+    replay._scatter_scalar_gradients(
+        parameters,
+        [torch.tensor(v, dtype=dtype) if v else None for v in (1, 0, 3, 4)],
+        buckets,
+        scatter_width=2,
+        rank=1,
+        device=torch.device("cpu"),
+        process_group=None,
+    )
+    assert parameters[0].grad is None and parameters[2].grad is None
+    assert parameters[1].grad is previous and previous.item() == 5.0
+    assert parameters[3].grad.item() == 14.0
+
+
+@pytest.mark.parametrize(
+    "world,width,direct", [(8, 8192, True), (8, 8193, False), (9, 1, False)]
+)
+def test_gloo_scatter_bounds_extra_receive_buffer(
+    world: int, width: int, direct: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from flagquantum.runtime.executors.mps import reverse_replay as replay
+
+    monkeypatch.setattr(replay.dist, "get_backend", lambda group: "gloo")
+    calls = []
+
+    def exchange(out: torch.Tensor, packed: torch.Tensor, *, group: object) -> None:
+        assert out.nbytes == packed.nbytes == 512 * 1024
+        out.zero_()
+        calls.append(True)
+
+    def scatter(
+        out: torch.Tensor, packed: torch.Tensor, *, op: object, group: object
+    ) -> None:
+        out.zero_()
+        calls.append(False)
+
+    monkeypatch.setattr(replay.dist, "all_to_all_single", exchange)
+    monkeypatch.setattr(replay.dist, "reduce_scatter_single", scatter, raising=False)
+    parameters = tuple(torch.zeros((), dtype=torch.float64) for _ in range(world))
+    buckets = plan_mps_gradient_buckets(
+        parameters, tuple(range(world)), max_bucket_bytes=512 * 1024
+    )
+    replay._scatter_scalar_gradients(
+        parameters,
+        [None] * world,
+        buckets,
+        scatter_width=width,
+        rank=0,
+        device=torch.device("cpu"),
+        process_group=None,
+    )
+    assert calls == [direct]
