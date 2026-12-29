@@ -14,7 +14,9 @@ from flagquantum.simulation.mps.effective import effective_hamiltonian
 from flagquantum.simulation.mps.mpo import MPOEnvironment, local_mpo
 from flagquantum.simulation.mps.state import MPSState
 from flagquantum.simulation.numerics.matrix_free.lanczos import (
-    _cuda_breakdown,
+    _cuda_step,
+    _exclude_ritz_check,
+    _reorthogonalize,
     lowest_ritz_pair,
 )
 
@@ -80,15 +82,79 @@ def test_packed_lanczos_checks_preserve_thresholds(dtype: torch.dtype) -> None:
     threshold = eps * scale
     above = torch.nextafter(threshold, torch.ones_like(scale))
     alpha = torch.complex(scale, 64 * threshold)
-    assert _cuda_breakdown(alpha, threshold, scale, eps)
-    assert not _cuda_breakdown(alpha, above, scale, eps)
-    assert not _cuda_breakdown(scale, above, scale, eps)
+    assert _cuda_step(alpha, threshold, scale, eps) == (
+        True,
+        threshold.item(),
+        scale.item(),
+    )
+    assert not _cuda_step(alpha, above, scale, eps)[0]
+    assert not _cuda_step(scale, above, scale, eps)[0]
     invalid = torch.complex(scale, 64 * above)
     with pytest.raises(ValueError, match="Hermitian"):
-        _cuda_breakdown(invalid, threshold, scale, eps)
+        _cuda_step(invalid, threshold, scale, eps)
     for beta, norm in [(threshold * torch.nan, scale), (threshold, scale * torch.inf)]:
         with pytest.raises(ValueError, match="Non-finite"):
-            _cuda_breakdown(invalid, beta, norm, eps)
+            _cuda_step(invalid, beta, norm, eps)
+
+
+@pytest.mark.parametrize("scale", [1e-80, 1.0, 1e80])
+def test_tridiagonal_screen_never_excludes_a_passing_ritz_vector(scale: float) -> None:
+    gen = torch.Generator().manual_seed(173)
+    for n in (2, 3, 8, 16, 32, 64):
+        for spread in (0, 3, 12):
+            diagonal = scale * torch.rand(n, generator=gen, dtype=torch.float64)
+            beta = scale * 10 ** (
+                -spread * torch.rand(n, generator=gen, dtype=torch.float64)
+            )
+            tri = diagonal.diag() + beta[:-1].diag(1) + beta[:-1].diag(-1)
+            _, vectors = torch.linalg.eigh(tri)
+            estimate = (beta[-1] * vectors[-1, 0].abs()).item()
+            assert not _exclude_ritz_check(diagonal.tolist(), beta.tolist(), estimate)
+            tol = 1e-10 * scale
+            if _exclude_ritz_check(diagonal.tolist(), beta.tolist(), tol):
+                assert estimate > tol
+    assert _exclude_ritz_check([0.0] * 4, [scale] * 4, 1e-10 * scale)
+
+
+def test_tridiagonal_screen_defers_uncertain_cases() -> None:
+    for beta in ([1.0], [0.0, 1.0], [1.0, 0.0], [1e-15, 1.0], [1.0] * 65):
+        assert not _exclude_ritz_check([1.0] * len(beta), beta, 1e-12)
+    for scale in (1e-200, 1e200):
+        assert not _exclude_ritz_check([0.0, 0.0], [scale, scale], scale * 1e-12)
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
+def test_cuda_screen_preserves_final_projection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sizes: list[int] = []
+    eigh = torch.linalg.eigh
+
+    def record(matrix: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        sizes.append(matrix.shape[0])
+        return eigh(matrix)
+
+    monkeypatch.setattr(torch.linalg, "eigh", record)
+    diagonal = torch.arange(8, device="cuda", dtype=torch.float64)
+    pair = lowest_ritz_pair(
+        diagonal.mul, torch.ones_like(diagonal), max_iterations=4, tolerance=1e-12
+    )
+    assert sizes == [4]
+    assert pair.iterations == 4 and not pair.converged
+    residual = diagonal * pair.vector - pair.value * pair.vector
+    assert pair.residual == pytest.approx(residual.norm().item())
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+def test_large_cuda_reorthogonalization(dtype: torch.dtype) -> None:
+    gen = torch.Generator(device="cuda").manual_seed(173)
+    active = torch.randn(64, 65536, device="cuda", dtype=dtype, generator=gen) / 256
+    w = torch.randn(65536, device="cuda", dtype=dtype, generator=gen)
+    expected = w
+    for _ in range(2):
+        expected = expected - (active.conj() @ expected) @ active
+    torch.testing.assert_close(_reorthogonalize(active, w), expected)
 
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")

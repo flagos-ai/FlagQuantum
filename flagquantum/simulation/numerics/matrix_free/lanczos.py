@@ -8,6 +8,8 @@ from dataclasses import dataclass
 
 import torch
 
+_MAX_SCREEN_SIZE = 64
+
 
 @dataclass(frozen=True)
 class RitzPair:
@@ -18,21 +20,74 @@ class RitzPair:
     converged: bool
 
 
-def _cuda_breakdown(
+def _cuda_step(
     alpha: torch.Tensor, beta: torch.Tensor, scale: torch.Tensor, eps: float
-) -> bool:
-    """Validate the action and detect breakdown before diagonalizing."""
+) -> tuple[bool, float, float]:
+    """Return breakdown, the next coupling and the diagonal in one read."""
     # Keep threshold rounding in the recurrence dtype. Read the diagnostics
     # together instead of synchronizing separately for each predicate.
-    fields = [beta, scale, eps * scale]
+    fields = [beta, scale, eps * scale, alpha.real]
     if alpha.is_complex():
         fields.extend((alpha.imag, (64 * eps) * scale))
-    norm, magnitude, threshold, *hermitian = torch.stack(fields).tolist()
+    norm, magnitude, threshold, diagonal, *hermitian = torch.stack(fields).tolist()
     if not math.isfinite(norm) or not math.isfinite(magnitude):
         raise ValueError("Non-finite Lanczos action.")
     if hermitian and abs(hermitian[0]) > hermitian[1]:
         raise ValueError("Expected a Hermitian action.")
-    return bool(norm <= threshold)
+    return bool(norm <= threshold), norm, diagonal
+
+
+def _exclude_ritz_check(
+    diagonal: list[float], couplings: list[float], tolerance: float
+) -> bool:
+    """Rule out a small lowest Ritz residual using the tridiagonal recurrence.
+
+    If the test can pass then |z[-1]| <= tol / beta for the normalized lowest
+    eigenvector z. Bound earlier components backwards from that cap. When
+    even these upper bounds cannot give unit norm, no solve is needed.
+    The final coupling multiplies the residual and is outside the projection.
+    """
+    size = len(couplings)
+    if not 2 <= size <= _MAX_SCREEN_SIZE or min(couplings) <= 0:
+        return False
+    # Gershgorin and the Rayleigh quotient give lower <= lambda <= min(diagonal).
+    lower = min(
+        d - (couplings[i - 1] if i else 0.0) - (couplings[i] if i + 1 < size else 0.0)
+        for i, d in enumerate(diagonal)
+    )
+    scale = max(abs(lower), abs(max(diagonal)), max(couplings))
+    if not 1e-140 <= scale <= 1e140:
+        return False
+    current = tolerance / couplings[-1]
+    # Require the implied norm to be below 1/2, well away from a unit vector.
+    squared = current * current
+    right = 0.0
+    # Allow a small backward error in each row of the projected system.
+    error = 64 * size * math.ulp(scale)
+    for i in range(size - 1, 0, -1):
+        if squared >= 0.25:
+            return False
+        previous = ((diagonal[i] - lower) * current + right + error) / couplings[i - 1]
+        right = couplings[i - 1] * current
+        current = previous
+        squared += current * current
+    return squared < 0.25
+
+
+def _reorthogonalize(active: torch.Tensor, w: torch.Tensor) -> torch.Tensor:
+    """Use two passes even near invariant subspaces."""
+    # Conjugating vectors avoids materializing a full conjugated basis.
+    # For small matrices the extra vector launches can cost more than a copy.
+    large = (
+        active.is_cuda
+        and active.is_complex()
+        and active.shape[0] >= 8
+        and active.numel() >= 2**22
+    )
+    for _ in range(2):
+        coeff = (active @ w.conj()).conj() if large else active.conj() @ w
+        w = w - coeff @ active
+    return w
 
 
 @torch.no_grad()
@@ -47,6 +102,8 @@ def lowest_ritz_pair(
 
     Assumes a Hermitian action. Convergence measures the absolute residual
     against the original action, not overlap with a global ground state.
+    On CUDA, double precision uses a tridiagonal bound to skip projected
+    solves only when the residual estimate cannot pass the tolerance.
     Storage is at most max_iterations local vectors plus the projection.
     """
     if max_iterations < 1 or not math.isfinite(tolerance) or tolerance <= 0:
@@ -79,6 +136,8 @@ def lowest_ritz_pair(
             raise ValueError("Operator changed tensor shape, dtype or device.")
         return y.reshape(-1)
 
+    couplings: list[float] = []
+    diagonal: list[float] = []
     for j in range(count):
         q = basis[j]
         y = action(q)
@@ -87,41 +146,46 @@ def lowest_ritz_pair(
         w = y - alpha.real * q
         if j:
             w = w - tri[j, j - 1] * basis[j - 1]
-        # Two passes recover orthogonality even near invariant subspaces.
         active = basis[: j + 1]
-        for _ in range(2):
-            w = w - (active.conj() @ w) @ active
+        w = _reorthogonalize(active, w)
         beta = torch.linalg.vector_norm(w)
         scale = torch.linalg.vector_norm(y)
+        skip = False
         if beta.is_cuda:
-            stop = _cuda_breakdown(alpha, beta, scale, eps) or j + 1 == count
+            breakdown, coupling, entry = _cuda_step(alpha, beta, scale, eps)
+            stop = breakdown or j + 1 == count
+            if not stop and beta.dtype == torch.float64 and j < _MAX_SCREEN_SIZE:
+                couplings.append(coupling)
+                diagonal.append(entry)
+                skip = _exclude_ritz_check(diagonal, couplings, tolerance)
         else:
             if not bool(torch.isfinite(beta) & torch.isfinite(scale)):
                 raise ValueError("Non-finite Lanczos action.")
             if alpha.is_complex() and bool(alpha.imag.abs() > 64 * eps * scale):
                 raise ValueError("Expected a Hermitian action.")
             stop = j + 1 == count or bool(beta <= eps * scale)
-        if j == 0 and tri.is_cuda:
-            # The one-dimensional projected eigenproblem is already diagonal.
-            values = tri[0, :1]
-            coeff = tri.new_ones(1)
-        else:
-            values, vectors = torch.linalg.eigh(tri[: j + 1, : j + 1])
-            coeff = vectors[:, 0]
-        if stop or bool(beta * coeff[-1].abs() <= tolerance):
-            x = coeff.to(initial.dtype) @ active
-            x = x / torch.linalg.vector_norm(x)
-            residual = float(torch.linalg.vector_norm(action(x) - values[0] * x))
-            if not math.isfinite(residual):
-                raise ValueError("Non-finite Ritz residual.")
-            if stop or residual <= tolerance:
-                return RitzPair(
-                    float(values[0]),
-                    x.reshape_as(initial),
-                    residual,
-                    j + 1,
-                    residual <= tolerance,
-                )
+        if not skip:
+            if j == 0 and tri.is_cuda:
+                # The one-dimensional projected eigenproblem is already diagonal.
+                values = tri[0, :1]
+                coeff = tri.new_ones(1)
+            else:
+                values, vectors = torch.linalg.eigh(tri[: j + 1, : j + 1])
+                coeff = vectors[:, 0]
+            if stop or bool(beta * coeff[-1].abs() <= tolerance):
+                x = coeff.to(initial.dtype) @ active
+                x = x / torch.linalg.vector_norm(x)
+                residual = float(torch.linalg.vector_norm(action(x) - values[0] * x))
+                if not math.isfinite(residual):
+                    raise ValueError("Non-finite Ritz residual.")
+                if stop or residual <= tolerance:
+                    return RitzPair(
+                        float(values[0]),
+                        x.reshape_as(initial),
+                        residual,
+                        j + 1,
+                        residual <= tolerance,
+                    )
         tri[j + 1, j] = tri[j, j + 1] = beta
         basis[j + 1] = w / beta
     raise RuntimeError("Lanczos iteration did not return a Ritz pair.")
