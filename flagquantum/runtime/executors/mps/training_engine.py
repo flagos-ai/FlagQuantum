@@ -45,11 +45,13 @@ from .training_records import (
     MPSOptimizerOwnership,
     MPSStepMetrics,
     ShardedMPSTrainingResult,
+    _generated_descriptors,
     _outside_rotation_cone,
     _ParameterAllGatherBucket,
     _tensor_digest,
     _training_descriptor_digest,
     _training_descriptor_payload,
+    _with_zero_signature,
     summarize_boundary_reverse_work,
     summarize_owned_reverse_work,
 )
@@ -83,26 +85,16 @@ def _initial_state_contract(
     *,
     tape_cache: _StaticTapeCache | None = None,
 ) -> tuple[str, dict[int, tuple[int, ...]]]:
-    digest_cache: dict[tuple[int, int], str] = {}
-
     if initial_mps_tensors is None:
-        local_shapes: dict[int, tuple[int, ...]] = {
-            wire: (
-                int(ir.metadata.get("batch_size", 1)),
-                1 if wire == 0 else initial_bond_dimension,
-                2,
-                1 if wire == ir.n_wires - 1 else initial_bond_dimension,
-            )
-            for wire in site_ownership[dist.get_rank(_resolve_process_group())]
-        }
-        local_descriptors = {
-            wire: {
-                "shape": shape,
-                "initializer": "flagquantum_rank_owned_mps_v1",
-            }
-            for wire, shape in local_shapes.items()
-        }
+        local_shapes, runs = _generated_descriptors(
+            site_ownership[dist.get_rank(_resolve_process_group())],
+            ir.n_wires,
+            int(ir.metadata.get("batch_size", 1)),
+            initial_bond_dimension,
+        )
+        payload = _with_zero_signature(runs, tape_cache)
     else:
+        digest_cache: dict[tuple[int, int], str] = {}
         local_shapes = {
             int(wire): tuple(int(value) for value in tensor.shape)
             for wire, tensor in initial_mps_tensors.items()
@@ -115,9 +107,9 @@ def _initial_state_contract(
             }
             for wire, tensor in initial_mps_tensors.items()
         }
-    payload = _training_descriptor_payload(
-        local_descriptors, initial_mps_tensors, len(site_ownership), tape_cache
-    )
+        payload = _training_descriptor_payload(
+            local_descriptors, initial_mps_tensors, len(site_ownership), tape_cache
+        )
     gathered = all_gather_json(payload, process_group=_resolve_process_group())
     return (
         _training_descriptor_digest(gathered, site_ownership, tape_cache),

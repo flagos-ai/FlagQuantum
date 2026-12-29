@@ -992,3 +992,35 @@ def test_cpu_site_digest_materializes_storage_free_zeros() -> None:
         pytest.skip("This PyTorch build does not expose storage-free zeros")
     value = make_zero((1, 4, 2, 4), dtype=torch.complex64, device="cpu")
     assert _tensor_digest(value, {}) == hashlib.sha256(bytes(value.nbytes)).hexdigest()
+
+
+@pytest.mark.parametrize("total", [1, 2, 3, 37])
+@pytest.mark.parametrize("bond", [1, 4])
+def test_generated_runs_match_per_site_checkpoint(total: int, bond: int) -> None:
+    from flagquantum.runtime.executors.mps.training_records import (
+        _descriptor_digest,
+        _generated_descriptors,
+    )
+
+    descriptors = {
+        q: {
+            "shape": (3, 1 if q == 0 else bond, 2, 1 if q == total - 1 else bond),
+            "initializer": "flagquantum_rank_owned_mps_v1",
+        }
+        for q in range(total)
+    }
+    expected = hashlib.sha256(
+        json.dumps(descriptors, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+    for width in {1, 2, total, max(total - 1, 1)}:
+        payloads = []
+        for start in range(0, total, width):
+            sites = tuple(range(start, min(total, start + width)))
+            shapes, runs = _generated_descriptors(sites, total, 3, bond)
+            assert shapes == {q: descriptors[q]["shape"] for q in sites}
+            assert len(runs) <= (1 if bond == 1 else 3)
+            assert {q: desc for a, b, desc in runs for q in range(a, b)} == {
+                q: descriptors[q] for q in sites
+            }
+            payloads.append(json.loads(json.dumps(runs)))
+        assert _descriptor_digest(payloads) == expected

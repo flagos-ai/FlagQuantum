@@ -68,6 +68,30 @@ def _outside_rotation_cone(
     return frozenset(outside - active)
 
 
+def _generated_descriptors(
+    sites: tuple[int, ...], total: int, batch: int, bond: int
+) -> tuple[dict[int, tuple[int, ...]], list[tuple[int, int, dict[str, Any]]]]:
+    """Build at most three shape runs for a validated contiguous shard."""
+    interior = (batch, bond, 2, bond)
+    shapes: dict[int, tuple[int, ...]] = dict.fromkeys(sites, interior)
+    start, stop = sites[0], sites[-1] + 1
+    cuts = [start]
+    if bond != 1:
+        if start == 0:
+            shapes[0] = (batch, 1, 2, bond if total > 1 else 1)
+            if stop > 1:
+                cuts.append(1)
+        if stop == total and total > 1:
+            shapes[stop - 1] = (batch, bond, 2, 1)
+            if cuts[-1] < stop - 1:
+                cuts.append(stop - 1)
+    cuts.append(stop)
+    return shapes, [
+        (a, b, {"shape": shapes[a], "initializer": "flagquantum_rank_owned_mps_v1"})
+        for a, b in pairwise(cuts)
+    ]
+
+
 def _training_descriptor_payload(
     local_descriptors: Mapping[int, Mapping[str, Any]],
     initial_mps_tensors: Mapping[int, torch.Tensor] | None,
@@ -88,6 +112,10 @@ def _training_descriptor_payload(
         # but has no peer with which to negotiate shape reuse.
         if world > 1:
             payload = {"static": payload}
+    return _with_zero_signature(payload, tape_cache)
+
+
+def _with_zero_signature(payload: Any, tape_cache: _StaticTapeCache | None) -> Any:
     if tape_cache is not None and tape_cache.zero_gradients:
         payload = {"zeros": _zero_signature(tape_cache), "data": payload}
     return payload
