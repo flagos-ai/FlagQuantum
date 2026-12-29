@@ -908,3 +908,32 @@ def test_rank_slot_cost_reuse_preserves_local_axis_changes(unused, expected):
     program, _, layout = placement
     transport = topology.boundary_transport(model, 3, layout.swaps, links=links)
     assert key[1] == transport.cost + topology._local_tile_cost(program, layout, model)
+
+
+@pytest.mark.parametrize("unused", [0, 3])
+def test_logical_route_pricing_matches_remapped_prefix_and_tiles(unused):
+    from flagquantum.runtime.executors.statevector.sharding.communication import (
+        topology,
+    )
+
+    # Logical wire 9 starts local. Looking at its unplaced index would
+    # incorrectly disqualify the prefix from local projection.
+    physical = fq.Circuit(12)
+    logical = fq.Circuit(12)
+    order = (0, 9, 2, 3, 4, 5, 6, 7, 8, 1, 10, 11)
+    active = [wire for wire in range(9) if wire != unused]
+    for wire in [*active, 9, *active]:
+        physical.ry(wire, 0.25)
+        logical.ry(order[wire], 0.25)
+    program = physical.to_ir()
+    plan = plan_persistent_statevector_layout(program, world_size=8)
+    model = ShardCost.for_topology(9, world_size=8, local_world_size=4)
+    links = link_times(model, 3)
+    expected = topology.rank_placement(
+        (program, order, plan), model, links, logical=False
+    )
+    actual = topology.rank_placement(
+        (logical.to_ir(), order, plan), model, links, logical=True
+    )
+    assert actual == expected
+    assert actual[0][3] == 0

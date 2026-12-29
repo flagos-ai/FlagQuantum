@@ -323,13 +323,18 @@ def boundary_transport(
 
 
 def _local_tile_cost(
-    ir: CircuitIR, plan: PersistentStatevectorLayoutPlan, model: ShardCost
+    ir: CircuitIR,
+    plan: PersistentStatevectorLayoutPlan,
+    model: ShardCost,
+    order: tuple[int, ...] | None = None,
 ) -> float:
     from ..planning.partition import free_gate_cost, interval_cost, local_gate_axes
 
     cost = 0.0
     for segment in plan.segments:
         mapping = segment.logical_to_physical
+        if order is not None:
+            mapping = tuple(mapping[w] for w in order)
         gates = ir.instructions[segment.start_instruction : segment.stop_instruction]
         word: list[tuple[int, ...]] = []
         names: list[str] = []
@@ -353,6 +358,20 @@ def place(
     candidate: Candidate, model: ShardCost, links: tuple[float, ...]
 ) -> tuple[tuple[int, float, int, int, int], Candidate]:
     """Choose the best rank-slot permutation and retain its topology ranking."""
+    key, slots = rank_placement(candidate, model, links, logical=False)
+    if not slots:
+        return key, candidate
+    return key, contiguous(*candidate, rank_order=slots)
+
+
+def rank_placement(
+    candidate: Candidate, model: ShardCost, links: tuple[float, ...], *, logical: bool
+) -> tuple[tuple[int, float, int, int, int], tuple[int, ...]]:
+    """Price scheduled gates in logical or already remapped wire coordinates.
+
+    Compose the wire permutation with each segment's mapping for pricing.
+    An empty slot tuple keeps the input placement.
+    """
     ir, order, plan = candidate
     n = ir.n_wires
     slots = tuple(range(model.local_bits, n))
@@ -377,7 +396,7 @@ def place(
             if project and index == 0:
                 # Slot permutations preserve gate locality. The physical
                 # swap order still determines projection and copy costs.
-                cost = _projection_cost(ir, swaps, model)
+                cost = _projection_cost(ir, swaps, model, order if logical else None)
                 if cost is not None:
                     transport_cost += cost
                     continue
@@ -401,36 +420,32 @@ def place(
     best_order = slots
     for rank_order in orders:
         if rank_order == slots:
+            permutation = None
             current_order, current_plan = order, plan
         else:
-            _, current_order, current_plan = place_slots(
+            permutation, current_order, current_plan = place_slots(
                 order, plan, rank_order=rank_order
             )
 
         # Rank labels affect transport, but only local axes affect tile costs.
-        # Materialize one circuit per local placement and the winning order.
         axes = tuple(min(bit, model.local_bits) for bit in current_order)
         if axes not in local_costs:
-            program = (
-                ir
-                if rank_order == slots
-                else contiguous(ir, order, plan, rank_order=rank_order)[0]
+            local_costs[axes] = _local_tile_cost(
+                ir, current_plan, model, current_order if logical else permutation
             )
-            local_costs[axes] = _local_tile_cost(program, current_plan, model)
         key = evaluate(current_plan, local_costs[axes])
         if best_key is None or key < best_key:
             best_key = key
             best_order = rank_order
     assert best_key is not None
-    if best_order == slots:
-        return best_key, candidate
-    return best_key, contiguous(ir, order, plan, rank_order=best_order)
+    return best_key, () if best_order == slots else best_order
 
 
 def _projection_cost(
     program: CircuitIR,
     swaps: tuple[StatevectorLayoutSwap, ...],
     model: ShardCost,
+    order: tuple[int, ...] | None = None,
 ) -> float | None:
     from ..execution.prefix import projection_boundary, projection_gate
 
@@ -439,7 +454,7 @@ def _projection_cost(
         program, stop, swaps, False, rank_width=program.n_wires - model.local_bits
     )
     if entry is None or not all(
-        projection_gate(g, model.local_bits) for g in program.instructions[:stop]
+        projection_gate(g, model.local_bits, order) for g in program.instructions[:stop]
     ):
         return None
     # Charge the busiest rank for slice copies and clearing.
