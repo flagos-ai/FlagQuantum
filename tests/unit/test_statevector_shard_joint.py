@@ -321,7 +321,12 @@ def test_auto_joint_topology(bits, monkeypatch):
     monkeypatch.delenv("FQ_STATEVECTOR_JOINT_EXCHANGE", raising=False)
     monkeypatch.delenv("FQ_STATEVECTOR_RANK_COSTS", raising=False)
     axes = tuple(range(bits))
-    assert joint_cost(ShardCost(24), bits, axes, direct=True) is None
+    assert joint_cost(ShardCost(21), bits, axes, direct=True) is None
+    for local_bits in (22, 23, 24):
+        assert joint_cost(ShardCost(local_bits), bits, axes, direct=True) is not None
+        wide = ShardCost(local_bits, state_dtype=torch.complex128)
+        assert joint_cost(wide, bits, axes, direct=True) is None
+    assert joint_cost(ShardCost(24), 4, axes, direct=True) is None
     model = ShardCost(26)
     direct = joint_cost(model, bits, axes, direct=True)
     assert 0 < direct < joint_cost(model, bits, axes, direct=False)
@@ -329,6 +334,7 @@ def test_auto_joint_topology(bits, monkeypatch):
         "FQ_STATEVECTOR_RANK_COSTS", json.dumps([[8, 5]] + [[8, 175]] * (bits - 1))
     )
     assert joint_cost(model, bits, axes, direct=True) is None
+    assert joint_cost(ShardCost(22), bits, axes, direct=True) is None
     if bits == 3:
         assert joint_cost(model, 3, (1, 2), direct=True) is not None
     monkeypatch.setenv("FQ_STATEVECTOR_JOINT_EXCHANGE", "1")

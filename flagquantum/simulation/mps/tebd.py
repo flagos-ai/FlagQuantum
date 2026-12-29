@@ -19,6 +19,7 @@ from flagquantum.algorithms.primitives.hamiltonian import Hamiltonian
 
 from ..matrices import gate_entry
 from .models import MPSConfig
+from .mpo import local_mpo, mpo_expectation
 from .state import MPSState
 
 _SUPPORTED_INITIAL_STATES = {"+x", "+z", "-z", "neel_z", "domain_wall"}
@@ -258,10 +259,8 @@ def _local_layers(
 def _apply_layer(
     state: MPSState,
     layer: tuple[tuple[int, torch.Tensor], ...],
-    duration: float,
 ) -> None:
-    for qubit, local_hamiltonian in layer:
-        gate = torch.matrix_exp(-duration * local_hamiltonian)
+    for qubit, gate in layer:
         if gate.shape == (2, 2):
             state.apply_one(gate, qubit)
         else:
@@ -346,18 +345,40 @@ def run_tebd(
         device=resolved_device,
         dtype=dtype,
     )
-    energies = [_finite_scalar(hamiltonian.expectation(state), label="energy")]
+    gates = tuple(
+        tuple(
+            (
+                site,
+                torch.matrix_exp(-(dt if i == len(layers) - 1 else 0.5 * dt) * matrix),
+            )
+            for site, matrix in layer
+        )
+        for i, layer in enumerate(layers)
+    )
+    schedule = gates + gates[-2::-1]
+    cores, offset = local_mpo(
+        (
+            (_real_scalar(term.coefficient, label="coefficient"), term.ops)
+            for term in hamiltonian.terms
+        ),
+        n_qubits,
+        state.tensors[0],
+    )
+
+    def energy() -> float:
+        return _finite_scalar(
+            mpo_expectation(state.tensors, cores) + offset, label="energy"
+        )
+
+    energies = [energy()]
     pre_norms: list[float] = []
     post_norm_errors: list[float] = []
     maximum_bond = state.max_bond
 
     for _ in range(steps):
         record_start = len(state.truncation_records)
-        for layer in layers[:-1]:
-            _apply_layer(state, layer, 0.5 * dt)
-        _apply_layer(state, layers[-1], dt)
-        for layer in reversed(layers[:-1]):
-            _apply_layer(state, layer, 0.5 * dt)
+        for layer in schedule:
+            _apply_layer(state, layer)
 
         new_records = state.truncation_records[record_start:]
         if any(not math.isfinite(record.discarded_weight) for record in new_records):
@@ -379,7 +400,7 @@ def run_tebd(
                 f"{post_norm_error:.3e}."
             )
         post_norm_errors.append(post_norm_error)
-        energies.append(_finite_scalar(hamiltonian.expectation(state), label="energy"))
+        energies.append(energy())
         maximum_bond = max(maximum_bond, state.max_bond)
 
     discarded_weight = float(

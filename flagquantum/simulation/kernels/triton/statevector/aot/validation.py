@@ -132,13 +132,16 @@ def _small_matrix_source_digest() -> str | None:
         return None
 
 
-@lru_cache(maxsize=32)
 def _source_digest(kind: ArtifactKind) -> str | None:
     if kind in ("matrix1", "matrix2"):
         return _small_matrix_source_digest()
     files = _SOURCE_FILES.get(kind)
-    if not files:
-        return None
+    return _source_files_digest(files) if files else None
+
+
+@lru_cache(maxsize=32)
+def _source_files_digest(files: tuple[str, ...]) -> str | None:
+    """Share file reads across variants with identical ordered dependencies."""
     digest = hashlib.sha256()
     try:
         for name in files:

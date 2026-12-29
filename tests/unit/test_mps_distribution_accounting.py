@@ -546,3 +546,39 @@ def test_exact_migration_payload_shapes_and_order(monkeypatch):
     assert sum(b for _, b in totals) == 2 * sum(
         tensor_nbytes(tensors[q]) for q in range(1, 8)
     )
+
+
+@pytest.mark.parametrize("driver", [None, "gram_eigh_fp64", "gesvd"])
+def test_capped_report_preserves_double_diagnostics(driver: str | None) -> None:
+    from flagquantum.runtime.executors.mps.distribution import _ForwardReport
+
+    site = torch.ones(1, 1, 2, 1, dtype=torch.complex64)
+    state = RankOwnedMPSState(2, 1, 0, 2, MPSConfig(), {0: site}, ((0,), (1,)))
+    record = {
+        "method": "svd",
+        "source": "rank_boundary_gate",
+        "bond": 0,
+        "rank": 64,
+        "original_rank": 128,
+        "discarded_weight": 1.234567890123456e-88,
+        "singular_value_gap": 0.1234567890123456,
+        "gradient_method": "none",
+        **({"svd_driver": driver} if driver else {}),
+    }
+    report = _ForwardReport.prepare(
+        state, [[], []], [record], backend="gloo", capped_counts=[1, 0]
+    )
+    assert report is not None
+    report.unpack(state, [report.pack(state), [16, 1, 1] + [0] * 6])
+    assert report.measured == ([record], [])
+    record["gradient_method"] = "projected_stop_subspace"
+    assert report.pack(state)[1] == 0
+    record["gradient_method"] = "none"
+    record["singular_value_gap"] = float("inf")
+    assert report.pack(state)[1] == 0
+    assert (
+        _ForwardReport.prepare(
+            state, [[], []], [], backend="nccl", capped_counts=[700, 0]
+        )
+        is None
+    )
