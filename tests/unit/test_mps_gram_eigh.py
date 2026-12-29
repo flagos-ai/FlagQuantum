@@ -555,7 +555,7 @@ def test_capped_forward_driver_guards(monkeypatch: pytest.MonkeyPatch) -> None:
         policy: str = "unsupported",
         sweeps: bool = False,
     ) -> str:
-        return forward._forward_svd_driver(
+        return forward._forward_svd_policy(
             device,
             dtype=dtype,
             batch_size=batch,
@@ -564,7 +564,7 @@ def test_capped_forward_driver_guards(monkeypatch: pytest.MonkeyPatch) -> None:
             global_error_budget=budget,
             truncation_gradient_policy=policy,
             canonical_sweeps=sweeps,
-        )
+        )[0]
 
     with torch.enable_grad():
         assert resolve() == "gesvd"
@@ -721,7 +721,8 @@ def test_small_sweep_projection_matches_direct_svd(
     monkeypatch.setattr(
         torch.cuda, "get_device_name", lambda _: "NVIDIA A100-SXM4-40GB"
     )
-    driver = forward._forward_svd_driver(
+    monkeypatch.setattr(torch, "__version__", "2.13.0+cu126")
+    driver, paired = forward._forward_svd_policy(
         torch.device("cuda:0"),
         dtype=torch.complex64,
         batch_size=1,
@@ -731,6 +732,15 @@ def test_small_sweep_projection_matches_direct_svd(
         truncation_gradient_policy="unsupported",
         canonical_sweeps=True,
     )
+    assert paired == (cap in (32, 64))
+    calls = []
+    eigh = torch.linalg.eigh
+
+    def observe(gram: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        calls.append(tuple(gram.shape))
+        return eigh(gram)
+
+    monkeypatch.setattr(torch.linalg, "eigh", observe)
     generator = torch.Generator().manual_seed(54)
     matrix = torch.randn(
         1, 2 * cap, 2 * cap, generator=generator, dtype=torch.complex64
@@ -740,9 +750,10 @@ def test_small_sweep_projection_matches_direct_svd(
         matrix,
         left_dim=cap,
         right_dim=cap,
-        config=MPSConfig(max_bond=cap, svd_driver=driver),
+        config=MPSConfig(max_bond=cap, svd_driver=driver, paired_eigh=paired),
     )
     assert info["svd_driver"] == "gram_eigh_fp64"
+    assert calls == [(2 if paired else 1, 2 * cap, 2 * cap)]
     u, s, vh = torch.linalg.svd(matrix[0].to(torch.complex128), full_matrices=False)
     expected = (u[:, :cap] * s[:cap]) @ vh[:cap]
     actual = left.flatten(1, 2)[0] @ right.flatten(2)[0]

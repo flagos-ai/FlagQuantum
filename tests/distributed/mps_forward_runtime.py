@@ -507,6 +507,54 @@ def check_exact_tail_gauges(device: torch.device) -> None:
             )
 
 
+@torch.no_grad()
+def check_independent_sweeps(device: torch.device) -> None:
+    """Interleave projections on disjoint shards and check global diagnostics."""
+    import random
+
+    if dist.get_world_size() != 2:
+        return
+    rng = random.Random(407)
+    circuit = Circuit(12, device=device, dtype=torch.complex128)
+    for _ in range(5):
+        for site in range(12):
+            circuit.rx(site, rng.uniform(-2, 2))
+            circuit.ry(site, rng.uniform(-2, 2))
+        for cut in range(5):
+            for left in (cut, cut + 6):
+                circuit.rzz(left, left + 1, rng.uniform(1.1, 2))
+    opts = dict(
+        device=device,
+        dtype=torch.complex128,
+        max_bond=3,
+        canonical_center=2,
+        canonical_truncation=True,
+    )
+    actual = execute_torch_distributed_mps_forward(circuit, **opts)
+    baseline = execute_torch_distributed_mps_forward(
+        circuit, rebalance_threshold=1e9, **opts
+    )
+    assert actual.instruction_schedule_policy == "independent_canonical_sweeps"
+    assert actual.alignment_messages == actual.rebalance_count == 0
+    assert baseline.alignment_messages > 0
+    assert actual.canonicalization.residual < 1e-9
+    assert sum(r["discarded_weight"] for r in actual.truncation_records) > 1e-4
+    for a, b in zip(
+        actual.truncation_records, baseline.truncation_records, strict=True
+    ):
+        assert a["method"] == b["method"]
+        for key in ("discarded_weight", "singular_value_gap"):
+            if key in b:
+                assert abs(a[key] - b[key]) < 1e-9
+    state = gather_mps_for_validation(actual)
+    reference = gather_mps_for_validation(baseline)
+    if dist.get_rank() == 0:
+        assert state is not None and reference is not None
+        torch.testing.assert_close(
+            state.to_statevector(), reference.to_statevector(), atol=1e-9, rtol=1e-9
+        )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--backend", choices=("gloo", "nccl"), default="gloo")
@@ -532,6 +580,7 @@ def main() -> None:
         check_canonical_truncation(device)
         check_initial_sweep_placement(device)
         check_exact_tail_gauges(device)
+        check_independent_sweeps(device)
         check_tiled_boundary_statistics(device)
         check_ordered_prefetch(device)
         check_scalar_report(device)

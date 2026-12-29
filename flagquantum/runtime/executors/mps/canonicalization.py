@@ -175,7 +175,19 @@ class _TruncationSweep:
         self.transport = transport
         self.first = self.last = 0
         self.identity = False
+        self.intervals: dict[int, tuple[int, int]] = {}
+        self.current: int | None = None
         self.messages = self.bytes = self.steps = 0
+
+    def select_shard(self, owner: int, state: RankOwnedMPSState) -> None:
+        """A unit bond isolates both environments from all other shards."""
+        if owner == self.current:
+            return
+        if self.current is not None:
+            self.intervals[self.current] = (self.first, self.last)
+        start = state.ownership[owner][0]
+        self.first, self.last = self.intervals.get(owner, (start, start))
+        self.current = owner
 
     def product_prefix(self, cuts: list[tuple[int, int]]) -> dict[int, int]:
         """Avoid exchanging sites while exact Pauli products match thin QR shapes.

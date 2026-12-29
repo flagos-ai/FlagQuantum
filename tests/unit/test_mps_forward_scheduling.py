@@ -617,3 +617,14 @@ def test_canonical_product_prefix_preserves_thin_shapes_and_stops_at_cap() -> No
 )
 def test_stationary_sweep_requires_complete_passes(cuts, accepted):
     assert scheduling._full_rotation_sweeps(list(enumerate(cuts)), 4) is accepted
+
+
+def test_independent_sweeps_require_isolated_truncating_shards() -> None:
+    shards = ((0, 1, 2), (3, 4))
+    cuts = [(0, 0), (1, 3), (2, 1)]
+    order = scheduling._independent_sweep_order
+    assert order(cuts, shards, 1) == [0, 1, 0]
+    assert order(cuts + [(3, 2)], shards, 1) is None
+    assert order(cuts[:1], shards, 1) is None
+    assert order(cuts, shards, None) is None
+    assert order(cuts, shards, 8) is None

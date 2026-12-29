@@ -114,8 +114,18 @@ This estimates persistent site storage only. Temporary solver buffers and
 elapsed time depend on the gate sequence. Both shortcuts avoid migration
 and report `stationary_canonical_sweeps`. Each sweep may run in
 either direction. One-site rotations between cuts are allowed.
-Other patterns, nondefault thresholds and explicit workspace budgets retain
-the existing planner. No cap is raised or chosen for the caller.
+No cap is raised or chosen for the caller.
+
+For a single canonical sample, the executor can also select
+`independent_canonical_sweeps` when every two-site rotation stays within
+its initial shard and at least two shards can truncate. A single crossing
+anywhere in the circuit rules this out. Each shard tracks its own center
+until final canonicalization. To report global discarded weights and
+singular-value gaps, the executor replays local norm losses in gate order,
+starting from unit norms. These diagnostics are subject to roundoff.
+A global error budget disables independent sweeps. A nondefault finite
+rebalance threshold or explicit workspace budget retains the original
+planner for both shortcuts.
 
 When ownership stays fixed, the executor may batch up to 256 local scalar
 two-site rotations on the rank responsible for the split. The result reports
@@ -141,7 +151,10 @@ On NVIDIA A100-SXM4-40GB, complete canonical sweeps can automatically
 use the FP64 Gram eigensolver at caps 8, 16, 32, 64, 128, 256 and 512.
 At caps 8 and 16 the executor requests this solver directly because the
 pair matrices fall below the general automatic selection threshold.
-This leaves the size policy for other workloads unchanged.
+At caps 32 and 64 on PyTorch 2.13.0+cu126, the left Gram solve for a
+single 64×64 or 128×128 matrix uses a two-entry broadcast batch to
+select the faster batched backend. Only the first result is used.
+This costs extra temporary memory. Other shapes keep the ordinary solve.
 
 Use a single complex64 sample under `torch.no_grad()` with the
 default rebalance threshold, no global error budget and no explicit
