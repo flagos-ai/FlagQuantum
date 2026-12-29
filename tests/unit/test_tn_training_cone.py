@@ -434,8 +434,8 @@ def test_cell_sweep_bounds_and_tape(
         )
     c.cx(0, side + 1)
     assert not _bounded_grid(ensure_circuit_ir(c))
-    if side in (8, 10):
-        # The next depth requires streamed one-row capture.
+    while depth < (10 if side <= 8 else 8):
+        # The deeper grids require streamed one-row capture.
         depth += 1
         extended, _ = _square_grid(side, depth, side)
         assert _bounded_grid(ensure_circuit_ir(extended))
@@ -560,3 +560,25 @@ def test_grid_uses_bounded_streaming_after_four_cuts_fail(
         for layers, gaps in ((7, True), (8, False)):
             other, _ = _square_grid(side, layers, side, gaps=gaps)
             assert not _bounded_grid(ensure_circuit_ir(other))
+
+
+def test_dense_grid_recovers_large_single_row(monkeypatch: pytest.MonkeyPatch) -> None:
+    from flagquantum.runtime.executors.tensor_network.slice_replay import (
+        _LARGE_ROW_LIMIT,
+        _STREAMED_COMPLEX_LIMIT,
+    )
+
+    monkeypatch.setattr(torch, "are_deterministic_algorithms_enabled", lambda: False)
+    circuit, _ = _square_grid(8, 10, 8)
+    for world in (4, 8):
+        cone = training_cone(circuit, ((), (), tuple(range(64))), world)
+        assert cone is not None and cone.cell_sweep
+        plan, _ = cone.bind_expectation()
+        labels = _default_sliced_labels(plan, slice_count=2, world_size=world)
+        cuts = automatic_training_cuts(plan, labels)
+        assert cuts.n_slices == 32 and cuts.peak_size <= 1 << 25
+        assert len(cuts.contraction_path) == len(plan.nodes) - 1
+        inputs = sum(node.tensor.numel() for node in plan.nodes)
+        writes = sum(step.intermediate_size for step in cuts.contraction_path)
+        assert _STREAMED_COMPLEX_LIMIT < (writes + inputs) * 16 <= _LARGE_ROW_LIMIT
+        assert cuts.total_estimated_cost < 3500000000000

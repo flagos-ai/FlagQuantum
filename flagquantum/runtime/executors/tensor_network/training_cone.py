@@ -516,7 +516,11 @@ def _bounded_grid(ir: CircuitIR) -> bool:
             # The largest grid has only been bounded for a full seven-layer sweep.
             if side == 12:
                 return complete and not sparse and depth == 7
-            return complete and depth >= 7 and (depth <= 13 - side // 2 or sparse)
+            return (
+                complete
+                and depth >= 7
+                and (depth <= (10 if side <= 8 else 8) or sparse)
+            )
         if not complete:
             if layer == 0:
                 return False

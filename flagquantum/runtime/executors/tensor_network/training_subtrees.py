@@ -150,7 +150,14 @@ def refine_subtrees(links: _Links, masks: list[int], n: int, peak: int) -> bool:
     return improved
 
 
-def anneal_tree(links: _Links, masks: list[int], n: int, seed: int) -> _Links:
+def anneal_tree(
+    links: _Links,
+    masks: list[int],
+    n: int,
+    seed: int,
+    *,
+    write_weight: int = DEFAULT_WRITE_WEIGHT,
+) -> _Links:
     """Explore rotations beyond a local minimum on a private binary tree.
 
     Rotating ((a, b), y) to ((a, y), b) changes only two products.
@@ -162,7 +169,7 @@ def anneal_tree(links: _Links, masks: list[int], n: int, seed: int) -> _Links:
     order = list(range(n, len(links)))
 
     def score(a: int, b: int, out: int) -> int:
-        return (1 << ((ranks[a] + ranks[b] + out) // 2)) + (DEFAULT_WRITE_WEIGHT << out)
+        return (1 << ((ranks[a] + ranks[b] + out) // 2)) + (write_weight << out)
 
     best = links.copy()
     lowest = sum(score(*links[i], ranks[i]) for i in order)
@@ -186,7 +193,7 @@ def anneal_tree(links: _Links, masks: list[int], n: int, seed: int) -> _Links:
             new = (
                 score(a, y, mid)
                 + (1 << ((mid + ranks[b] + ranks[root]) // 2))
-                + (DEFAULT_WRITE_WEIGHT << ranks[root])
+                + (write_weight << ranks[root])
             )
             # Use relative cost so large and small subtrees can both move.
             if new > old and rng.random() >= exp((1 - new / old) / temperature):

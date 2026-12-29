@@ -263,6 +263,7 @@ _EIGHT_RANK_TAPE_LIMIT = 38 * 1024**3
 _SMALL_TAPE_LIMIT = 64 * 1024**2
 _PACKED_TAPE_LIMIT = 768 * 1024**2
 _STREAMED_COMPLEX_LIMIT = 2 * 1024**3
+_LARGE_ROW_LIMIT = 5 * 1024**3
 # This limit counts the complex128 DAG before conversion to real storage.
 _SINGLE_REAL_TAPE_LIMIT = 12 * 1024**3
 _STAGED_REAL_TAPE_LIMIT = 16 * 1024**3
@@ -297,6 +298,7 @@ def _capture_width(
     isolate_warmup: bool = False,
     extended: bool = False,
     checkpoint_depth: int = 0,
+    large_row: bool = False,
 ) -> int:
     """Bound the combined tape and preserve the single-slice memory guard."""
     if extended:
@@ -375,6 +377,15 @@ def _capture_width(
         # A complex row occupies the full logical tape. Stream through
         # one graph only and leave space for capture and reverse scratch.
         if packed.dtype == torch.complex128:
+            if large_row and tape_bytes > _STREAMED_COMPLEX_LIMIT:
+                # Keep one row live with at least twelve tapes of headroom
+                # for the reverse graph, allocator pools and workspaces.
+                return int(
+                    packed.ndim == 2
+                    and len(packed) == 1
+                    and tape_bytes <= _LARGE_ROW_LIMIT
+                    and cuda_free_bytes(packed.device) >= 64 * 1024**3
+                )
             return int(
                 packed.ndim == 2
                 and len(packed) == 1
@@ -444,7 +455,12 @@ def _capture_slice(
     # graph. Only the flat leaf seeds survive between replays. Keep the
     # full row count on the entry so the width check remains stable.
     capture_rows = packed[:1] if tape_bytes > _PACKED_TAPE_LIMIT else packed
-    width = _capture_width(capture_rows, tape_bytes)
+    large_row = (
+        len(packed) in (4, 8)
+        and packed.numel() <= 262144
+        and all(len(v.shape) <= 25 for v in dag.values)
+    )
+    width = _capture_width(capture_rows, tape_bytes, large_row=large_row)
     batchable = all(len(value.shape) <= 24 for value in dag.values)
     if width == 2 and not batchable:
         width = 1

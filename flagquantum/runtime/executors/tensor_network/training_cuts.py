@@ -30,6 +30,7 @@ from flagquantum.simulation.tensor_network.path_search import (
 
 from .slice_replay import (
     _EIGHT_RANK_LIMIT,
+    _LARGE_ROW_LIMIT,
     _PACKED_REPLAY_LIMIT,
     _PACKED_TAPE_LIMIT,
     _PREPARED_GRID_LIMIT,
@@ -108,6 +109,7 @@ def _rotate_binary_path(
     write_weight: int = DEFAULT_WRITE_WEIGHT,
     *,
     anneal_seed: int | None = None,
+    anneal_weight: int = DEFAULT_WRITE_WEIGHT,
 ) -> tuple[PairContractionStep, ...]:
     """Regroup adjacent pairs on an already sliced binary network.
 
@@ -226,7 +228,9 @@ def _rotate_binary_path(
             best_masks = masks
             break
     if anneal_seed is not None:
-        best = anneal_tree(best.copy(), best_masks.copy(), n, anneal_seed)
+        best = anneal_tree(
+            best.copy(), best_masks.copy(), n, anneal_seed, write_weight=anneal_weight
+        )
     elif refine:
         proposal = best.copy()
         if refine_subtrees(proposal, best_masks.copy(), n, peak):
@@ -1088,6 +1092,42 @@ def _grid_cuts(
                         cuts, path = trial, candidate
                         peak, cost, writes = high, work, volume
                         break
+                else:
+                    # A product-first sweep may keep too many wide boundaries
+                    # alive. Retry across columns with a higher write penalty.
+                    other = paired_row_sweep(plan, column_first=True)
+                    if other:
+                        root = _rotate_binary_path(
+                            other, specs, plan.output_labels, frozenset(), True, 0
+                        )
+                        order = _rotate_binary_path(
+                            root,
+                            specs,
+                            plan.output_labels,
+                            frozenset(),
+                            False,
+                            0,
+                            anneal_seed=0,
+                            anneal_weight=1024,
+                        )
+                        trial, candidate = _project_cuts(
+                            order,
+                            specs,
+                            plan.output_labels,
+                            eligible,
+                            5,
+                            True,
+                            write_weight=512,
+                        )
+                        if candidate:
+                            high, work, volume = _path_score(candidate)
+                            if (
+                                high <= peak_limit
+                                and (volume + inputs) * size <= _LARGE_ROW_LIMIT
+                            ):
+                                cuts, path = trial, candidate
+                                peak, cost, writes = high, work, volume
+                                limit = _LARGE_ROW_LIMIT
             # If only one local bit remains, try to eliminate it. Use
             # the cell boundary tree and favor writes during projection
             # to fit the larger row. Compare total work across all slices.
