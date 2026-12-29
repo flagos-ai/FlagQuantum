@@ -307,6 +307,7 @@ def execute_torch_distributed_mps_reverse(
     parameters, instruction_parameter_indices = build_mps_parameter_layout(ir)
     initialization = initialize_reverse_mps_state(
         ir,
+        _share_readonly_runs=True,
         rank=rank,
         world_size=world,
         device=device,

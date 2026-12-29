@@ -158,8 +158,19 @@ def test_sparse_pauli_scan_matches_dense_batch(
     monkeypatch: pytest.MonkeyPatch, dtype: torch.dtype, custom: bool
 ) -> None:
     from flagquantum.runtime.executors.mps import reverse_observables as scan
+    from flagquantum.simulation.mps import observables
 
     original = scan.gate_entry
+    action = observables._left_operator_action
+    actions: list[torch.Tensor] = []
+
+    def trace_action(
+        env: torch.Tensor, site: torch.Tensor, operator: torch.Tensor
+    ) -> torch.Tensor:
+        actions.append(operator)
+        return action(env, site, operator)
+
+    monkeypatch.setattr(observables, "_left_operator_action", trace_action)
     master = torch.eye(2, dtype=torch.complex128)
     if custom:
         master[1, 1] = -1
@@ -194,6 +205,9 @@ def test_sparse_pauli_scan_matches_dense_batch(
         state, {1: "Y", 2: "i"}, adjoint_qubits=(0, 2, 3)
     )
     assert directions == ([] if custom else [False] * 3 + [True] * 3)
+    # Y always acts during the inward sweep. A custom I also acts on
+    # three other sites and all three requested adjoints.
+    assert len(actions) == (7 if custom else 1)
     assert set(adjoints) == {0, 2, 3}
     torch.testing.assert_close(actual, expected, rtol=1e-5, atol=1e-4)
     for index, grad in adjoints.items():
@@ -333,3 +347,107 @@ def test_shared_return_stops_before_last_contraction(
     )
     torch.testing.assert_close(actual, expected, rtol=0, atol=0)
     assert directions == [False] * 4 + [True] * (3 - min(requests, default=3))
+
+
+@pytest.mark.parametrize("from_right", [True, False])
+@pytest.mark.parametrize("device", ["cpu", "cuda"])
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+def test_repeated_identity_refreshes_seed_and_site(
+    device: str, from_right: bool, dtype: torch.dtype
+) -> None:
+    from flagquantum.runtime.executors.mps import identity_replay as replay
+    from flagquantum.simulation.mps.observables import transfer_identity_environment
+
+    if device == "cuda" and not torch.cuda.is_available():
+        pytest.skip("CUDA is required")
+    generator = torch.Generator(device=device).manual_seed(138)
+    results = []
+    for _ in range(2):
+        site = (
+            torch.randn(2, 4, 2, 4, device=device, dtype=dtype, generator=generator) / 3
+        )
+        seed = torch.randn(2, 4, 4, device=device, dtype=dtype, generator=generator)
+        sites = [site] * replay.BLOCK
+        expected = seed
+        for s in sites:
+            expected = transfer_identity_environment(expected, s, from_right=from_right)
+        if device == "cuda":
+            actual = replay._replay_identity_block(seed, sites, from_right=from_right)
+            assert actual is not None
+        else:
+            actual = replay.transfer_identity_run(seed, sites, from_right=from_right)
+            packed = replay._pack_inputs(seed, [site])
+            assert packed.shape == (2, *site.shape)
+            unpacked = replay._repeat_environment(
+                packed[0, :, :, 0, :].contiguous(), packed[1], replay.BLOCK, from_right
+            )
+            torch.testing.assert_close(unpacked, actual, rtol=0, atol=0)
+        results.append((actual, expected))
+    for actual, expected in results:
+        torch.testing.assert_close(actual, expected)
+
+
+@pytest.mark.parametrize("from_right", [False, True])
+def test_repeated_identity_keeps_mixed_block_and_gradient_path(
+    monkeypatch: pytest.MonkeyPatch, from_right: bool
+) -> None:
+    from flagquantum.runtime.executors.mps import identity_replay as replay
+    from flagquantum.simulation.mps.observables import transfer_identity_environment
+
+    def unexpected(*args: object, **kwargs: object) -> None:
+        pytest.fail("unexpected repeated block")
+
+    monkeypatch.setattr(replay, "_repeat_environment", unexpected)
+    generator = torch.Generator().manual_seed(12)
+    site = torch.randn(1, 3, 2, 3, dtype=torch.complex128, generator=generator) / 3
+    seed = torch.eye(3, dtype=site.dtype).unsqueeze(0)
+    for sites in (
+        [site] * 15 + [site.conj()] + [site] * 16,
+        [site.detach().requires_grad_()] * 9,
+    ):
+        expected = seed
+        for tensor in sites:
+            expected = transfer_identity_environment(
+                expected, tensor, from_right=from_right
+            )
+        actual = replay.transfer_identity_run(seed, sites, from_right=from_right)
+        torch.testing.assert_close(actual, expected)
+        if sites[0].requires_grad:
+            torch.testing.assert_close(
+                torch.autograd.grad(actual.real.sum(), sites[0])[0],
+                torch.autograd.grad(expected.real.sum(), sites[0])[0],
+            )
+
+
+@pytest.mark.parametrize("from_right", [False, True])
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+@pytest.mark.parametrize("uniform", [True, False])
+def test_single_batch_identity_sweep(
+    from_right: bool, dtype: torch.dtype, uniform: bool
+) -> None:
+    from flagquantum.runtime.executors.mps.identity_replay import transfer_identity_run
+    from flagquantum.simulation.mps.observables import transfer_identity_environment
+
+    generator = torch.Generator().manual_seed(114)
+    bonds = (8,) * 10 if uniform else (1, 2, 4, 3, 2, 3, 5, 4, 3, 2)
+    sites = [
+        (torch.randn(1, right, 2, left, generator=generator, dtype=dtype) / 3)
+        .transpose(1, 3)
+        .requires_grad_()
+        for left, right in zip(bonds, bonds[1:], strict=False)
+    ]
+    if from_right:
+        sites.reverse()
+    seed = (
+        torch.eye(bonds[-1] if from_right else bonds[0], dtype=dtype)
+        .unsqueeze(0)
+        .requires_grad_()
+    )
+    actual = transfer_identity_run(seed, sites, from_right=from_right)
+    expected = seed
+    for site in sites:
+        expected = transfer_identity_environment(expected, site, from_right=from_right)
+    torch.testing.assert_close(actual, expected)
+    actual_grads = torch.autograd.grad(actual.real.sum(), [seed, *sites])
+    expected_grads = torch.autograd.grad(expected.real.sum(), [seed, *sites])
+    torch.testing.assert_close(actual_grads, expected_grads)

@@ -26,22 +26,53 @@ def _transfer_prefixes(data: torch.Tensor, from_right: bool) -> torch.Tensor:
     return torch.stack(outputs)
 
 
-@lru_cache(maxsize=2)
+def _repeat_environment(
+    environment: torch.Tensor, site: torch.Tensor, count: int, from_right: bool
+) -> torch.Tensor:
+    """Reuse fixed matrix views without reassociating any bond products."""
+    batch, left, physical, right = site.shape
+    columns = site.reshape(batch, left, physical * right)
+    rows = site.reshape(batch, left * physical, right)
+    if from_right:
+        bra = rows.conj().resolve_conj()
+        ket = columns.transpose(1, 2)
+        for _ in range(count):
+            carried = torch.bmm(bra, environment)
+            environment = torch.bmm(carried.reshape_as(columns), ket)
+    else:
+        adjoint = rows.mH.resolve_conj()
+        for _ in range(count):
+            carried = torch.bmm(environment, columns)
+            environment = torch.bmm(adjoint, carried.reshape_as(rows))
+    return environment
+
+
 def _capture(
     device: torch.device,
     dtype: torch.dtype,
     shape: torch.Size,
     from_right: bool,
+    repeated: bool,
 ) -> tuple[torch.Tensor, CUDAGraphReplay] | None:
-    # Keep a single graph per direction. Never retain caller storage.
-    buffer = torch.zeros((BLOCK + 1, *shape), device=device, dtype=dtype)
+    buffer = torch.zeros(
+        (2 if repeated else BLOCK + 1, *shape), device=device, dtype=dtype
+    )
 
     def execute() -> torch.Tensor:
+        if repeated:
+            seed = buffer[0, :, :, 0, :].contiguous()
+            return _repeat_environment(seed, buffer[1], BLOCK, from_right)
         return _transfer_prefixes(buffer, from_right)
 
     execute()
     graph = capture_cuda_graph(device, (buffer,), execute, warmed=True)
     return None if graph is None else (buffer, graph)
+
+
+# Bound the two layouts independently so alternating blocks cannot evict
+# each other's graphs. Each repeated block stores just a seed and one site.
+_capture_regular = lru_cache(maxsize=2)(_capture)
+_capture_repeated = lru_cache(maxsize=2)(_capture)
 
 
 def _pack_inputs(environment: torch.Tensor, sites: list[torch.Tensor]) -> torch.Tensor:
@@ -78,11 +109,15 @@ def _replay_identity_block(
         )
     ):
         return None
-    captured = _capture(first.device, first.dtype, first.shape, from_right)
+    repeated = len(sites) == BLOCK and all(site is first for site in sites)
+    capture = _capture_repeated if repeated else _capture_regular
+    captured = capture(first.device, first.dtype, first.shape, from_right, repeated)
     if captured is None:
         return None
     buffer, graph = captured
     # Keep concatenation four-dimensional, then expose the site axis by view.
+    if repeated:
+        return graph.replay(upload=(buffer, _pack_inputs(environment, [first])))
     packed = _pack_inputs(environment, sites)
     # Only the selected prefix contributes. Later transfers read the private
     # buffer suffix and cannot modify an earlier environment.
@@ -94,6 +129,39 @@ def transfer_identity_run(
     environment: torch.Tensor, sites: list[torch.Tensor], *, from_right: bool
 ) -> torch.Tensor:
     """Consume a run up to the next saved adjoint, operator or block boundary."""
+    if environment.device.type == "cpu" and len(sites) >= _STRIDE:
+        first = sites[0]
+        if (
+            first.shape[1] == first.shape[3]
+            and first.dtype in (torch.complex64, torch.complex128)
+            and first.is_contiguous()
+            and not first.requires_grad
+            and not environment.requires_grad
+            and first.numel() * first.element_size() <= 2 << 20
+            and all(site is first for site in sites)
+        ):
+            return _repeat_environment(environment, first, len(sites), from_right)
+        shape = first.shape
+        _, left, physical, right = shape
+        if (
+            environment.shape[0] == shape[0] == 1
+            and left == right
+            and left >= 8
+            and all(site.shape == shape for site in sites)
+        ):
+            # Keep one matrix throughout a uniform run. Small and changing
+            # bonds retain the batched kernel and its accumulation order.
+            matrix = environment.squeeze(0)
+            for site in sites:
+                columns = site.reshape(left, physical * right)
+                rows = site.reshape(left * physical, right)
+                if from_right:
+                    carried = rows.conj() @ matrix
+                    matrix = carried.reshape_as(columns) @ columns.T
+                else:
+                    carried = matrix @ columns
+                    matrix = rows.mH @ carried.reshape_as(rows)
+            return matrix.unsqueeze(0)
     # The caller flushes at BLOCK or a saved site. Keep at most seven
     # remaining products eager without capturing another graph.
     count = len(sites) - len(sites) % _STRIDE

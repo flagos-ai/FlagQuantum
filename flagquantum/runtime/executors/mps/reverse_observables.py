@@ -74,17 +74,19 @@ def _scan_pauli_sites(
         sites = sites[::-1]
     direction = "right" if from_right else "left"
     with record_function(f"flagquantum::mps::{direction}_environment_scan"):
-        replay = (
-            identity is not None
-            and environment.is_cuda
-            and len(sites) >= BLOCK * 4
-            and environment.device.index == cuda_current_device()
-            and not cuda_stream_is_capturing(environment.device)
-            and not torch.is_inference_mode_enabled()
+        group_runs = identity is not None and (
+            (environment.device.type == "cpu" and len(sites) >= BLOCK)
+            or (
+                environment.is_cuda
+                and len(sites) >= BLOCK * 4
+                and environment.device.index == cuda_current_device()
+                and not cuda_stream_is_capturing(environment.device)
+                and not torch.is_inference_mode_enabled()
+            )
         )
         pending: list[torch.Tensor] = []
         for wire in sites:
-            if replay and wire not in requested and operators[wire] is identity:
+            if group_runs and wire not in requested and operators[wire] is identity:
                 pending.append(state.local_tensors[wire])
                 if len(pending) < BLOCK:
                     continue
@@ -305,6 +307,7 @@ def mps_expectation_and_adjoints(
                 operator,
                 weights,
                 hermitian=hermitian,
+                _verified_identity=operator is identity,
             )
     return value, adjoints
 
