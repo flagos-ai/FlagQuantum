@@ -2,11 +2,35 @@
 
 from __future__ import annotations
 
+from functools import lru_cache
+
 import torch
 
-from ..aot.catalog import artifact_kind
+from ..aot.catalog import SHARD_ABI, artifact_kind
 from ..aot.launch import pack_quad_bits
 from .aot import Functions
+
+# The four ABI words depend only on the ordered address bits. Never retain
+# matrices, shard storage or device-specific launch state across sweeps.
+_packed_tile_bits = lru_cache(maxsize=1024)(pack_quad_bits)
+
+
+def _order_wide_factors(
+    bits: tuple[int, ...], matrices: tuple[torch.Tensor, ...]
+) -> tuple[tuple[int, ...], tuple[torch.Tensor, ...]]:
+    """Map low state bits to low lane bits without reversing a gate."""
+    # The last qubit in the tuple supplies the least significant lane bit.
+    # Keep both halves in place unless a low address bit can move down.
+    if min(bits[:4]) >= 2 or min(bits[4:]) < 2:
+        return bits, matrices
+    if len(matrices) == 6:
+        # Exchange whole AB, CD -> BC paths, including their connectors.
+        order = (2, 3, 0, 1, 5, 4)
+        return bits[4:] + bits[:4], tuple(matrices[i] for i in order)
+    return (
+        bits[6:] + bits[4:6] + bits[2:4] + bits[:2],
+        matrices[::-1],
+    )
 
 
 def launch_tile(
@@ -22,7 +46,12 @@ def launch_tile(
     count = state.numel()
     if not 2 <= width <= 8:
         raise ValueError("shard tiles require two to eight bits")
-    block = 64 if width == 2 else 1 << max(3, 10 - width)
+    # One two-qubit group per thread avoids cross-warp exchanges. Keep
+    # the smaller JIT-only launch for a single 256-amplitude shard.
+    if width == 2:
+        block = 64 if count == 256 else SHARD_ABI["shard-tile2"][2]
+    else:
+        block = 1 << max(3, 10 - width)
     bridge = width == 8 and len(matrices) == 6
     if (
         len(set(bits)) != width
@@ -44,6 +73,13 @@ def launch_tile(
         raise ValueError("invalid shard factors")
     from .aot import launch
 
+    # Partial bridges have a positional omission mask. Keep their ABI intact.
+    if width == 8 and not omitted and count >= 1 << 23:
+        bits, matrices = _order_wide_factors(bits, matrices)
+    if width == 6 and count >= 1 << 23 and min(bits[:2]) < 2 and min(bits[4:]) >= 2:
+        # Keep the first two pairs in order when low bits span both.
+        bits = bits[4:] + bits[:4]
+        matrices = matrices[2:] + matrices[:2]
     kind = artifact_kind("factor-bridge" if bridge else f"shard-tile{width}")
     args = (state, *matrices, state) if bridge else (state, *matrices)
     if bridge and omitted:
@@ -57,26 +93,28 @@ def launch_tile(
         )
         if variant is not None and function(state.device, variant, cache) is not None:
             kind = variant
-    if launch(kind, args, pack_quad_bits(bits), count // (block << width), cache):
+    scalars = _packed_tile_bits(bits)
+    grid = count // (block << width)
+    if launch(kind, args, scalars, grid, cache):
         return None
     if bridge:
         from ..factors.bridge import _apply_factor_bridge
 
         packed = state.view(torch.uint64)
-        return _apply_factor_bridge[(count // (block << width),)](
+        return _apply_factor_bridge[(grid,)](
             packed,
             *(torch.view_as_real(m) for m in matrices),
             packed,
-            *pack_quad_bits(bits),
+            *scalars,
             block,
             num_warps=4,
         )
     from .jit import _tile
 
-    return _tile[(count // (block << width),)](
+    return _tile[(grid,)](
         state.view(torch.uint64),
         tuple(torch.view_as_real(m) for m in matrices),
-        *pack_quad_bits(bits),
+        *scalars,
         width,
         block,
         num_warps=4,

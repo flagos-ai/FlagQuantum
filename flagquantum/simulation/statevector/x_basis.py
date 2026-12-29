@@ -68,6 +68,20 @@ def x_basis_program(gates: tuple[Instruction, ...], width: int) -> XBasisProgram
     return XBasisProgram(tuple(rows), tuple(terms))
 
 
+def share_x_basis_phases(program: XBasisProgram, width: int) -> bool:
+    """Require reuse in at least half of the padded eight-term groups."""
+    if not 24 <= width <= 29 or len(program.terms) < 64:
+        return False
+    # The writer preserves the top bit and varies the next three.
+    varied = 7 << (width - 4)
+    groups = range(0, len(program.terms), 8)
+    shared = sum(
+        all(mask & varied == 0 for mask, _ in program.terms[start : start + 8])
+        for start in groups
+    )
+    return 2 * shared >= len(groups)
+
+
 def x_basis_factors(
     program: XBasisProgram,
     gates: tuple[Instruction, ...],

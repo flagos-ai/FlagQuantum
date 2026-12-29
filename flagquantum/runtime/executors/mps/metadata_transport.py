@@ -39,16 +39,22 @@ def all_gather_json(
     local_length = torch.tensor([len(encoded)], dtype=torch.int64, device=device)
     gathered_lengths = [torch.empty_like(local_length) for _ in range(world_size)]
     dist.all_gather(gathered_lengths, local_length, group=group)
-    lengths = tuple(int(length.item()) for length in gathered_lengths)
-    padded_length = max(lengths, default=0)
-    local_bytes = torch.zeros(padded_length, dtype=torch.uint8, device=device)
-    if encoded:
-        local_bytes[: len(encoded)] = torch.tensor(
-            list(encoded), dtype=torch.uint8, device=device
-        )
-    gathered_bytes = [torch.empty_like(local_bytes) for _ in range(world_size)]
-    dist.all_gather(gathered_bytes, local_bytes, group=group)
+    lengths = torch.cat(gathered_lengths).tolist()
+    width = max(lengths)
+    # JSON always has at least one byte. Stage padded rows as writable buffers
+    # so neither encoding nor decoding builds a Python integer per byte.
+    padded = bytearray(width)
+    padded[: len(encoded)] = encoded
+    local_bytes = torch.frombuffer(padded, dtype=torch.uint8).to(
+        device, non_blocking=True
+    )
+    received = bytearray(width * world_size)
+    host = torch.frombuffer(received, dtype=torch.uint8).view(world_size, width)
+    rows = host if device.type == "cpu" else torch.empty_like(host, device=device)
+    dist.all_gather(list(rows.unbind()), local_bytes, group=group)
+    if rows is not host:
+        host.copy_(rows)
     return tuple(
-        json.loads(bytes(buffer[:length].cpu().tolist()).decode("utf-8"))
-        for buffer, length in zip(gathered_bytes, lengths, strict=True)
+        json.loads(received[rank * width : rank * width + length])
+        for rank, length in enumerate(lengths)
     )

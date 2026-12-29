@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import weakref
 from dataclasses import dataclass
 from threading import local
 from typing import TYPE_CHECKING
@@ -23,9 +24,66 @@ from ...environment import DEFAULT_CUT_FULL_GRAPH, get_bool
 if TYPE_CHECKING:
     from flagquantum.core.ir.circuit import CircuitIR
 
+    from ...forward_sweep import _ShardedForwardSweep
     from ...layout import PersistentStatevectorLayoutPlan
     from ...models import DistributedStatevectorPlan, StatevectorTraceReport
     from .layers import LayerCache
+
+
+@dataclass(frozen=True)
+class LiteralInputs:
+    """Recognize the same frozen gate sequence without retaining its IR."""
+
+    source: weakref.ReferenceType[CircuitIR]
+    angles: tuple[float | int | None, ...]
+
+    @classmethod
+    def capture(cls, ir: CircuitIR) -> LiteralInputs | None:
+        from flagquantum.core.ir.circuit import CircuitIR, Instruction
+
+        if type(ir) is not CircuitIR or not ir.instructions:
+            return None
+        angles: list[float | int | None] = []
+        for gate in ir.instructions:
+            if (
+                type(gate) is not Instruction
+                or type(gate.params) is not dict
+                or type(gate.metadata) is not dict
+                or gate.metadata
+                or gate.matrix is not None
+            ):
+                return None
+            if not gate.params:
+                angles.append(None)
+                continue
+            angle = gate.params.get("theta")
+            if (
+                len(gate.params) != 1
+                or type(next(iter(gate.params))) is not str
+                or type(angle) not in (float, int)
+            ):
+                return None
+            angles.append(angle)
+        return cls(weakref.ref(ir), tuple(angles))
+
+    def matches(self, ir: CircuitIR) -> bool:
+        # Dictionary contents remain mutable. Identity distinguishes signed
+        # zero, rejects tensors and avoids invoking user-defined equality.
+        if self.source() is not ir:
+            return False
+        for gate, angle in zip(ir.instructions, self.angles, strict=True):
+            if gate.metadata:
+                return False
+            if angle is None:
+                if gate.params:
+                    return False
+            elif (
+                len(gate.params) != 1
+                or type(next(iter(gate.params))) is not str
+                or gate.params.get("theta") is not angle
+            ):
+                return False
+        return True
 
 
 @dataclass(frozen=True)
@@ -38,6 +96,22 @@ class PreparedForward:
     matrices: tuple[torch.Tensor, ...]
     layers: LayerCache
     product_prefix: bool = False
+    literals: LiteralInputs | None = None
+
+    @classmethod
+    def capture(cls, sweep: _ShardedForwardSweep, source: CircuitIR) -> PreparedForward:
+        """Keep prepared data separate from the caller's mutable gate inputs."""
+        return cls(
+            sweep.ir,
+            sweep.logical_to_physical,
+            sweep.persistent_plan,
+            sweep.plan,
+            sweep.validation,
+            sweep.matrices,
+            sweep.layers,
+            sweep.product_prefix,
+            None if sweep.product_plan else LiteralInputs.capture(source),
+        )
 
 
 @dataclass(frozen=True)
@@ -78,9 +152,20 @@ recent = _Recent()
 
 def cached_ir(circuit_or_ir: object) -> CircuitIR | None:
     """Recover a validated immutable IR from the current preparation only."""
-    if not get_bool("FQ_STATEVECTOR_CUT_FULL_GRAPH", DEFAULT_CUT_FULL_GRAPH):
-        return None
     if recent.entry is None:
+        return None
+    prepared = recent.entry[1]
+    literals = prepared.literals if isinstance(prepared, PreparedForward) else None
+    if literals is not None and get_bool("FQ_STATEVECTOR_PLAN_CACHE", True):
+        from flagquantum.circuit import Circuit
+
+        source = literals.source()
+        if source is not None and (
+            circuit_or_ir is source
+            or (type(circuit_or_ir) is Circuit and circuit_or_ir.to_ir() is source)
+        ):
+            return source
+    if not get_bool("FQ_STATEVECTOR_CUT_FULL_GRAPH", DEFAULT_CUT_FULL_GRAPH):
         return None
     snapshot = recent.entry[1].layers.cut_snapshot
     if snapshot is None:
@@ -172,6 +257,20 @@ def preparation_key(
         or cuda_stream_is_capturing(device)
     ):
         return None
+    if checked_program is None and recent.entry is not None:
+        prior, prepared = recent.entry
+        literals = prepared.literals if isinstance(prepared, PreparedForward) else None
+        if literals is not None and literals.matches(ir):
+            previous = prior[0]
+            assert isinstance(previous, tuple)
+            try:
+                if (
+                    json.dumps(ir.metadata, sort_keys=True, allow_nan=False)
+                    == previous[4]
+                ):
+                    checked_program = previous
+            except (TypeError, ValueError, OverflowError):
+                return None
     program = checked_program if checked_program is not None else static_program_key(ir)
     if program is None:
         return None

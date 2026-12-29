@@ -10,6 +10,10 @@ from flagquantum.runtime.executors.mps.forward import (
     execute_torch_distributed_mps_forward,
     gather_mps_for_validation,
 )
+from flagquantum.runtime.executors.mps.transport import (
+    mps_p2p_stats,
+    reset_mps_p2p_stats,
+)
 from flagquantum.simulation.mps.entrypoints import run_mps
 
 
@@ -26,10 +30,54 @@ def workload(world: int) -> Circuit:
     return circuit
 
 
+def check_independent_pairs(world: int) -> None:
+    # Ten sites per rank leave a scalar at every rank boundary. Check
+    # amplitudes without materializing the exponentially large state.
+    n = 10 * world
+    circuit = Circuit(n)
+    theta = torch.linspace(0.1, 1.2, n // 2, dtype=torch.float64)
+    for q in range(0, n, 2):
+        circuit.rxx(q, q + 1, theta[q // 2])
+    for center in (n - 1, n // 2, 0):
+        reset_mps_p2p_stats()
+        result = execute_torch_distributed_mps_forward(
+            circuit, dtype=torch.complex128, canonical_center=center
+        )
+        stats = mps_p2p_stats()
+        endpoints = result.canonicalization.messages_by_rank[dist.get_rank()] - 1
+        assert stats["descriptor_message_count"] == 0
+        assert stats["static_payload_message_count"] == endpoints
+        assert stats["physical_message_count"] == endpoints
+        assert result.canonicalization.residual < 1e-12
+        assert abs(result.canonicalization.state_norms[0] - 1) < 1e-12
+        local = result.shard_state
+        assert local.ownership[local.rank] == tuple(
+            range(10 * local.rank, 10 * (local.rank + 1))
+        )
+        for offset in (0, 1):
+            value = torch.ones(1, 1, 1, dtype=torch.complex128)
+            for wire in local.ownership[local.rank]:
+                value = (
+                    value @ local.local_tensors[wire][:, :, (wire // 2 + offset) % 2, :]
+                )
+            factors = [torch.empty_like(value) for _ in range(world)]
+            dist.all_gather(factors, value)
+            expected = torch.where(
+                (torch.arange(n // 2) + offset) % 2 == 0,
+                (theta / 2).cos(),
+                -1j * (theta / 2).sin(),
+            ).prod()
+            torch.testing.assert_close(
+                torch.stack(factors).prod(), expected, rtol=1e-11, atol=1e-22
+            )
+
+
 def main() -> None:
     dist.init_process_group("gloo")
     rank, world = dist.get_rank(), dist.get_world_size()
     try:
+        check_independent_pairs(world)
+        reset_mps_p2p_stats()
         circuit = workload(world)
         center = circuit.n_wires // 2
         result = execute_torch_distributed_mps_forward(
@@ -40,6 +88,7 @@ def main() -> None:
             truncation_gradient_policy="approximate",
             rebalance_threshold=1.01,
         )
+        assert mps_p2p_stats()["static_payload_message_count"] == 0
         summary = result.summary()
         assert summary["orthogonality_center"] == center
         assert summary["mixed_canonical_residual"] < 2e-5
@@ -51,7 +100,13 @@ def main() -> None:
         assert (
             min(summary["canonicalization_bytes_by_rank"]) >= minimum_collective_bytes
         )
-        assert min(summary["canonicalization_messages_by_rank"]) >= 3
+        # One metrics collective plus the transfer endpoints for each sweep.
+        expected_messages = [1] * world
+        for owner, sites in enumerate(result.shard_state.ownership[:-1]):
+            sweeps = 1 + int(sites[-1] >= center)
+            expected_messages[owner] += sweeps
+            expected_messages[owner + 1] += sweeps
+        assert list(summary["canonicalization_messages_by_rank"]) == expected_messages
         assert max(summary["canonicalization_temporary_bytes_by_rank"]) > 0
         assert summary["truncation_gradient_metadata"]["exact"] is False
 
