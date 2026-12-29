@@ -294,6 +294,8 @@ def _can_reduce_crossings(graph: _Dependencies, frontier: set[int], steps: int) 
     # A larger remaining suffix cannot finish sooner than its subset.
     # Each step consumes one boundary, including the initial projection
     # if the caller has not already applied it.
+    if steps == 0:
+        return 0 in frontier
     for _ in range(min(steps, 12)):
         tails = {
             graph.blocked(w, mask) for mask in frontier for w in range(graph.ir.n_wires)
@@ -1010,7 +1012,9 @@ def multi_layout(
             best_key = placed_key
             best_placement = placement
 
-    if prefer_local and best_key[0] >= model.shard_bytes:
+    # Even the last half-shard transfer can disappear if the projected
+    # prefix finishes a qubit that can stay on the host slot thereafter.
+    if prefer_local and best_key[0] > 0:
         crossings = best_key[2]
         budget = min(len(original.swaps), (10 if crossings >= 4 else 8) * bits)
         paths = _host_candidates(graph, budget, crossings)

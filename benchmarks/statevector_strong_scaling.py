@@ -55,6 +55,10 @@ FAMILIES = (
     "fixed",
     "chain",
     "random",
+    "random-h",
+    "random-x-ry",
+    "random-xx-yy",
+    "random-zz-ring",
     "diagonal",
     "mixed",
     "product-idle",
@@ -171,17 +175,35 @@ def build_workload(
                             circuit.rx(q, rng.random())
             return circuit
         for wire in range(n_wires):
-            circuit.ry(wire, rng.uniform(-2, 2))
+            # Consume the same draws so changing the preparation alone
+            # preserves the exact random pairings and rotation angles.
+            angle = rng.uniform(-2, 2)
+            if family in ("random-h", "random-xx-yy", "random-zz-ring"):
+                circuit.h(wire)
+            else:
+                if family == "random-x-ry":
+                    circuit.x(wire)
+                circuit.ry(wire, angle)
         for _ in range(depth):
             if family == "chain":
                 for wire in range(n_wires - 1):
                     circuit.cx(wire, wire + 1).rx(wire, rng.random())
-            elif family == "random":
+            elif family.startswith("random"):
                 order = list(range(n_wires))
                 rng.shuffle(order)
+                if family == "random-zz-ring":
+                    for i, wire in enumerate(order):
+                        circuit.rzz(wire, order[(i + 1) % n_wires], 0.33)
+                    for wire in range(n_wires):
+                        circuit.rx(wire, 0.74)
+                    continue
                 for i in range(0, n_wires - 1, 2):
                     target, control = order[i : i + 2]
-                    circuit.gate("cry", (control, target), theta=rng.random())
+                    if family == "random-xx-yy":
+                        circuit.rxx(control, target, rng.random())
+                        circuit.ryy(control, target, rng.random())
+                    else:
+                        circuit.gate("cry", (control, target), theta=rng.random())
                     circuit.cz(control, target).rx(target, rng.random())
             elif family == "diagonal":
                 for wire in range(n_wires):

@@ -59,6 +59,23 @@ def test_random_workload_seed_is_reproducible(monkeypatch: pytest.MonkeyPatch) -
     assert MODULE._workload_id(seeded) != MODULE._workload_id(default)
 
 
+@pytest.mark.parametrize(
+    "family, gates", [("random-h", ["h"]), ("random-x-ry", ["x", "ry"])]
+)
+def test_preparation_preserves_random_suffix(family, gates):
+    def instructions(name):
+        return (
+            MODULE.build_workload(9, 3, torch.device("cpu"), family=name, seed=29)
+            .to_ir()
+            .instructions
+        )
+
+    program = instructions(family)
+    stop = 9 * len(gates)
+    assert [g.name for g in program[:stop]] == gates * 9
+    assert program[stop:] == instructions("random")[9:]
+
+
 def test_contract_accepts_complete_development_payload():
     assert MODULE.validate_payload(_payload()) == ()
 

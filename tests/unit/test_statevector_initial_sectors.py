@@ -183,7 +183,11 @@ def test_local_projection_guard(monkeypatch):
     for gate in (
         Instruction("cry", (0, 17), {"theta": 0.2}),
         Instruction("ry", (1,), {"theta": torch.tensor(0.3)}),
-        Instruction("x", (0,)),
+        Instruction("h", (0,), {"theta": 0.2}),
+        Instruction("rzz", (0, 1), {"theta": 9.0}),
+        Instruction("swap", (0, 1), metadata={"tag": "custom"}),
+        Instruction("x", (0,), matrix=torch.eye(2)),
+        Instruction("ccx", (0, 1, 2)),
     ):
         sweep.ir.instructions = (gate, *tail)
         assert local_projection(sweep) is None
@@ -229,7 +233,11 @@ def test_replicate_on_cache_miss(monkeypatch, rank):
     replay.run_steps(sweep)
 
 
-def test_projection_replay_matches_complete_circuit():
+@pytest.mark.parametrize("extended", [False, True])
+def test_projection_replay_matches_complete_circuit(extended):
+    from dataclasses import replace
+
+    from flagquantum.core.operators.schema import OPERATOR_SCHEMAS
     from flagquantum.runtime.executors.statevector.sharding.execution import replay
     from flagquantum.runtime.executors.statevector.sharding.execution.prefix import (
         local_projection,
@@ -239,6 +247,27 @@ def test_projection_replay_matches_complete_circuit():
     (stop,) = sweep.swaps_before
     gates = list(sweep.ir.instructions)
     gates[10] = Instruction("cry", (0, 5), {"theta": -1.13})
+    if extended:
+        # Cover every supported arity, including multi-angle gates, on
+        # both the retained axes and the axes that become rank bits.
+        prefix = [
+            Instruction(
+                schema.opcode,
+                ((i % 3), 7)[: schema.arity],
+                {name: 0.25 * (j + 1) for j, name in enumerate(schema.parameters)},
+            )
+            for i, schema in enumerate(OPERATOR_SCHEMAS.values())
+            if schema.unitary and schema.arity in (1, 2)
+        ]
+        gates[:0] = prefix
+        stop += len(prefix)
+
+        sweep.swaps_before = {
+            stop: [
+                replace(s, before_instruction=stop)
+                for s in next(iter(sweep.swaps_before.values()))
+            ]
+        }
     gates[stop] = Instruction("cx", (9, 11))
     sweep.ir.instructions = tuple(gates)
     sweep.local_projection = local_projection(sweep)
@@ -700,13 +729,13 @@ def test_two_host_four_rank_default_admits_literal_layout(monkeypatch):
     assert not automatic()
 
 
-# CZ operands and CRY controls may move within a run.
+# CZ and RZZ operands and CRY controls may move within a run.
 # Each target still separates its preceding and following runs.
 def _ordered_runs(gates, qubit):
     runs = [[]]
     for name, qubits, params in gates:
         entry = (name, qubits, tuple(sorted(params.items())))
-        if name == "cz" or (name == "cry" and qubits[0] == qubit):
+        if name in ("cz", "rzz") or (name == "cry" and qubits[0] == qubit):
             runs[-1].append(entry)
         else:
             runs.extend([[entry], []])
@@ -789,23 +818,89 @@ def test_host_residency_reduces_crossings_and_preserves_dependencies(
             )
             == crossings
         )
+        _check_wire_order(original, program, order, commuting=tightened)
+
+
+def _check_wire_order(original, program, order, *, commuting):
+    for q in range(original.n_wires):
+        expected = [
+            (g.name, tuple(order[w] for w in g.wires), g.params)
+            for g in original.instructions
+            if q in g.wires
+        ]
+        actual = [
+            (g.name, g.wires, g.params)
+            for g in program.instructions
+            if order[q] in g.wires
+        ]
+        if commuting:
+            assert _ordered_runs(actual, order[q]) == _ordered_runs(expected, order[q])
+        else:
+            assert actual == expected
+
+
+@pytest.mark.parametrize("bits", [2, 3])
+def test_projected_ring_removes_last_host_exchange(monkeypatch, bits):
+    import random
+
+    import flagquantum as fq
+    from flagquantum.runtime.executors.statevector.sharding.communication.topology import (
+        link_times,
+        place,
+    )
+    from flagquantum.runtime.executors.statevector.sharding.execution.prefix import (
+        local_projection,
+    )
+    from flagquantum.runtime.executors.statevector.sharding.planning import multirank
+
+    monkeypatch.delenv("FQ_STATEVECTOR_RANK_COSTS", raising=False)
+    monkeypatch.delenv("FQ_STATEVECTOR_INTER_NODE_KET_CHECKPOINTS", raising=False)
+    n = 14
+    world = 1 << bits
+    rng = random.Random(2)
+    circuit = fq.Circuit(n, dtype=torch.complex64, device="cpu")
+    for q in range(n):
+        circuit.h(q)
+    for _ in range(3):
+        ring = list(range(n))
+        rng.shuffle(ring)
+        for i, q in enumerate(ring):
+            circuit.rzz(q, ring[i - 1], 0.7)
         for q in range(n):
-            expected = [
-                (g.name, tuple(order[w] for w in g.wires), g.params)
-                for g in original.instructions
-                if q in g.wires
-            ]
-            actual = [
-                (g.name, g.wires, g.params)
-                for g in program.instructions
-                if order[q] in g.wires
-            ]
-            if tightened:
-                assert _ordered_runs(actual, order[q]) == _ordered_runs(
-                    expected, order[q]
-                )
-            else:
-                assert actual == expected
+            circuit.rx(q, 0.3)
+    ir = circuit.to_ir()
+    model = multirank.ShardCost.for_topology(
+        n - bits, world_size=world, local_world_size=world // 2
+    )
+
+    def plan():
+        monkeypatch.setattr(multirank, "_placements", SimpleNamespace())
+        candidate = multirank.multi_layout(
+            ir, world, merge=True, local_world_size=world // 2
+        )
+        return place(candidate, model, link_times(model, bits))
+
+    with monkeypatch.context() as patch:
+        patch.setattr(multirank, "_host_candidates", lambda *args: ())
+        assert plan()[0][0] == model.shard_bytes // 2
+    key, (program, order, layout) = plan()
+    assert key[0] == 0 and key[3] > 0
+    groups = {
+        i: list(g)
+        for i, g in itertools.groupby(layout.swaps, lambda s: s.before_instruction)
+    }
+    sweep = SimpleNamespace(
+        ir=program,
+        world_size=world,
+        local_world_size=world // 2,
+        forward_only=True,
+        dtype=torch.complex64,
+        swaps_before=groups,
+    )
+    projection = local_projection(sweep)
+    assert projection is not None and not projection.only_boundary
+    # Only the two diagonal edges incident to a wire may commute between mixers.
+    _check_wire_order(ir, program, order, commuting=True)
 
 
 @pytest.mark.parametrize("bits", [2, 3])
