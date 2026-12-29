@@ -31,6 +31,7 @@ from .grid_replay import _GridPacking, _GridReplay
 from .slice_replay import (
     _PREPARED_GRID_LIMIT,
     _capture_width,
+    _checkpoint_depth,
     _replay_enabled,
     _replay_payload,
     _Snapshot,
@@ -314,9 +315,9 @@ def prepare_staged_grid(
         # Recompute local products only. Ranks with different headroom
         # still execute identical sums in identical order.
         checkpoint = (
-            extended
-            and graphs is None
-            and cuda_free_bytes(device) < (30 if real else 60) * 1024**3
+            _checkpoint_depth(cuda_free_bytes(device), real)
+            if extended and graphs is None
+            else 0
         )
         ready = (
             packed.dtype == (torch.float64 if real else torch.complex128)
@@ -330,7 +331,7 @@ def prepare_staged_grid(
                     staged=True,
                     wide=wide,
                     isolate_warmup=isolate,
-                    checkpoint=checkpoint,
+                    checkpoint_depth=checkpoint,
                     extended=extended,
                 )
                 == cuts.local_rows

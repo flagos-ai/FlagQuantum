@@ -32,7 +32,7 @@ class _StageSums:
 
     outputs: frozenset[str]
     reduce: Callable[[torch.Tensor], torch.Tensor]
-    checkpoint: bool = False
+    checkpoint_depth: int = 0
 
 
 class _CheckpointTape(dict[str, torch.Tensor]):
@@ -40,8 +40,9 @@ class _CheckpointTape(dict[str, torch.Tensor]):
 
     minimum_elements = 1 << 22
 
-    def __init__(self, inputs: Mapping[str, torch.Tensor]) -> None:
+    def __init__(self, inputs: Mapping[str, torch.Tensor], limit: int) -> None:
         super().__init__(inputs)
+        self.limit = limit
         self.recipes: dict[str, tuple[str, str, str]] = {}
         self.depth: dict[str, int] = {}
 
@@ -49,16 +50,21 @@ class _CheckpointTape(dict[str, torch.Tensor]):
         if key not in self.recipes:
             raise KeyError(key)
         equation, left, right = self.recipes[key]
-        return matrix_pair_with_tape(equation, self[left], self[right])[0]
+        # Preserve the repacked operands for their own pullback. Each
+        # reconstruction then executes at most once across the reverse.
+        result, self[left], self[right] = matrix_pair_with_tape(
+            equation, self[left], self[right]
+        )
+        return result
 
     def release(self, key: str, equation: str, left: str, right: str) -> None:
-        # Bound recursive reconstruction to two products along each branch.
+        # Bound recursive reconstruction along each branch.
         # The replay DAG is a tree, so only the pullback needs these operands again.
         depth = max(self.depth.get(left, 0), self.depth.get(right, 0))
         for operand in (left, right):
             if operand in self.recipes:
                 self.pop(operand, None)
-        if depth < 2 and self[key].numel() >= self.minimum_elements:
+        if depth < self.limit and self[key].numel() >= self.minimum_elements:
             self.recipes[key] = equation, left, right
             self.depth[key] = depth + 1
 
@@ -238,7 +244,11 @@ def _execute_validated_forward(
         raise ValueError("compiled TN forward requires exactly all raw DAG inputs")
     operations = {operation.operation_id: operation for operation in dag.operations}
     contract = cpu_pair if cpu_bmm else complex_einsum_pair
-    tape = _CheckpointTape(inputs) if sums and sums.checkpoint else dict(inputs)
+    tape = (
+        _CheckpointTape(inputs, sums.checkpoint_depth)
+        if sums and sums.checkpoint_depth
+        else dict(inputs)
+    )
     stack = _stack_replay if stacks is not None else torch.stack
     # Single-row staged captures can retain more forward matrices for
     # the adjoint products. Keep the packing and scheduling limits separate.
@@ -586,6 +596,9 @@ def _propagate_compiled_cotangents(
                     tape[right_id],
                     compile_cuda=False,
                 )
+                if isinstance(tape, _CheckpointTape):
+                    tape.pop(left_id, None)
+                    tape.pop(right_id, None)
                 accumulated += _accumulate_cotangent(cotangents, left_id, left_cot)
                 accumulated += _accumulate_cotangent(cotangents, right_id, right_cot)
                 executed.append(record.reverse_id)

@@ -274,6 +274,19 @@ def _capture_fits(device: torch.device, tape_bytes: int) -> bool:
     )
 
 
+# Per-rank FP64 free memory floors for the five-stage grid. Isolated
+# capture reserved 24, 16, 13 and 11 GiB respectively (twice for complex).
+# Prefer the shallowest reconstruction that leaves room for scratch.
+_CHECKPOINT_GIB = {0: 30, 1: 20, 2: 17, 4: 14}
+
+
+def _checkpoint_depth(free: int, real: bool) -> int:
+    for depth, gib in _CHECKPOINT_GIB.items():
+        if free >= gib * (1 if real else 2) * 1024**3:
+            return depth
+    return 4  # The width guard rejects even the smallest footprint.
+
+
 def _capture_width(
     packed: torch.Tensor,
     tape_bytes: int,
@@ -282,7 +295,7 @@ def _capture_width(
     wide: bool = False,
     isolate_warmup: bool = False,
     extended: bool = False,
-    checkpoint: bool = False,
+    checkpoint_depth: int = 0,
 ) -> int:
     """Bound the combined tape and preserve the single-slice memory guard."""
     if extended:
@@ -298,10 +311,11 @@ def _capture_width(
             and tape_bytes <= _EIGHT_RANK_TAPE_LIMIT
         ):
             return 0
-        required = (60 if packed.is_complex() else 30) * 1024**3
-        if checkpoint:
-            # The bounded local recompute path peaks near 30/15 GiB.
-            required = (38 if packed.is_complex() else 19) * 1024**3
+        required = (
+            _CHECKPOINT_GIB[checkpoint_depth]
+            * (2 if packed.is_complex() else 1)
+            * 1024**3
+        )
         return int(cuda_free_bytes(packed.device) >= required)
     if (
         staged

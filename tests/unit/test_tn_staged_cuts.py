@@ -87,7 +87,7 @@ def test_rank_bits_are_reused_only_after_reducing_the_previous_pair(
             sch.layout.shapes,
             torch.Size([]),
             schedule,
-            sums=_StageSums(ids, exchange, checkpoint=rank == 1),
+            sums=_StageSums(ids, exchange, checkpoint_depth=4 if rank else 0),
         )
         value, reverse = snapshot.unpack(
             sch.reverse, snapshot.execute(sch.dag, sch.reverse, packed)
@@ -396,14 +396,18 @@ def test_paired_grid_requires_isolated_warmup_and_headroom(
 @pytest.mark.parametrize(
     ("dtype", "minimum", "checkpoint"),
     [
-        (torch.float64, 30, False),
-        (torch.complex128, 60, False),
-        (torch.float64, 19, True),
-        (torch.complex128, 38, True),
+        (torch.float64, 30, 0),
+        (torch.complex128, 60, 0),
+        (torch.float64, 20, 1),
+        (torch.complex128, 40, 1),
+        (torch.float64, 17, 2),
+        (torch.complex128, 34, 2),
+        (torch.float64, 14, 4),
+        (torch.complex128, 28, 4),
     ],
 )
 def test_extended_capture_limits(
-    monkeypatch: pytest.MonkeyPatch, dtype: torch.dtype, minimum: int, checkpoint: bool
+    monkeypatch: pytest.MonkeyPatch, dtype: torch.dtype, minimum: int, checkpoint: int
 ) -> None:
     from flagquantum.runtime.executors.tensor_network import slice_replay as replay
 
@@ -424,9 +428,10 @@ def test_extended_capture_limits(
             wide=wide,
             isolate_warmup=isolated,
             extended=True,
-            checkpoint=checkpoint,
+            checkpoint_depth=checkpoint,
         )
 
+    assert replay._checkpoint_depth(free, dtype == torch.float64) == checkpoint
     assert width() == 1
     assert width(rows=2) == 0
     assert width(tape=38 * gib + 1) == 0
@@ -434,3 +439,48 @@ def test_extended_capture_limits(
     assert width(wide=False) == 0
     free -= 1
     assert width() == 0
+
+
+def test_rebuilt_operands_are_reused_until_their_pullback(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flagquantum.runtime.executors.tensor_network import compiled_execution as ce
+
+    # A left-deep chain. Four missing products must cost four extra
+    # multiplications in total, even though the first reverse needs all four.
+    monkeypatch.setattr(ce._CheckpointTape, "minimum_elements", 1)
+    labels = [(1,), (1, 2), (2, 3), (3, 4), (4, 5), (5,)]
+    nodes = tuple(
+        TensorNetworkNode(
+            torch.randn((2,) * len(keys), dtype=torch.complex128, requires_grad=True),
+            keys,
+            str(i),
+        )
+        for i, keys in enumerate(labels)
+    )
+    path = _pair_steps_from_dynamic_path(
+        nodes, (), [(0, 1), (0, 4), (0, 3), (0, 2), (0, 1)]
+    )
+    plan = TensorNetworkExpectationPlan(1, 1, nodes, (), (), ())
+    sch = _slice_schedule(plan, path, 1, "quality_multistart")
+    inputs = {f"input:{i}": n.tensor.detach() for i, n in enumerate(nodes)}
+    sums = _StageSums(frozenset(), lambda x: x, checkpoint_depth=4)
+    tape = ce._execute_validated_forward(sch.dag, inputs, matrix_tape=True, sums=sums)
+    assert isinstance(tape, ce._CheckpointTape)
+    assert len(tape.recipes) == 4 and tape.keys().isdisjoint(tape.recipes)
+    rebuilt: list[str] = []
+    missing = ce._CheckpointTape.__missing__
+
+    def record(self: ce._CheckpointTape, key: str) -> torch.Tensor:
+        rebuilt.append(key)
+        return missing(self, key)
+
+    monkeypatch.setattr(ce._CheckpointTape, "__missing__", record)
+    gradients, _, _ = ce._propagate_compiled_cotangents(
+        sch.dag, sch.reverse, tape, cpu_bmm=True, sums=sums
+    )
+    assert len(rebuilt) == 4 and set(rebuilt) == set(tape.recipes)
+    assert set(tape) == {sch.dag.output_value_id}
+    torch.einsum("a,ab,bc,cd,de,e->", *(n.tensor for n in nodes)).real.backward()
+    for i, n in enumerate(nodes):
+        torch.testing.assert_close(gradients[f"input:{i}"], n.tensor.grad)
