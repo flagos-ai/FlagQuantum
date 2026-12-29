@@ -671,3 +671,57 @@ def test_joint_buffer_size_requires_all_remaining_boundaries(monkeypatch, case):
         == recv.numel()
         == (16 if case in ("split", "projection", "mixed") else 32)
     )
+
+
+@pytest.mark.parametrize(
+    "local, local_size, dtype, forward, leading_bit, override, mixed",
+    [
+        (24, 4, torch.complex64, True, 2, None, True),
+        (25, 4, torch.complex64, True, 2, None, True),
+        (26, 4, torch.complex64, True, 2, None, False),
+        (25, 8, torch.complex64, True, 2, None, False),
+        (25, 4, torch.complex128, True, 2, None, False),
+        (25, 4, torch.complex64, False, 2, None, False),
+        (25, 4, torch.complex64, True, 1, None, False),
+        (25, 4, torch.complex64, True, 2, "1", False),
+        (25, 4, torch.complex64, True, 2, "0", True),
+    ],
+)
+def test_joint_order_with_leading_rank_bit(
+    monkeypatch, local, local_size, dtype, forward, leading_bit, override, mixed
+):
+    monkeypatch.delenv("FQ_STATEVECTOR_JOINT_PIPELINE", raising=False)
+    if override is not None:
+        monkeypatch.setenv("FQ_STATEVECTOR_JOINT_PIPELINE", override)
+    monkeypatch.setenv("FQ_STATEVECTOR_SECTOR_COPY", "1")
+    rank_bits = (leading_bit, 3 - leading_bit, 0)
+    swaps = tuple(
+        StatevectorLayoutSwap(0, a, local + 2 - bit, a, local + 2 - bit)
+        for a, bit in zip((0, 3, 6), rank_bits, strict=True)
+    )
+    state = torch.empty((1, 1 << local), device="meta", dtype=dtype)
+    peers = []
+    for rank in range(8):
+        sweep = _sweep(rank)
+        sweep.ir.n_wires = local + 3
+        sweep.local_world_size = local_size
+        sweep.forward_only = forward
+        sweep.shard_state.amplitudes = state
+        exchange = bind_joint(sweep, swaps)
+        assert exchange is not None and not exchange.direct
+        assert (exchange.first_half is None) == mixed
+        assert exchange.sent == 7 * state.nbytes // 8
+        order = [peer for peer, _ in exchange.sectors]
+        assert sorted(order) == [other for other in range(8) if other != rank]
+        if leading_bit == 2:
+            assert sum((peer ^ rank) >= 4 for peer in order[:4]) == (2 if mixed else 4)
+        for i, (peer, selector) in enumerate(exchange.sectors):
+            bits = tuple((peer >> bit) & 1 for bit in rank_bits)
+            assert selector[1::2] == bits
+            assert (exchange.sector_patterns >> (3 * i)) & 7 == sum(
+                bit << j for j, bit in enumerate(bits)
+            )
+        peers.append(order)
+    for rank, order in enumerate(peers):
+        for slot, peer in enumerate(order):
+            assert peers[peer][slot] == rank

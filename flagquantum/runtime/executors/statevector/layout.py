@@ -253,7 +253,6 @@ def schedule_statevector_dependency_dag(
         for qubit in instruction.wires:
             per_qubit[int(qubit)].append(index)
     cursors = [0] * ir.n_wires
-    completed: set[int] = set()
     scheduled: list[Any] = []
     sharded_positions = frozenset(range(ir.n_wires - rank_bits, ir.n_wires))
     mapping = list(range(ir.n_wires))
@@ -269,12 +268,10 @@ def schedule_statevector_dependency_dag(
         uses = per_qubit[logical_qubit]
         return uses[cursor] if cursor < len(uses) else instruction_count + logical_qubit
 
+    # Only the next use of an advanced qubit can become ready. Recompute
+    # priorities within the frontier because residency changes after swaps.
+    ready = {index for index in range(instruction_count) if is_ready(index)}
     while len(scheduled) < instruction_count:
-        ready = [
-            index
-            for index in range(instruction_count)
-            if index not in completed and is_ready(index)
-        ]
         if not ready:
             raise RuntimeError("statevector dependency scheduler reached a cycle")
         index = min(
@@ -308,9 +305,13 @@ def schedule_statevector_dependency_dag(
                 mapping[local_logical],
             )
         scheduled.append(instructions[index])
-        completed.add(index)
+        ready.remove(index)
         for qubit in requested:
             cursors[qubit] += 1
+            if cursors[qubit] < len(per_qubit[qubit]):
+                successor = per_qubit[qubit][cursors[qubit]]
+                if is_ready(successor):
+                    ready.add(successor)
 
     reordered = tuple(scheduled)
     return replace(

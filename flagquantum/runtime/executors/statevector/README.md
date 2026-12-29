@@ -177,6 +177,14 @@ of wires touched by a circuit. JIT compilation and matrix composition
 can increase first-call latency. The cost estimate does not
 guarantee a speedup on every device or address pattern.
 
+For a shard of at least 2^23 amplitudes, an eight-wire tile can move the
+lowest address bits toward the low lane bits. This applies when the first
+four positions contain bit 0 or 1 and the last four contain neither.
+The launcher reverses four disjoint pairs or exchanges two complete
+four-wire paths with their connectors. It preserves the order within
+each pair and skips bridges with an omission mask. Changing the order
+of independent factors can change floating-point rounding.
+
 Automatic placement can also pack dependent pairs into partially filled
 eight-wire bridges. Unused slots hold identity factors. The replay model
 charges for all six factors and compares complete schedules within each
@@ -800,7 +808,14 @@ two or four GPUs on one host, 24 to 29 local bits, and a prepared replay
 with verified shard artifacts. The planner requires enough saved passes to
 cover the phase calculation. Short intervals, unsupported gates, mutable
 angles, gradients, and missing artifacts use the existing execution paths.
-Build the CUDA bundle with the existing shard builder to include the writer.
+With at least 64 phase terms, the planner checks groups of eight masks.
+If at least half of the groups ignore the three bits just below the top
+local bit, the optional `shard-x-shared` writer can reuse each such sum
+across eight amplitudes. Other groups keep the original addition order.
+Ranks with zero support and installations without the extra artifact
+continue to use `shard-x-basis`.
+
+Build the CUDA bundle with the existing shard builder to include both writers.
 No runtime flag is required. To compare against the unfused canonical
 reference, use the strong-scaling benchmark from the repository root.
 
@@ -848,6 +863,14 @@ Up to 256 gates may precede it. They must act entirely on local qubits
 starting from zero, using CX, CZ or literal RX, RY, RZ, CRX, CRY or CRZ
 rotations with absolute angles at most eight radians.
 
+On a single NCCL host with two, four or eight ranks and at least 23 local
+qubits, the same optimization applies when the first change swaps all
+rank qubits with the leading local axes. This path accepts up to 512
+gates under the same gate restrictions. If the X-basis writer is selected,
+every rank builds the common state and applies the Hadamard passes before
+selecting its own sector. Without projection only rank zero has support
+before the first exchange.
+
 Each process evolves the same prefix in its own shard. At the first
 layout change, rank qubits that stay in place still have value zero.
 A rank requiring one on any such qubit clears its shard. Other ranks
@@ -856,7 +879,7 @@ positions of the incoming local axes and clear the remaining entries.
 The operation uses disjoint slices of the existing shard. Swapping all
 rank qubits with the leading local axes uses one contiguous sector.
 
-When this contiguous change is the only one, a prefix using RX, RY, RZ
+On two hosts, when this is the only change, a prefix using RX, RY, RZ
 and CX on the first local qubits can use a smaller initialization. It
 must cover at least as many qubits as there are rank bits and at most 12.
 Each process retains at most 4096 complex
@@ -878,18 +901,52 @@ scoring adjustment. The placement cache distinguishes prefix eligibility
 without storing rotation angles.
 
 On two hosts with four ranks each, the default complex64 planner tries
-one additional route when the selected exchanges still send at least a
+an additional route when the selected exchanges still send at least a
 shard per rank across hosts. It reserves a rank slot for a qubit whose
 next blocking gate can wait until another qubit finishes. In the meantime
 the other slots may change within each host. If the incumbent needs
-at least three cross-host boundaries, the search can also use a temporary
-replacement. When all remaining gates depend on bringing the host qubit
+at least three cross-host boundaries, the planner tries up to eight
+candidate qubits, in order of projected remaining work, stopping at the
+first reduction in cross-host bytes. This longer search also applies
+to two hosts with two ranks each and allows a temporary replacement.
+When all remaining gates depend on bringing the host qubit
 back and no finished qubit is available, the planner tries the local
 qubit that blocks the fewest remaining gates. It keeps the new route
 only when the placed schedule sends fewer bytes across hosts. This can
-increase local traffic. The search uses the existing swap budget and
-stops after eight boundaries. The same checkpoint and rank-cost exclusions
-apply.
+increase local traffic.
+
+For two-host plans with initial projection enabled, the planner
+counts changes to each rank slot after the first boundary. Even
+the least frequently exchanged slot sends half a shard per change
+if assigned to the host bit. When this lower bound exceeds the
+current cross-host volume, the planner skips rebuilding the gate
+list and pricing local tiles for that candidate. Equal bounds still
+require a full comparison because local costs may break the tie.
+
+When the current plan still needs at least four cross-host boundaries,
+the planner can extend a search from eight to twelve boundaries, with
+at most ten swaps per rank bit and no more swaps than the original
+fixed-order plan. Shorter routes retain priority. The search skips
+candidates when even a free initial projection and unrestricted
+within-host exchanges cannot reduce the crossing count. The same
+checkpoint and rank-cost exclusions apply.
+
+If that search cannot reduce a plan with four or more cross-host
+boundaries, a second pass checks which host qubits can still finish
+with fewer transfers. It tries up to eight such starting qubits and
+checks each temporary replacement against the remaining transfer
+budget. This estimate assumes free within-host swaps. The planner
+still verifies the actual cross-host bytes before accepting a route.
+For example, with four GPUs per host, try `--family random --seed 618
+--n-wires 28 --depth 46 --dtype complex64`. The projected first
+boundary and three subsequent exchanges send 384 MiB per rank
+across hosts. No environment settings are required.
+
+To exercise this search with four GPUs per host, run
+`benchmarks/statevector_strong_scaling.py` under two-node torchrun
+with `--family random --seed 29 --n-wires 28 --depth 26 --dtype complex64`.
+Inspect the inter-node logical bytes per rank. The seed selects the
+circuit and defaults to 618 for all non-fixed families.
 
 Zero state exchange bytes in the result describe avoided communication.
 The strong-scaling benchmark still reports missing inter-node communication
@@ -955,7 +1012,7 @@ joint slot placement. It rejects a higher estimated local replay cost.
 All workers must use the same setting. This optional permutation changes
 the output mapping without changing the peer sequence or payload.
 
-For packed joint transposes of at least 2^25 amplitudes, two NCCL waves
+For packed joint transposes of at least 2^24 amplitudes, two NCCL waves
 complete one half of the shard at a time. When the high local bit moves,
 odd XOR patterns arrive first. Otherwise both waves contact every peer
 with half-sized messages. The latter can increase message count while
@@ -975,6 +1032,15 @@ exchanges default to one wave. Keeping each peer transfer intact avoids
 extra messages when both halves would contact every peer. Set
 `FQ_STATEVECTOR_JOINT_PIPELINE=1` on every rank to restore two waves
 for eligible exchanges. Scratch capacity and payload stay the same.
+
+On two hosts with four ranks each, a packed three-bit forward exchange
+can put all four cross-host peers in its first batch. This happens when
+the highest local address bit swaps with the rank bit selecting the host.
+For complex64 shards of 2^24 or 2^25 amplitudes, the default mixes local
+and cross-host peers in both batches in that case. Each peer still
+receives one sector and the staging buffers keep the same size. Explicit
+`FQ_STATEVECTOR_JOINT_PIPELINE=1` restores half-shard ordering. Direct
+transposes keep their existing peer order.
 
 On four or eight workers the default `FQ_STATEVECTOR_JOINT_EXCHANGE=auto`
 considers independent swaps at one instruction with at least 25 local
