@@ -68,6 +68,29 @@ class _Dependencies:
             cross_node=self.cross_node,
         )
 
+    @cached_property
+    def commuting(self) -> _Dependencies | None:
+        """Share relaxed cones between the host search and one tighter retry."""
+        # Within a run of diagonal operands and controls on a qubit, only
+        # other qubits impose order. A target must still precede the entire
+        # run and the next target, so its cone includes every later use.
+        n = self.ir.n_wires
+        suffix = [0] * n
+        target = [0] * n
+        cones = [0] * len(self.cones)
+        for i in reversed(range(len(self.cones))):
+            bit = 1 << i
+            qubits = self.ir.instructions[i].wires
+            cone = bit
+            for w in qubits:
+                cone |= suffix[w] if self.blocking_uses[w] & bit else target[w]
+            for w in qubits:
+                suffix[w] |= cone
+                if self.blocking_uses[w] & bit:
+                    target[w] = cone
+            cones[i] = cone
+        return replace(self, cones=cones) if cones != self.cones else None
+
     def blocked(self, w: int, remaining: int) -> int:
         pending = remaining & self.blocking_uses[w]
         return self.cones[(pending & -pending).bit_length() - 1] if pending else 0
@@ -191,29 +214,9 @@ def _host_candidates(
         yield from _host_routes(graph, budget, crossings=crossings)
     if crossings >= 4:
         yield from _host_routes(graph, budget, crossings=crossings, lookahead=True)
-
-    # Within a run of diagonal operands and controls on a qubit, only
-    # other qubits impose order. A target must still precede the entire
-    # run and the next target, so its cone includes every later use.
-    n = graph.ir.n_wires
-    suffix = [0] * n
-    target = [0] * n
-    cones = [0] * len(graph.cones)
-    for i in reversed(range(len(graph.cones))):
-        bit = 1 << i
-        qubits = graph.ir.instructions[i].wires
-        cone = bit
-        for w in qubits:
-            cone |= suffix[w] if graph.blocking_uses[w] & bit else target[w]
-        for w in qubits:
-            suffix[w] |= cone
-            if graph.blocking_uses[w] & bit:
-                target[w] = cone
-        cones[i] = cone
-    if cones != graph.cones:
-        yield from _host_routes(
-            replace(graph, cones=cones), budget, crossings=crossings, lookahead=True
-        )
+    relaxed = graph.commuting
+    if relaxed is not None:
+        yield from _host_routes(relaxed, budget, crossings=crossings, lookahead=True)
 
 
 def _last_blockers(blocking_uses: list[int]) -> int:
@@ -807,7 +810,12 @@ def multi_layout(
         "FQ_STATEVECTOR_RANK_COSTS" in os.environ or bool(model.cross_node_rank_bits)
     )
     if topology_enabled:
-        from ..communication.topology import link_times, place, projection_enabled
+        from ..communication.topology import (
+            link_times,
+            place,
+            projection_enabled,
+            rank_placement,
+        )
 
         links = link_times(model, bits)
 
@@ -835,7 +843,9 @@ def multi_layout(
             elif cached is None:
                 return finish((ir, identity, geometry[1]))
             else:
-                return finish(_emit(ir, cached, geometry))
+                # Ordinary schedules store the final rank slots. The key
+                # covers projection eligibility and transport settings.
+                return _emit(ir, cached, geometry)
             # A policy change can make a stored rotation inapplicable.
             cache.pop(key, None)
 
@@ -882,8 +892,9 @@ def multi_layout(
             or len(path) - 1 < bits
             or (len(path) - 1 == bits and path[0].remaining == path[bits - 1].remaining)
         ):
-            remember(path, prior)
-            return finish(_emit(ir, path, prior))
+            result = finish(_emit(ir, path, prior))
+            remember(path, result[1:])
+            return result
         route = _path(_search(ir, graph, swap_budget=len(path) - 1))
         if route and len(route) <= len(path):
             route_geometry = _geometry(ir, route, bits, model)
@@ -925,7 +936,7 @@ def multi_layout(
                 ):
                     prior = wider
         remember(path, prior)
-        return finish(_emit(ir, path, prior))
+        return _emit(ir, path, prior)
 
     assert links is not None
 
@@ -1017,9 +1028,9 @@ def multi_layout(
     prefer_local = projection_enabled(model, bits)
     margin = model.launch + 2 * model.shard_bytes / model.memory
 
-    # During a single search adjacent candidates often agree on many
-    # qubits. Retain at most one remapping per source instruction.
-    previous = list(ir.instructions)
+    # Preserve logical qubits until the winning route and rank slots are known.
+    slots: tuple[int, ...]
+    best_slots: tuple[int, ...] = ()
     baseline_signature = (
         tuple((s.ranks, s.remaining) for s in baseline_route)
         if baseline_route is not None
@@ -1030,13 +1041,13 @@ def multi_layout(
             (s.ranks, s.remaining) for s in candidate_route
         ):
             candidate = baseline_candidate
-            placed_key, placement = baseline_key, baseline_placement
+            placed_key, slots = baseline_key, ()
         else:
             geometry = _geometry(ir, candidate_route, bits, model)
             if prefer_local and _host_floor(geometry, local, bits, model) > best_key[0]:
                 continue
-            candidate = _emit(ir, candidate_route, geometry, previous)
-            placed_key, placement = place(candidate, model, links)
+            candidate = (_scheduled(ir, candidate_route), *geometry)
+            placed_key, slots = rank_placement(candidate, model, links, logical=True)
         better = placed_key[0] < best_key[0] or (
             placed_key[0] == best_key[0]
             and (
@@ -1055,32 +1066,55 @@ def multi_layout(
             best_route = candidate_route
             best_candidate = candidate
             best_key = placed_key
-            best_placement = placement
+            best_slots = slots
 
     if prefer_local and best_key[0] >= model.shard_bytes:
         crossings = best_key[2]
         budget = min(len(original.swaps), (10 if crossings >= 4 else 8) * bits)
-        for host_path in _host_candidates(graph, budget, crossings):
-            geometry = _geometry(ir, host_path, bits, model)
-            # Even with a free projected first boundary, every later swap
-            # on the host slot sends half a shard. Reject ties before
-            # remapping gates or pricing local tiles for each permutation.
-            if _host_floor(geometry, local, bits, model) >= best_key[0]:
-                continue
-            host_candidate = _emit(ir, host_path, geometry, previous)
-            host_key, host_placement = place(host_candidate, model, links)
-            if host_key[0] < best_key[0]:
-                best_route = host_path
-                best_candidate = host_candidate
-                best_placement = host_placement
+        paths = _host_candidates(graph, budget, crossings)
+        for attempt in range(2):
+            prior_bytes = best_key[0]
+            for host_path in paths:
+                geometry = _geometry(ir, host_path, bits, model)
+                # Even with a free projected first boundary, every later swap
+                # on the host slot sends half a shard. Reject ties before
+                # remapping gates or pricing local tiles for each permutation.
+                if _host_floor(geometry, local, bits, model) >= best_key[0]:
+                    continue
+                host_candidate = (_scheduled(ir, host_path), *geometry)
+                host_key, slots = rank_placement(
+                    host_candidate, model, links, logical=True
+                )
+                if host_key[0] < best_key[0]:
+                    best_route = host_path
+                    best_candidate = host_candidate
+                    best_slots = slots
+                    best_key = host_key
+                    break
+            if attempt or best_key[0] == prior_bytes or best_key[2] < 2:
                 break
+            # Tightening the limit can expose a different anchor even if
+            # the first improvement already used commuting controls.
+            relaxed = graph.commuting
+            if relaxed is None:
+                break
+            paths = _host_routes(relaxed, budget, crossings=best_key[2], lookahead=True)
 
     selected = baseline_route if best_route is None else best_route
-    remember(
-        None if selected is None else list(selected),
-        (best_candidate[1], best_candidate[2]),
-    )
-    return best_placement
+    if best_candidate is baseline_candidate:
+        if selected is None:
+            remember(None, baseline_candidate[1:])
+        else:
+            remember(list(selected), best_placement[1:])
+        return best_placement
+    program, order, plan = best_candidate
+    if best_slots:
+        from .residency import place_slots
+
+        _, order, plan = place_slots(order, plan, rank_order=best_slots)
+    assert selected is not None
+    remember(list(selected), (order, plan))
+    return _remap(program, order, plan)
 
 
 def _path(best: _State | None) -> list[_State]:
@@ -1166,37 +1200,31 @@ def _geometry(
     return order, plan
 
 
-def _emit(
-    ir: CircuitIR,
-    path: list[_State],
-    geometry: Geometry,
-    previous: list[Instruction] | None = None,
-) -> Candidate:
-    """Remap each instruction once, using the final composed permutation."""
-    order, plan = geometry
+def _scheduled(ir: CircuitIR, path: list[_State]) -> CircuitIR:
+    """Reorder the source instructions without changing their qubits."""
     gates: list[Instruction] = []
-    dest = order.__getitem__
     pending = (1 << len(ir.instructions)) - 1
     for stage in path:
         ready = pending ^ stage.remaining
         while ready:
             bit = ready & -ready
             index = bit.bit_length() - 1
-            gate = ir.instructions[index]
-            if previous is None:
-                gates.append(remap_instruction_qubits(gate, order))
-            else:
-                prior = previous[index]
-                wires = tuple(map(dest, gate.wires))
-                if prior.wires != wires:
-                    prior = gate if gate.wires == wires else replace(gate, wires=wires)
-                    previous[index] = prior
-                gates.append(prior)
+            gates.append(ir.instructions[index])
             ready ^= bit
         pending = stage.remaining
+    return replace(ir, instructions=tuple(gates))
+
+
+def _emit(ir: CircuitIR, path: list[_State], geometry: Geometry) -> Candidate:
+    return _remap(_scheduled(ir, path), *geometry)
+
+
+def _remap(
+    ir: CircuitIR, order: tuple[int, ...], plan: PersistentStatevectorLayoutPlan
+) -> Candidate:
     scheduled = replace(
         ir,
-        instructions=tuple(gates),
+        instructions=tuple(remap_instruction_qubits(g, order) for g in ir.instructions),
         metadata={
             **ir.metadata,
             "statevector_dependency_scheduled": True,

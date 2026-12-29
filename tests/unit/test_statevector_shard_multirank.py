@@ -105,7 +105,10 @@ def test_two_node_layout_uses_all_rank_bits(world, bits):
 
 
 @pytest.mark.parametrize("size", [4, 8])
-def test_alternating_rank_controls(size):
+@pytest.mark.parametrize("mode", ["auto", "0"])
+def test_alternating_rank_controls(size, mode, monkeypatch):
+    monkeypatch.setenv("FQ_STATEVECTOR_JOINT_EXCHANGE", mode)
+    monkeypatch.delenv("FQ_STATEVECTOR_RANK_COSTS", raising=False)
     c = fq.Circuit(24)
     for j in range(4):
         for w in range(24):
@@ -117,7 +120,15 @@ def test_alternating_rank_controls(size):
     assert {s.sharded_physical_qubit for s in plan.swaps} == set(
         range(24 - plan.rank_bits, 24)
     )
-    assert all(s.local_physical_qubit == 0 for s in plan.swaps)
+    if size == 4 and mode == "auto":
+        # Two distinct local axes move together once per layer.
+        assert len({s.before_instruction for s in plan.swaps}) == 4
+        for a, b in zip(plan.swaps[::2], plan.swaps[1::2], strict=True):
+            assert a.before_instruction == b.before_instruction
+            assert {a.local_physical_qubit, b.local_physical_qubit} == {0, 1}
+            assert {a.sharded_physical_qubit, b.sharded_physical_qubit} == {22, 23}
+    else:
+        assert all(s.local_physical_qubit == 0 for s in plan.swaps)
 
 
 def test_cached_rotated_layout_replays_current_parameters(monkeypatch):
@@ -814,8 +825,13 @@ def test_two_host_control_schedule_matches_dense_state(monkeypatch, name):
     _replay_two_hosts(monkeypatch, circuit, n, world, torch.complex128, 1e-12)
 
 
-@pytest.mark.parametrize("world", [4, 8])
-def test_commuting_controls_save_one_host_exchange(monkeypatch, world):
+@pytest.mark.parametrize(
+    "world,seed,depth,exchanges",
+    [(4, 1, 12, 1), (8, 1, 12, 1), (4, 100, 22, 2), (8, 6, 22, 2)],
+)
+def test_commuting_controls_reduce_host_exchanges(
+    monkeypatch, world, seed, depth, exchanges
+):
     """Compare every amplitude after reordering controls separated by CZ gates."""
     import torch
 
@@ -824,11 +840,11 @@ def test_commuting_controls_save_one_host_exchange(monkeypatch, world):
     )
 
     n = 8
-    rng = Random(1)
+    rng = Random(seed)
     circuit = fq.Circuit(n, dtype=torch.complex64)
     for q in range(n):
         circuit.ry(q, rng.uniform(-2, 2))
-    for _ in range(12):
+    for _ in range(depth):
         qubits = list(range(n))
         rng.shuffle(qubits)
         for i in range(0, n, 2):
@@ -842,8 +858,8 @@ def test_commuting_controls_save_one_host_exchange(monkeypatch, world):
         n - bits, world_size=world, local_world_size=world // 2
     )
     key, _ = place(candidate, model, link_times(model, bits))
-    # Strict per-qubit order required two half-shard transfers.
-    assert key[0] == model.shard_bytes // 2
+    # The deeper cases needed three half-shard transfers before the retry.
+    assert key[0] == exchanges * (model.shard_bytes // 2)
 
 
 def _replay_two_hosts(monkeypatch, circuit, n, world, dtype, tol):
@@ -933,3 +949,32 @@ def test_rank_slot_cost_reuse_preserves_local_axis_changes(unused, expected):
     program, _, layout = placement
     transport = topology.boundary_transport(model, 3, layout.swaps, links=links)
     assert key[1] == transport.cost + topology._local_tile_cost(program, layout, model)
+
+
+@pytest.mark.parametrize("unused", [0, 3])
+def test_logical_route_pricing_matches_remapped_prefix_and_tiles(unused):
+    from flagquantum.runtime.executors.statevector.sharding.communication import (
+        topology,
+    )
+
+    # Logical wire 9 starts local. Looking at its unplaced index would
+    # incorrectly disqualify the prefix from local projection.
+    physical = fq.Circuit(12)
+    logical = fq.Circuit(12)
+    order = (0, 9, 2, 3, 4, 5, 6, 7, 8, 1, 10, 11)
+    active = [wire for wire in range(9) if wire != unused]
+    for wire in [*active, 9, *active]:
+        physical.ry(wire, 0.25)
+        logical.ry(order[wire], 0.25)
+    program = physical.to_ir()
+    plan = plan_persistent_statevector_layout(program, world_size=8)
+    model = ShardCost.for_topology(9, world_size=8, local_world_size=4)
+    links = link_times(model, 3)
+    expected = topology.rank_placement(
+        (program, order, plan), model, links, logical=False
+    )
+    actual = topology.rank_placement(
+        (logical.to_ir(), order, plan), model, links, logical=True
+    )
+    assert actual == expected
+    assert actual[0][3] == 0
