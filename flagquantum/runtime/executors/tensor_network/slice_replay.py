@@ -275,9 +275,9 @@ def _capture_fits(device: torch.device, tape_bytes: int) -> bool:
 
 
 # Per-rank FP64 free memory floors for the five-stage grid. Isolated
-# capture reserved 24, 16, 13 and 11 GiB respectively (twice for complex).
+# capture reserved 22, 16, 13 and 11 GiB respectively (twice for complex).
 # Prefer the shallowest reconstruction that leaves room for scratch.
-_CHECKPOINT_GIB = {0: 30, 1: 20, 2: 17, 4: 14}
+_CHECKPOINT_GIB = {0: 27, 1: 20, 2: 17, 4: 14}
 
 
 def _checkpoint_depth(free: int, real: bool) -> int:
@@ -300,7 +300,7 @@ def _capture_width(
     """Bound the combined tape and preserve the single-slice memory guard."""
     if extended:
         # Five stages keep four 1 GiB boundaries live in both directions.
-        # The measured peaks (48/24 GiB) include the reverse scratch.
+        # The measured peaks (43/22 GiB) include the reverse scratch.
         if not (
             staged
             and wide

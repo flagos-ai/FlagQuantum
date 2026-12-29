@@ -64,7 +64,10 @@ def _binary_graph(
 
 
 def _search(
-    graph: _BinaryGraph, rng: random.Random | None, pool_size: int
+    graph: _BinaryGraph,
+    rng: random.Random | None,
+    pool_size: int,
+    initial: list[_Priority] | None = None,
 ) -> tuple[tuple[int, int, int], _Pairs] | None:
     # While binary edges remain, only connected pairs compete. A scalar
     # leaf cannot participate, so no unit axis can be contracted yet.
@@ -84,22 +87,33 @@ def _search(
         work = degrees[i] + degrees[j] - shared
         return _pair_priority(objective, work, work - shared, shared, shared, i, j)
 
-    for j, row in enumerate(edges):
-        heap.extend(priority(i, j, n) for i, n in row.items() if i < j)
-    heapq.heapify(heap)
+    # Seeded trials start with identical quality priorities. Only heap
+    # membership changes, so immutable entries can share a shallow copy.
+    if initial:
+        heap = initial.copy()
+    else:
+        for j, row in enumerate(edges):
+            heap.extend(priority(i, j, n) for i, n in row.items() if i < j)
+        heapq.heapify(heap)
+        if initial is not None:
+            initial.extend(heap)
     bound = 3 * max(len(heap), len(edges))
-    while heap:
-        pool: list[_Priority] = []
-        while heap and len(pool) < limit:
-            item = heapq.heappop(heap)
-            if item[-1] in active and item[-2] in active:
-                pool.append(item)
-        if not pool:
-            break
+    # Stale heap entries do not contribute to the random pool. Count
+    # live edges so we can draw the same rank before popping candidates.
+    links = len(heap)
+    while links:
         rank = 0
         if rng is not None and pool_size > 1:
-            rank = min(len(pool) - 1, int((rng.random() ** 2) * len(pool)))
-        i, j = pool.pop(rank)[-2:]
+            width = min(links, limit)
+            rank = min(width - 1, int((rng.random() ** 2) * width))
+        pool: list[_Priority] = []
+        while True:
+            item = heapq.heappop(heap)
+            if item[-1] in active and item[-2] in active:
+                if len(pool) == rank:
+                    i, j = item[-2:]
+                    break
+                pool.append(item)
         for item in pool:
             heapq.heappush(heap, item)
         pairs.append((i, j))
@@ -116,12 +130,16 @@ def _search(
         cost += 1 << work
         writes += 1 << size
         peak = max(peak, 1 << size)
+        # The contracted edge disappears. Each shared neighbor also
+        # replaces two candidates with one, regardless of bond multiplicity.
+        links -= 1 + len(edges[i]) + len(edges[j])
         merged = edges[i]
         for k in merged:
             del edges[k][i]
         for k, n in edges[j].items():
             del edges[k][j]
             merged[k] = merged.get(k, 0) + n
+        links += len(merged)
         edges.append(merged)
         edges[i] = {}
         edges[j] = {}
@@ -169,9 +187,12 @@ def binary_order(
     """Score the same baseline and seeded trials, then translate only the winner."""
     best: tuple[int, int, int, int] | None = None
     winner: _Pairs = []
+    quality_heap: list[_Priority] = []
     for trial in range(-1, repeats):
         rng = None if trial < 0 else random.Random(int(seed) + trial)
-        result = _search(graph, rng, pool_size)
+        result = _search(
+            graph, rng, pool_size, quality_heap if trial >= 0 and repeats > 1 else None
+        )
         if result is None:
             return None
         (peak, cost, writes), pairs = result

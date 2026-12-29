@@ -244,9 +244,11 @@ def _execute_validated_forward(
         raise ValueError("compiled TN forward requires exactly all raw DAG inputs")
     operations = {operation.operation_id: operation for operation in dag.operations}
     contract = cpu_pair if cpu_bmm else complex_einsum_pair
+    # Single-row stage replay owns a contraction tree. Even with no
+    # recomputation, release operands after their only reverse consumer.
     tape = (
         _CheckpointTape(inputs, sums.checkpoint_depth)
-        if sums and sums.checkpoint_depth
+        if sums and matrix_tape and not slice_axis
         else dict(inputs)
     )
     stack = _stack_replay if stacks is not None else torch.stack
@@ -279,6 +281,7 @@ def _execute_validated_forward(
                     tape[operation.output_value_id] = result
                     if (
                         isinstance(tape, _CheckpointTape)
+                        and tape.limit
                         and sums
                         and operation.output_value_id not in sums.outputs
                     ):

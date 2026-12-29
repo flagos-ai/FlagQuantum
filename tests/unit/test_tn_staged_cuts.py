@@ -396,8 +396,8 @@ def test_paired_grid_requires_isolated_warmup_and_headroom(
 @pytest.mark.parametrize(
     ("dtype", "minimum", "checkpoint"),
     [
-        (torch.float64, 30, 0),
-        (torch.complex128, 60, 0),
+        (torch.float64, 27, 0),
+        (torch.complex128, 54, 0),
         (torch.float64, 20, 1),
         (torch.complex128, 40, 1),
         (torch.float64, 17, 2),
@@ -441,8 +441,10 @@ def test_extended_capture_limits(
     assert width() == 0
 
 
+@pytest.mark.parametrize("depth", [0, 4])
 def test_rebuilt_operands_are_reused_until_their_pullback(
     monkeypatch: pytest.MonkeyPatch,
+    depth: int,
 ) -> None:
     from flagquantum.runtime.executors.tensor_network import compiled_execution as ce
 
@@ -464,10 +466,10 @@ def test_rebuilt_operands_are_reused_until_their_pullback(
     plan = TensorNetworkExpectationPlan(1, 1, nodes, (), (), ())
     sch = _slice_schedule(plan, path, 1, "quality_multistart")
     inputs = {f"input:{i}": n.tensor.detach() for i, n in enumerate(nodes)}
-    sums = _StageSums(frozenset(), lambda x: x, checkpoint_depth=4)
+    sums = _StageSums(frozenset(), lambda x: x, checkpoint_depth=depth)
     tape = ce._execute_validated_forward(sch.dag, inputs, matrix_tape=True, sums=sums)
     assert isinstance(tape, ce._CheckpointTape)
-    assert len(tape.recipes) == 4 and tape.keys().isdisjoint(tape.recipes)
+    assert len(tape.recipes) == depth and tape.keys().isdisjoint(tape.recipes)
     rebuilt: list[str] = []
     missing = ce._CheckpointTape.__missing__
 
@@ -479,7 +481,7 @@ def test_rebuilt_operands_are_reused_until_their_pullback(
     gradients, _, _ = ce._propagate_compiled_cotangents(
         sch.dag, sch.reverse, tape, cpu_bmm=True, sums=sums
     )
-    assert len(rebuilt) == 4 and set(rebuilt) == set(tape.recipes)
+    assert len(rebuilt) == depth and set(rebuilt) == set(tape.recipes)
     assert set(tape) == {sch.dag.output_value_id}
     torch.einsum("a,ab,bc,cd,de,e->", *(n.tensor for n in nodes)).real.backward()
     for i, n in enumerate(nodes):

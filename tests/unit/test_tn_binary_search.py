@@ -1,6 +1,7 @@
 """The binary scorer must preserve seeded greedy paths and all tie breaks."""
 
 import random
+from unittest.mock import patch
 
 import pytest
 import torch
@@ -46,7 +47,9 @@ def _network(seed: int) -> list[TensorNetworkNode]:
     ]
 
 
-@pytest.mark.parametrize("seed,pool,weight", [(0, 1, 0), (13, 4, 32), (31, 9, 128)])
+@pytest.mark.parametrize(
+    "seed,pool,weight", [(0, 1, 0), (13, 4, 32), (31, 9, 128), (47, 1024, 32)]
+)
 def test_binary_trials_match_full_paths(seed: int, pool: int, weight: int) -> None:
     nodes = _network(seed)
     outputs = (-1,)
@@ -102,3 +105,28 @@ def test_binary_graph_rejects_unrepresentable_bonds() -> None:
     graph = _binary_graph([nodes[-1]] * 33, {}, set())
     assert graph is not None
     assert binary_order(graph, 1, 0, 4, 1) is None
+
+
+def test_large_binary_ring_materializes_only_the_winner(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    count = 5115
+    tensor = torch.empty(2, 2)
+    nodes = [
+        TensorNetworkNode(tensor, (i, (i + 1) % count), str(i)) for i in range(count)
+    ]
+    monkeypatch.setattr(path_search, "_QUALITY_MULTISTART_PATH_CACHE", {})
+    with patch.object(
+        path_search, "_contract_nodes_greedy", wraps=path_search._contract_nodes_greedy
+    ) as greedy:
+        winner = path_search._contract_nodes_quality_multistart(
+            nodes, (), repeats=1, seed=47
+        )
+        greedy.assert_called_once()
+        assert len(greedy.call_args.kwargs["replay_pairs"]) == count - 1
+    monkeypatch.setattr(path_search, "_QUALITY_MULTISTART_PATH_CACHE", {})
+    monkeypatch.setattr(path_search, "_binary_graph", lambda *_: None)
+    reference = path_search._contract_nodes_quality_multistart(
+        nodes, (), repeats=1, seed=47
+    )
+    assert winner == reference

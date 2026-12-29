@@ -509,7 +509,9 @@ def _contract_nodes_quality_multistart(
             return cached
     elif triton_device.type != "cuda":
         raise ValueError("Triton path scoring requires a CUDA device")
-    if triton_device is None and 256 <= len(nodes) <= 4096:
+    # The five-stage training grid has 5115 operands. Keep its seeded
+    # trials on the binary graph and materialize only the winning path.
+    if triton_device is None and 256 <= len(nodes) <= 5120:
         graph = _binary_graph(nodes, _label_dims(nodes), set(output_labels))
         if graph is not None:
             order = binary_order(graph, repeats, seed, random_pool_size, write_weight)
@@ -977,16 +979,17 @@ def _contract_nodes_beam(
                         )
                     )
         candidates.sort(
-            key=lambda item: _weighted_path_score(
-                (item[1], item[0], item[2]), write_weight
+            key=lambda item: (
+                _weighted_path_score((item[1], item[0], item[2]), write_weight)
+                + (item[3],)
             )
-            + (item[3],)
         )
         beams = candidates[:beam_width]
     best = min(
         beams,
-        key=lambda item: _weighted_path_score((item[1], item[0], item[2]), write_weight)
-        + (item[3],),
+        key=lambda item: (
+            _weighted_path_score((item[1], item[0], item[2]), write_weight) + (item[3],)
+        ),
     )
     final = best[4][0]
     return _reorder_final_tensor(final, output_labels, dry_run=dry_run), tuple(best[5])
