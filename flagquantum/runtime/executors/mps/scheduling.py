@@ -76,6 +76,20 @@ def _full_rotation_sweeps(cuts: list[tuple[int, int]] | None, sites: int) -> boo
     return True
 
 
+def _square_center_sweep(
+    cuts: list[tuple[int, int]] | None,
+    ownership: tuple[tuple[int, ...], ...],
+    cap: int,
+) -> bool:
+    """Only the central bond can truncate, with saturated square flanks."""
+    half = cap.bit_length()
+    return (
+        cuts is not None
+        and tuple(map(len, ownership)) == (half, half)
+        and all(left == i % (2 * half - 1) for i, (_, left) in enumerate(cuts))
+    )
+
+
 def _fits_exact_sweep(bonds: list[tuple[int, int]], sites: int, cap: int) -> bool:
     """Prove every original thin split fits before changing any factorization."""
     dimensions = [1] * (sites + 1)

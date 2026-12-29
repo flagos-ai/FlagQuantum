@@ -20,6 +20,7 @@ from ....simulation.mps.canonicalization import (
     factor_right_canonical_site,
     local_mixed_canonical_residual,
     mps_center_norms,
+    square_site_gauge,
 )
 from ....simulation.mps.rank_local import tensor_nbytes
 from ...distributed.scope_state import _group_global_rank
@@ -175,6 +176,7 @@ class _TruncationSweep:
         self.transport = transport
         self.first = self.last = 0
         self.identity = False
+        self.square_gauges = False
         self.projecting = False
         self.intervals: dict[int, tuple[int, int]] = {}
         self.current: int | None = None
@@ -229,6 +231,11 @@ class _TruncationSweep:
             # row isometry, so the unresolved interval need not move.
             if left >= self.last:
                 return
+            if self.square_gauges:
+                # The unresolved suffix still needs alignment. Carry the
+                # weights left without rotating its computational basis.
+                self.first = min(self.first, left)
+                return
             self.identity = False
         if self.projecting:
             owned = state.ownership[state.rank]
@@ -245,7 +252,17 @@ class _TruncationSweep:
                     # Both environments need isometries only. A diagonal
                     # unitary cancels against the transfer on the next site.
                     count, size, _ = step(
-                        state, wire, transport=self.transport, normalize_phase=False
+                        state,
+                        wire,
+                        transport=self.transport,
+                        normalize_phase=False,
+                        ready=(
+                            square_site_gauge(
+                                state.local_tensors[wire], left=step is _left_step
+                            )
+                            if self.square_gauges and wire in state.local_tensors
+                            else None
+                        ),
                     )
                     self.messages += count
                     self.bytes += size
