@@ -74,7 +74,9 @@ def _rotation_batch(
     rows = torch.tensor(
         [row for group in groups for row in group], device=device, dtype=torch.long
     )
-    chunks = angles.index_select(0, rows).split([len(group) for group in groups])
+    chunks = angles.index_select(0, rows).split_with_sizes(
+        [len(group) for group in groups]
+    )
     grouped = torch.cat(
         [matrices(group[0], part) for group, part in zip(groups, chunks, strict=True)]
     )
