@@ -405,6 +405,11 @@ def _gram_eigh_projected_svd(
 
     if rows <= columns:
         gram = torch.matmul(work, work.conj().transpose(-2, -1))
+        # Recast after the solver to keep its workspace disjoint from
+        # the 64 MiB promoted center matrix.
+        recast = work is not matrix and work.shape == (1, 2048, 2048)
+        if recast:
+            work = matrix
         try:
             if paired_eigh and use_fp64 and gram.shape in ((1, 64, 64), (1, 128, 128)):
                 # A broadcast view selects the measured batched solver without
@@ -427,7 +432,11 @@ def _gram_eigh_projected_svd(
                 )
             raise
         eigenvalues = torch.flip(eigenvalues, dims=(-1,)).real
-        left = torch.flip(vectors, dims=(-1,))[..., :factor_rank]
+        del gram
+        left = torch.flip(vectors[..., -factor_rank:], dims=(-1,))
+        del vectors
+        if recast:
+            work = matrix.to(left.dtype)
         singular = torch.sqrt(torch.clamp(eigenvalues, min=0.0))
     else:
         gram = torch.matmul(work.conj().transpose(-2, -1), work)

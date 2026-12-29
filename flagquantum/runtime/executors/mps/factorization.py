@@ -31,10 +31,13 @@ def _forward_svd_policy(
     truncation_gradient_policy: str,
     canonical_sweeps: bool = False,
     parity_sectors: bool = False,
+    dense_center: bool = False,
 ) -> tuple[str, bool]:
     """Limit automatic FP64 Gram routing to measured no-grad forwards."""
     measured = canonical_sweeps and max_bond in (8, 16, 32, 64, 128, 256, 512)
-    measured |= canonical_sweeps and parity_sectors and max_bond == 1024
+    measured |= (
+        canonical_sweeps and (parity_sectors or dense_center) and max_bond == 1024
+    )
     batch_projection = batch_size in (2, 4) and max_bond in (128, 256, 512)
     if (
         device.type == "cuda"
@@ -56,6 +59,8 @@ def _forward_svd_policy(
         if max_bond == 64 and name.startswith("NVIDIA A800"):
             return "auto", False
         if measured and name == "NVIDIA A100-SXM4-40GB":
+            if dense_center and max_bond == 1024 and not parity_sectors:
+                return "gram_eigh_fp64", False
             driver = "gram_eigh_fp64" if max_bond in (8, 16) else "auto"
             return (
                 driver,

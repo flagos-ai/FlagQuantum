@@ -643,7 +643,9 @@ def test_center_projection_requires_saturated_balanced_ascending_sweeps(
     assert policy(cuts, (left, right), cap, rotations, "gloo") == (True, True)
     assert policy(cuts, (left, right), cap, rotations, "nccl") == (True, cap >= 256)
     for axis in ("rx", "ry"):
-        assert policy(cuts, (left, right), cap, rotations | {axis}, "nccl") == (
+        dense = rotations | {axis}
+        assert policy(cuts, (left, right), cap, dense, "nccl") == (True, False)
+        assert policy(cuts, (left, right), cap, dense, "gloo") == (
             cap <= 512,
             False,
         )

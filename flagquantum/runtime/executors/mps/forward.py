@@ -139,8 +139,7 @@ def _ordered_plan(
     ):
         # At zero cutoff the capped planner uses only the ordered cuts and
         # the cap. It never selects product splits or migration batches.
-        # Store plain integers so even tensor-valued indices cannot retain
-        # a device allocation or an autograd graph.
+        # Plain integers keep device storage and autograd graphs out of the plan.
         topology = [
             (index, min(int(site) for site in gate.wires))
             for index, gate in enumerate(instructions)
@@ -367,6 +366,7 @@ def execute_torch_distributed_mps_forward(
                 global_error_budget=global_error_budget,
                 canonical_sweeps=full_sweeps or share_splits,
                 parity_sectors=sectors,
+                dense_center=square_gauges and not sectors,
                 truncation_gradient_policy=truncation_gradient_policy,
             )
             factorization_workspace_policy = FactorizationWorkspacePolicy(

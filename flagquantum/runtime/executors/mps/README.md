@@ -160,7 +160,7 @@ axis as the waiting rotation. A change of axis, another owner or a
 possible truncation stops the run. Reports retain logical gate order.
 The number and order of truncated projections stay unchanged.
 
-### Single-sample parity sectors
+### Single-sample center projections
 
 For ascending full canonical sweeps on two equal contiguous shards, the
 center may be the only cut that can exceed the cap. The executor uses
@@ -173,7 +173,7 @@ no explicit workspace policy and no global error budget.
 | 16 | 128 | Square gauges and eligible sectors | Square gauges only |
 | 18 | 256 | Square gauges and eligible sectors | Square gauges and eligible sectors |
 | 20 | 512 | Square gauges and eligible sectors | Square gauges and eligible sectors |
-| 22 | 1024 | Parity-preserving sweeps only | Parity-preserving sweeps only |
+| 22 | 1024 | Parity-preserving sweeps only | Square gauges and eligible sectors |
 
 A circuit made entirely of built-in RZ, RXX, RYY and RZZ rotations
 preserves computational parity from the zero state. For a candidate
@@ -194,8 +194,17 @@ increase traffic even when peak solver memory and latency fall.
 Inspect `parity_boundary_splits` in the forward summary. An explicit
 `FactorizationWorkspacePolicy` retains the earlier unpartitioned solver.
 On the measured A100, the cap-1024 sector path can use FP64 Gram for
-each 1024 × 1024 block. The ordinary 2048 × 2048 matrix stays above
-the automatic Gram size limit.
+each 1024 × 1024 block. If a sector check fails, the full matrix
+still follows the general automatic size limit.
+
+For dense 22-qubit sweeps at cap 1024 on two NCCL ranks, the
+A100-SXM4-40GB policy requests FP64 Gram projection directly for the
+2048 × 2048 center. The left owner solves the entire matrix while the
+right owner can advance independent tail gates. The two site transfers
+and the global cutoff are unchanged. This uses more memory than direct
+SVD. The promoted pair is released before the eigensolve and rebuilt
+for the right projection. An explicit workspace policy bypasses this
+specialization. Other shapes retain the general automatic size limit.
 
 ### Batched boundary truncation
 

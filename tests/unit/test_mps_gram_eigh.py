@@ -558,6 +558,7 @@ def test_capped_forward_driver_guards(monkeypatch: pytest.MonkeyPatch) -> None:
         policy: str = "unsupported",
         sweeps: bool = False,
         sectors: bool = False,
+        dense: bool = False,
     ) -> str:
         return runtime_factorization._forward_svd_policy(
             device,
@@ -569,6 +570,7 @@ def test_capped_forward_driver_guards(monkeypatch: pytest.MonkeyPatch) -> None:
             truncation_gradient_policy=policy,
             canonical_sweeps=sweeps,
             parity_sectors=sectors,
+            dense_center=dense,
         )[0]
 
     with torch.enable_grad():
@@ -616,6 +618,19 @@ def test_capped_forward_driver_guards(monkeypatch: pytest.MonkeyPatch) -> None:
                 assert resolve(cap=cap, sweeps=True, batch=batch, budget=0.0) == "gesvd"
             assert resolve(cap=cap, sweeps=True, batch=3) == "gesvd"
             assert resolve(cap=cap, sweeps=True, cutoff=1e-6) == "gesvd"
+        dense = resolve(cap=1024, sweeps=True, dense=True)
+        assert dense == "gram_eigh_fp64"
+        center = torch.empty((1, 2048, 2048), dtype=torch.complex64, device="meta")
+        assert _resolve_mps_factorization_driver(
+            center, driver=dense, balanced=False
+        ) == (dense, True)
+        assert _resolve_mps_factorization_driver(
+            center, driver="auto", balanced=False
+        ) == ("gesvd", False)
+        assert resolve(cap=1024, dense=True) == "gesvd"
+        assert resolve(cap=1024, sweeps=True, dense=True, batch=2) == "gesvd"
+        assert resolve(cap=1024, sweeps=True, dense=True, budget=0.0) == "gesvd"
+        assert resolve(cap=1024, sweeps=True, dense=True, cutoff=1e-7) == "gesvd"
         assert resolve(cap=1024, sweeps=True, sectors=True) == "auto"
         assert resolve(cap=1024, sweeps=False, sectors=True) == "gesvd"
         assert resolve(cap=1024, sweeps=True, sectors=True, batch=2) == "gesvd"
