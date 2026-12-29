@@ -143,7 +143,7 @@ def test_explicit_options_and_unsupported_combinations():
     with pytest.raises(ValueError, match="order_limit"):
         d.DQME(tolerance=1e-5, order_limit=1)
     with pytest.raises(CapabilityError, match="krylov"):
-        plan(d.DQME(tolerance=1e-5, integrator="runge-kutta"))
+        plan(d.DQME(tolerance=1e-5, integrator="crank-nicolson"))
     with pytest.raises(ValueError, match="solve_tolerance"):
         plan(d.DQME(tolerance=1e-6, solve_tolerance=1e-4))
     assert (

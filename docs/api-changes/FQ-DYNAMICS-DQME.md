@@ -193,18 +193,27 @@ See `examples/simulation/dqme_tier_scaling.py` for a training benchmark.
 ## Coordinated accuracy for direct evolution
 
 Omit `max_tier` and set `DQME(tolerance=1e-6)` to request automatic
-hierarchy truncation and Krylov defect control. For raw DrudeLorentzBath
+hierarchy truncation and integration accuracy control. For raw DrudeLorentzBath
 inputs this also selects a common Padé order. The default `order_limit` is
 8 and the default `tier_limit` is 16. Supplying a prepared expansion keeps
 its poles fixed. Fixed tiers and explicit `max_tier="auto"` retain their
 existing behavior and require prepared coefficients.
 
-The new policy supports time-independent, uncompressed single-device
-direct evolution with a factorized initial state and Krylov exponential
-integration. `plan.to_dict()["accuracy"]` reports the settings for the
+The policy supports uncompressed single-device direct evolution with a
+factorized initial state. Static Hamiltonians default to Krylov exponential
+integration and drives select adaptive RK4. Use `integrator="runge-kutta"`
+to select adaptive RK4 explicitly. `plan.to_dict()["accuracy"]` reports the settings for the
 first candidate. `result.convergence.converged` covers all enabled checks.
 Inspect `result.convergence.accuracy` for `automatic_baths` (zero-based),
 `bath_order`, `bath_history`, `output_tolerance`, `bath_converged`,
 `tier_converged`, `integration_converged`, `maximum_relative_defect` and
 `solve_tolerance`. A supplied expansion has no automatic accuracy claim.
 The DQME README gives the stopping rules and limitations.
+
+
+With adaptive RK4, `result.rk4` and `result.convergence.accuracy.rk4`
+expose accepted and rejected counts, summed absolute local error estimates,
+the tolerance and per-output-interval statistics. Both the relative Krylov
+defect and its solve tolerance are None in the accuracy report. The plan
+dictionary reports `rk4_tolerance`. Fixed tiers and explicit tier-only
+selection retain the existing RK4 step count.

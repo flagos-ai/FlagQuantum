@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 import torch
 
 from flagquantum._register import RegisterLayout
+from flagquantum.core.drives import DrivenHamiltonian, TimeDependent
 from flagquantum.core.dynamics import (
     DQME,
     BosonicBath,
@@ -40,6 +41,7 @@ from flagquantum.simulation.dynamics.integrators import (
     DEFAULT_INTEGRATOR,
     INTEGRATOR_NAMES,
 )
+from flagquantum.simulation.dynamics.integrators.adaptive import RK4Interval, RK4Report
 from flagquantum.simulation.dynamics.problem import (
     _normalize_hamiltonian,
     _normalize_initial_state,
@@ -216,7 +218,12 @@ class DQMEPlan:
             edge_count=self.edge_count,
             minimum_bytes=self.minimum_bytes,
             memory_limit_bytes=self.memory_limit_bytes,
-            solve_tolerance=p.solve_tolerance if self.solver == "direct" else None,
+            solve_tolerance=(
+                p.solve_tolerance
+                if self.solver == "direct" and p.rk_tolerance is None
+                else None
+            ),
+            **({"rk4_tolerance": p.rk_tolerance} if p.rk_tolerance is not None else {}),
             require_gradients=p.require_gradients,
             truncation="total_tier" if p.couplings else None,
             approximate=True,
@@ -239,6 +246,7 @@ class DQMEResult:
     _snapshots: tuple[torch.Tensor, ...] = ()
     compression_stats: dict[str, Any] | None = None
     convergence: TierConvergence | None = None
+    rk4: RK4Report | None = None
 
     def checkpoint(self, t: float | None = None) -> HierarchyState:
         """Retrieve the full state at a retained output time, defaulting to the end."""
@@ -515,15 +523,20 @@ def plan_model(
     if isinstance(config, DQME) and config.max_tier is None:
         if (
             solver != "direct"
-            or method not in (None, "krylov-exponential")
+            or method not in (None, "krylov-exponential", "runge-kutta")
             or config.shard_hierarchy
             or config.compression
             or config.cuda_graph
         ):
             raise CapabilityError(
-                "DQME(tolerance=...) requires uncompressed single-device direct krylov-exponential evolution. Set max_tier='auto' for tier-only selection"
+                "DQME(tolerance=...) requires uncompressed single-device direct krylov-exponential or runge-kutta evolution. Set max_tier='auto' for tier-only selection"
             )
-        method = "krylov-exponential"
+        if method is None:
+            method = (
+                "runge-kutta"
+                if isinstance(model.hamiltonian, (DrivenHamiltonian, TimeDependent))
+                else "krylov-exponential"
+            )
         automatic = tuple(
             i
             for i, item in enumerate(model.interactions)
@@ -693,18 +706,19 @@ def plan_model(
             if sharded:
                 policy = policy.for_shards(len(modes[0]), ctx.world_size)
             if accuracy is not None:
-                defect_target = min(
-                    1e-2, policy.tolerance / (10 * max(1, len(grid) - 1))
-                )
-                if solve_tolerance is None:
-                    solve_tolerance = defect_target
-                elif (
-                    _solve_tolerance(solve_tolerance, dtype=dtype, method=method)
-                    > defect_target
-                ):
-                    raise ValueError(
-                        f"solve_tolerance must be <= {defect_target:g} for this accuracy target"
+                if method == "krylov-exponential":
+                    defect_target = min(
+                        1e-2, policy.tolerance / (10 * max(1, len(grid) - 1))
                     )
+                    if solve_tolerance is None:
+                        solve_tolerance = defect_target
+                    elif (
+                        _solve_tolerance(solve_tolerance, dtype=dtype, method=method)
+                        > defect_target
+                    ):
+                        raise ValueError(
+                            f"solve_tolerance must be <= {defect_target:g} for this accuracy target"
+                        )
                 policy = replace(policy, tolerance=accuracy.output_tolerance)
             tier = policy.start
         else:
@@ -724,6 +738,9 @@ def plan_model(
         registers.collapse_operators(model.collapse_ops, layout, rho),
         drive_terms,
         compression=compression,
+        rk_tolerance=(
+            accuracy.tolerance / 10 if accuracy and method == "runge-kutta" else None
+        ),
         store_hierarchy=(
             (config.store_hierarchy or "final")
             if isinstance(config, DQME) and solver == "direct"
@@ -878,14 +895,22 @@ def run(plan: DQMEPlan) -> DQMEResult:
         )
     from .graph import capture_interval
 
+    steps: list[RK4Interval] = []
     states, defect, snapshots = propagate(
-        plan.problem, capture=capture_interval if plan.cuda_graph else None
+        plan.problem,
+        capture=capture_interval if plan.cuda_graph else None,
+        rk_steps=steps,
     )
     return DQMEResult(
         plan,
         plan.problem.times,
         states,
         observe(plan.problem, states),
-        defect,
+        defect if plan.problem.rk_tolerance is None else None,
+        rk4=(
+            RK4Report(plan.problem.rk_tolerance, tuple(steps))
+            if plan.problem.rk_tolerance is not None
+            else None
+        ),
         _snapshots=snapshots,
     )

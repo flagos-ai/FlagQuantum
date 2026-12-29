@@ -33,14 +33,12 @@ def split(
     return h, tuple(drives)
 
 
-def advance(
-    derivative: Callable[[torch.Tensor], torch.Tensor],
-    drives: tuple[Drive, ...],
-    state: torch.Tensor,
-    start: torch.Tensor,
-    duration: torch.Tensor,
-) -> tuple[torch.Tensor, float]:
-    """Integrate a time-dependent commutator alongside the static generator."""
+def stage_derivative(
+    derivative: Callable[[torch.Tensor], torch.Tensor], drives: tuple[Drive, ...]
+) -> Callable[[torch.Tensor | None, torch.Tensor], torch.Tensor]:
+    """Bind a commutator evaluated at the physical time of each RK stage."""
+    if not drives:
+        return lambda _, x: derivative(x)
 
     def rhs(t: torch.Tensor | None, x: torch.Tensor) -> torch.Tensor:
         assert t is not None
@@ -64,6 +62,19 @@ def advance(
             out = out - 1j * c * comm.reshape_as(x)
         return out
 
+    return rhs
+
+
+def advance(
+    derivative: Callable[[torch.Tensor], torch.Tensor],
+    drives: tuple[Drive, ...],
+    state: torch.Tensor,
+    start: torch.Tensor,
+    duration: torch.Tensor,
+) -> tuple[torch.Tensor, float]:
+    """Integrate a time-dependent commutator alongside the static generator."""
+
+    rhs = stage_derivative(derivative, drives)
     dt = duration / SUBSTEPS_PER_INTERVAL
     for j in range(SUBSTEPS_PER_INTERVAL):
         state = timed_step(rhs, start + j * dt, state, dt)

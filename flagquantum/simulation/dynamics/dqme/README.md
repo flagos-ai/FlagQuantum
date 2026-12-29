@@ -67,10 +67,11 @@ result = fq.run(
 print(result.convergence)
 ```
 
-This policy uses static, uncompressed, single-device direct evolution with
-Krylov exponential propagation. The initial state must be factorized.
-For a time-dependent Hamiltonian, sharded or compressed RK4, prepare the
-bath explicitly and use `max_tier="auto"` for hierarchy selection alone.
+This policy uses uncompressed, single-device direct evolution from a
+factorized initial state. Static Hamiltonians default to Krylov exponential
+propagation. Driven Hamiltonians select adaptive RK4. For sharded or
+compressed RK4, prepare the bath explicitly and use `max_tier="auto"`
+for hierarchy selection alone.
 
 1. All raw Drude baths start at Padé order 2. Each has one Drude pole
    plus the chosen number of thermal poles. Each candidate uses automatic
@@ -96,6 +97,37 @@ and compare with a tighter reference. Gradients follow the selected
 finite solve. The discrete decisions and gradient accuracy are unchecked.
 Planning estimates the first candidate. Every larger candidate is checked
 again against the memory budget before propagation.
+
+### Adaptive RK4
+
+Select `d.DQME(tolerance=1e-6, integrator="runge-kutta")`. The integration
+budget is 10% of the requested tolerance, shared equally among output
+intervals. A trial spanning fraction f of one interval receives fraction f
+of that interval's budget. The solver compares a full step to two half
+steps and divides the maximum absolute difference over all hierarchy
+entries and batch elements by 15. It accepts the two-half-step state
+within budget, otherwise halves the step and retries. Small estimates
+allow doubling on aligned boundaries. Trial decisions are detached.
+The solver raises an integration error after 4096 attempts per interval
+or a failed trial at 1/2^20 of the interval.
+
+`result.rk4.intervals` reports each interval's accepted and rejected
+trial counts and summed local estimates. Counts refer to the selected
+trajectory. The estimates exclude accumulated error amplification.
+The output grid and retained checkpoint times stay unchanged. Callbacks
+must be pure because retries may evaluate the same time repeatedly.
+Resolve narrow pulses on the output grid and verify against refinement.
+Use complex128 for tight tolerances. Roundoff may obscure step differences.
+
+Run either command without `--cuda` for CPU. The example checks the
+trajectory against a deeper CPU reference and the final Z derivative
+with respect to reorganization energy against a CPU Krylov solve at
+the selected thermal order and tier.
+
+```bash
+python -m examples.simulation.dqme_accuracy --cuda --gradient
+python -m examples.simulation.dqme_accuracy --cuda --gradient --rk4
+```
 
 ## Bath preparation
 
@@ -274,8 +306,8 @@ same registers, Hamiltonian, local losses, initial state and output grid.
   absolute time as a real scalar tensor on the execution device and returns
   a finite real scalar. Use pure functions of time and live parameters.
   Rebuild the plan after updating trainable parameters.
-- Driven systems use direct Runge-Kutta evolution. Each interval has two
-  RK4 substeps. Resolve the shortest pulse features on the output grid
+- Driven systems use direct Runge-Kutta evolution. Outside coordinated
+  accuracy mode each interval has two RK4 substeps. Resolve the shortest pulse features on the output grid
   and check convergence by halving the spacing. Static loss also supports
   the Krylov and Crank-Nicolson integrators. Circuit DQME rejects drives
   and physical collapse channels. Circuit noise remains a separate input.

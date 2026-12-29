@@ -8,8 +8,9 @@ from dataclasses import dataclass
 
 import torch
 
-from ..drives import Drive, advance
+from ..drives import Drive, advance, stage_derivative
 from ..integrators import advance_interval
+from ..integrators.adaptive import RK4Interval, adaptive_interval
 from ..problem import _error, _solve_max_iterations
 from .generator import Generator, Operator
 from .packing import HermitianPacking
@@ -33,6 +34,7 @@ class Problem:
     initial_blocks: torch.Tensor | None = None
     store_hierarchy: str = "final"
     compression: str | None = None
+    rk_tolerance: float | None = None
 
     def generator(self) -> Generator:
         return Generator(
@@ -67,10 +69,15 @@ Capture = Callable[[Step, torch.Tensor, torch.Tensor], Step]
 
 
 def propagate(
-    problem: Problem, *, capture: Capture | None = None
+    problem: Problem,
+    *,
+    capture: Capture | None = None,
+    rk_steps: list[RK4Interval] | None = None,
 ) -> tuple[torch.Tensor, float, tuple[torch.Tensor, ...]]:
     """Advance physical or operator-inserted blocks without normalization."""
-    physical, defect, snapshots, finite = propagate_tensors(problem, capture=capture)
+    physical, defect, snapshots, finite = propagate_tensors(
+        problem, capture=capture, rk_steps=rk_steps
+    )
     check_finite(finite)
     return physical, defect, snapshots
 
@@ -83,7 +90,10 @@ def check_finite(finite: torch.Tensor) -> None:
 
 
 def propagate_tensors(
-    problem: Problem, *, capture: Capture | None = None
+    problem: Problem,
+    *,
+    capture: Capture | None = None,
+    rk_steps: list[RK4Interval] | None = None,
 ) -> tuple[torch.Tensor, float, tuple[torch.Tensor, ...], torch.Tensor]:
     """Keep finite checks on device until the mapped parameter chunk is complete."""
     rho = problem.initial
@@ -131,8 +141,25 @@ def propagate_tensors(
             )[0]
 
         replay = capture(step, state, intervals[0])
+    adaptive_rhs = (
+        stage_derivative(generator, problem.drives)
+        if problem.rk_tolerance is not None
+        else None
+    )
     for index, duration in enumerate(intervals):
-        if replay is not None:
+        if adaptive_rhs is not None:
+            assert problem.rk_tolerance is not None
+            state, stats = adaptive_interval(
+                adaptive_rhs,
+                state,
+                problem.times[index] if problem.drives else None,
+                duration,
+                problem.rk_tolerance / len(intervals),
+            )
+            if rk_steps is not None:
+                rk_steps.append(stats)
+            residual = 0.0
+        elif replay is not None:
             state, residual = replay(state, duration), 0.0
         elif problem.drives:
             state, residual = advance(

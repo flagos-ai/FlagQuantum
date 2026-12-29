@@ -1,4 +1,4 @@
-"""Coordinate thermal pole and hierarchy refinement for static direct DQME."""
+"""Coordinate thermal pole and hierarchy refinement for direct DQME."""
 
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ import torch
 
 from flagquantum.core.dynamics import Interaction
 from flagquantum.simulation.dynamics.dqme.bath import independent_modes
+from flagquantum.simulation.dynamics.integrators.adaptive import RK4Report
 
 if TYPE_CHECKING:
     from .dqme import DQMEPlan, DQMEResult
@@ -55,8 +56,9 @@ class AccuracyReport:
     bath_history: tuple[BathTrial, ...]
     bath_converged: bool | None
     tier_converged: bool
-    maximum_relative_defect: float
-    solve_tolerance: float
+    maximum_relative_defect: float | None
+    solve_tolerance: float | None
+    rk4: RK4Report | None
 
     @property
     def bath_order(self) -> int | None:
@@ -64,6 +66,12 @@ class AccuracyReport:
 
     @property
     def integration_converged(self) -> bool:
+        if self.rk4 is not None:
+            return self.rk4.estimated_error <= self.rk4.tolerance
+        assert (
+            self.maximum_relative_defect is not None
+            and self.solve_tolerance is not None
+        )
         return self.maximum_relative_defect <= self.solve_tolerance
 
     @property
@@ -87,9 +95,19 @@ class AccuracyReport:
         lines.append(f"Output change target {self.output_tolerance:g} per check")
         if self.bath_converged is False:
             lines.append("Bath expansion unresolved")
-        lines.append(
-            f"Krylov relative defect {self.maximum_relative_defect:.4g} (target {self.solve_tolerance:g})"
-        )
+        if self.rk4 is not None:
+            r = self.rk4
+            lines.append(
+                f"RK4 estimated error {r.estimated_error:.4g} (target {r.tolerance:g}, {r.accepted} accepted, {r.rejected} rejected)"
+            )
+        else:
+            assert (
+                self.maximum_relative_defect is not None
+                and self.solve_tolerance is not None
+            )
+            lines.append(
+                f"Krylov relative defect {self.maximum_relative_defect:.4g} (target {self.solve_tolerance:g})"
+            )
         return "\n".join(lines)
 
 
@@ -130,6 +148,7 @@ def refine(plan: DQMEPlan, policy: AccuracyPolicy) -> DQMEResult:
             policy.order_limit is not None
             and order < policy.order_limit
             and (not history or history[-1].change > 10 * policy.output_tolerance)
+            and not trial.problem.drives
             and has_live_inputs(trial.problem)
         )
         if probe:
@@ -147,7 +166,7 @@ def refine(plan: DQMEPlan, policy: AccuracyPolicy) -> DQMEResult:
         else:
             result = run(trial)
         report = result.convergence
-        assert report is not None and result.maximum_relative_defect is not None
+        assert report is not None
         if policy.order_limit is None:
             break
         tier = report.selected_tier
@@ -199,7 +218,6 @@ def refine(plan: DQMEPlan, policy: AccuracyPolicy) -> DQMEResult:
         started = time.perf_counter()
         result = run(selected)
         report = replace(report, replay_seconds=time.perf_counter() - started)
-    assert result.maximum_relative_defect is not None
     accuracy = AccuracyReport(
         policy.output_tolerance,
         policy.automatic_baths,
@@ -207,7 +225,8 @@ def refine(plan: DQMEPlan, policy: AccuracyPolicy) -> DQMEResult:
         bath_ok,
         report.converged,
         result.maximum_relative_defect,
-        result.plan.problem.solve_tolerance,
+        result.plan.problem.solve_tolerance if result.rk4 is None else None,
+        result.rk4,
     )
     return replace(
         result,

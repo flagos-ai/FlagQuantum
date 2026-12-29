@@ -148,8 +148,10 @@ class DQME:
     """Total-tier solver for an OpenQuantumSystem.
 
     DQME(tolerance=...) coordinates thermal expansion, hierarchy depth and
-    Krylov accuracy for static direct trajectories. order_limit bounds the
-    adaptive Padé expansion of unprepared Drude-Lorentz baths.
+    integration accuracy. Static Hamiltonians default to Krylov exponential
+    propagation and drives select adaptive RK4. Set integrator="runge-kutta"
+    to request adaptive RK4 explicitly. order_limit bounds the adaptive
+    Padé expansion of unprepared Drude-Lorentz baths.
 
     For direct evolution, max_tier="auto" compares successive trajectories
     using an absolute tolerance (default 1e-6) up to tier_limit (default 16).
