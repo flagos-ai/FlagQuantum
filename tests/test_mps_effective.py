@@ -10,10 +10,19 @@ import torch
 from benchmarks.runners.tn import mps_effective
 from flagquantum.algorithms.many_body.spin import transverse_field_ising
 from flagquantum.algorithms.primitives.hamiltonian import Hamiltonian, pauli_term
-from flagquantum.simulation.mps.effective import effective_hamiltonian
+from flagquantum.simulation.mps.effective import (
+    _bind_two_site,
+    centered_dmrg_actions,
+    effective_hamiltonian,
+)
 from flagquantum.simulation.mps.mpo import MPOEnvironment, local_mpo
 from flagquantum.simulation.mps.state import MPSState
-from flagquantum.simulation.numerics.matrix_free.lanczos import lowest_ritz_pair
+from flagquantum.simulation.numerics.matrix_free.lanczos import (
+    _cuda_step,
+    _exclude_ritz_check,
+    _reorthogonalize,
+    lowest_ritz_pair,
+)
 
 pytestmark = pytest.mark.unit
 
@@ -67,6 +76,154 @@ def test_local_projection(start: int, width: int, device: str) -> None:
     assert (
         action(pair.vector) - pair.value * pair.vector
     ).norm().item() == pytest.approx(pair.residual)
+
+
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+def test_packed_two_site_action_reuses_asymmetric_operands(dtype: torch.dtype) -> None:
+    gen = torch.Generator().manual_seed(1727)
+
+    def rand(*shape: int) -> torch.Tensor:
+        return torch.randn(shape, dtype=dtype, generator=gen)
+
+    left = rand(3, 2, 3).transpose(0, 2)
+    right = rand(7, 4, 7).transpose(0, 2)
+    first = rand(2, 5, 2, 2)
+    second = rand(5, 4, 2, 2)
+    apply = _bind_two_site(left, first, second, right)
+    for theta in (rand(3, 2, 2, 7), rand(7, 2, 2, 3).transpose(0, 3)):
+        # Different einsum paths can accumulate different complex64 rounding
+        # errors. Round the independent reference only after contraction.
+        expected = torch.einsum(
+            "alc,lmpq,mrij,srd,cqjd->apis",
+            *(x.to(torch.complex128) for x in (left, first, second, right, theta)),
+        ).to(dtype)
+        torch.testing.assert_close(apply(theta), expected)
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
+def test_cuda_bound_action_respects_grad_mode_and_offset() -> None:
+    gen = torch.Generator().manual_seed(1727)
+    psi = torch.randn(16, dtype=torch.complex128, generator=gen).cuda()
+    state = MPSState.from_statevector(psi / psi.norm(), 4)
+    state.move_orthogonality_center(1)
+    cores, _ = local_mpo([(0.75, ((1, "y"), (2, "x")))], 4, psi)
+    cores[1].requires_grad_()
+    env = MPOEnvironment(state.tensors, cores)
+    theta = (
+        torch.randn(2, 2, 2, 2, dtype=psi.dtype, generator=gen).cuda().transpose(1, 2)
+    )
+    ref = effective_hamiltonian(env, 1, 2)
+    with torch.no_grad():
+        apply = effective_hamiltonian(env, 1, 2, offset=0.5)
+        for x in (theta, theta.conj()):
+            torch.testing.assert_close(apply(x), ref(x) + 0.5 * x)
+    expected = torch.autograd.grad(ref(theta).real.sum(), cores[1])[0]
+    actual = torch.autograd.grad(apply(theta).real.sum(), cores[1])[0]
+    torch.testing.assert_close(actual, expected)
+
+
+@pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
+def test_packed_lanczos_checks_preserve_thresholds(dtype: torch.dtype) -> None:
+    # Exercise the same packing and scalar comparisons on CPU-only CI.
+    scale = torch.tensor(0.75, dtype=dtype)
+    eps = torch.finfo(dtype).eps
+    threshold = eps * scale
+    above = torch.nextafter(threshold, torch.ones_like(scale))
+    alpha = torch.complex(scale, 64 * threshold)
+    assert _cuda_step(alpha, threshold, scale, eps) == (
+        True,
+        threshold.item(),
+        scale.item(),
+    )
+    assert not _cuda_step(alpha, above, scale, eps)[0]
+    assert not _cuda_step(scale, above, scale, eps)[0]
+    invalid = torch.complex(scale, 64 * above)
+    with pytest.raises(ValueError, match="Hermitian"):
+        _cuda_step(invalid, threshold, scale, eps)
+    for beta, norm in [(threshold * torch.nan, scale), (threshold, scale * torch.inf)]:
+        with pytest.raises(ValueError, match="Non-finite"):
+            _cuda_step(invalid, beta, norm, eps)
+
+
+@pytest.mark.parametrize("scale", [1e-80, 1.0, 1e80])
+def test_tridiagonal_screen_never_excludes_a_passing_ritz_vector(scale: float) -> None:
+    gen = torch.Generator().manual_seed(173)
+    for n in (2, 3, 8, 16, 32, 64):
+        for spread in (0, 3, 12):
+            diagonal = scale * torch.rand(n, generator=gen, dtype=torch.float64)
+            beta = scale * 10 ** (
+                -spread * torch.rand(n, generator=gen, dtype=torch.float64)
+            )
+            tri = diagonal.diag() + beta[:-1].diag(1) + beta[:-1].diag(-1)
+            _, vectors = torch.linalg.eigh(tri)
+            estimate = (beta[-1] * vectors[-1, 0].abs()).item()
+            assert not _exclude_ritz_check(diagonal.tolist(), beta.tolist(), estimate)
+            tol = 1e-10 * scale
+            if _exclude_ritz_check(diagonal.tolist(), beta.tolist(), tol):
+                assert estimate > tol
+    assert _exclude_ritz_check([0.0] * 4, [scale] * 4, 1e-10 * scale)
+
+
+def test_tridiagonal_screen_defers_uncertain_cases() -> None:
+    for beta in ([1.0], [0.0, 1.0], [1.0, 0.0], [1e-15, 1.0], [1.0] * 65):
+        assert not _exclude_ritz_check([1.0] * len(beta), beta, 1e-12)
+    for scale in (1e-200, 1e200):
+        assert not _exclude_ritz_check([0.0, 0.0], [scale, scale], scale * 1e-12)
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
+def test_cuda_screen_preserves_final_projection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sizes: list[int] = []
+    eigh = torch.linalg.eigh
+
+    def record(matrix: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        sizes.append(matrix.shape[0])
+        return eigh(matrix)
+
+    monkeypatch.setattr(torch.linalg, "eigh", record)
+    diagonal = torch.arange(8, device="cuda", dtype=torch.float64)
+    pair = lowest_ritz_pair(
+        diagonal.mul, torch.ones_like(diagonal), max_iterations=4, tolerance=1e-12
+    )
+    assert sizes == [4]
+    assert pair.iterations == 4 and not pair.converged
+    residual = diagonal * pair.vector - pair.value * pair.vector
+    assert pair.residual == pytest.approx(residual.norm().item())
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+def test_large_cuda_reorthogonalization(dtype: torch.dtype) -> None:
+    gen = torch.Generator(device="cuda").manual_seed(173)
+    active = torch.randn(64, 65536, device="cuda", dtype=dtype, generator=gen) / 256
+    w = torch.randn(65536, device="cuda", dtype=dtype, generator=gen)
+    expected = w
+    for _ in range(2):
+        expected = expected - (active.conj() @ expected) @ active
+    torch.testing.assert_close(_reorthogonalize(active, w), expected)
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
+def test_cuda_single_iteration_checks_residual_without_eigh(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def unexpected_eigh(matrix: torch.Tensor) -> None:
+        pytest.fail("A scalar projection does not require eigendecomposition.")
+
+    monkeypatch.setattr(torch.linalg, "eigh", unexpected_eigh)
+    diagonal = torch.tensor([1.0, 3.0], dtype=torch.complex128, device="cuda")
+    pair = lowest_ritz_pair(
+        diagonal.mul, torch.ones_like(diagonal), max_iterations=1, tolerance=1e-10
+    )
+    assert not pair.converged and pair.iterations == 1
+    assert pair.value == pytest.approx(2.0)
+    assert pair.residual == pytest.approx(1.0)
+    invariant = lowest_ritz_pair(
+        diagonal.mul, diagonal.new_tensor([0, 1]), max_iterations=2, tolerance=1e-10
+    )
+    assert invariant.converged and invariant.value == 3.0
 
 
 @pytest.mark.parametrize(
@@ -171,3 +328,48 @@ def test_invalid_window_and_tensor_are_rejected() -> None:
         effective_hamiltonian(env, 0, 1)(site)
     with pytest.raises(ValueError, match="single MPS"):
         effective_hamiltonian(MPOEnvironment([site.expand(2, -1, -1, -1)], cores), 0, 1)
+
+
+@pytest.mark.parametrize("start", [0, 1, 2])
+def test_centered_actions_preserve_noncanonical_overlaps(start: int) -> None:
+    generator = torch.Generator().manual_seed(823)
+    bonds = [1, 2, 3, 2, 1]
+    sites = [
+        torch.randn(1, a, 2, b, dtype=torch.complex64, generator=generator) / 2
+        for a, b in zip(bonds[:-1], bonds[1:], strict=True)
+    ]
+    terms = [(0.7, ((0, "y"),)), (-1.3, ((3, "x"),))]
+    terms.extend([(1.0, ((i, "z"), (i + 1, "y"))) for i in range(3)])
+    cores, _ = local_mpo(terms, 4, sites[0].to(torch.complex128))
+    env = MPOEnvironment(sites, cores)
+    left, right = env.outside(start, start + 2)
+    saved = left.clone(), right.clone()
+    shift = (left[0, 0, -1, 0].real if start else 0.0) + (
+        right[0, 0, 0, 0].real if start < 2 else 0.0
+    )
+    apply, verify = centered_dmrg_actions(env, start)
+    reference = effective_hamiltonian(env, start, 2)
+    x = torch.randn(
+        bonds[start], 2, 2, bonds[start + 2], dtype=torch.complex64, generator=generator
+    )
+    expected = reference(x.to(torch.complex128)) - shift * x.to(torch.complex128)
+    torch.testing.assert_close(verify(x.to(torch.complex128)), expected)
+    torch.testing.assert_close(
+        apply(x), expected.to(torch.complex64), atol=2e-6, rtol=2e-6
+    )
+    torch.testing.assert_close((left, right), saved, atol=0, rtol=0)
+
+
+def test_rounded_operator_cannot_certify_a_ritz_pair() -> None:
+    diagonal = torch.tensor([1.0, 1.0 + 2e-8], dtype=torch.float64)
+    pair = lowest_ritz_pair(
+        lambda x: diagonal.float() * x,
+        torch.ones(2, dtype=torch.float32),
+        verify=lambda x: diagonal * x,
+        max_iterations=2,
+        tolerance=1e-10,
+    )
+    assert not pair.converged
+    assert pair.vector.dtype == torch.float32
+    assert pair.value == pytest.approx(1.0 + 1e-8, abs=1e-14)
+    assert pair.residual == pytest.approx(1e-8, abs=1e-14)
