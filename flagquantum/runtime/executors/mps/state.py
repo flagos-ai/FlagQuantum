@@ -90,6 +90,67 @@ def validate_mps_ownership(
     return normalized
 
 
+def _snapshot_site_blocks(
+    tensors: Mapping[int, torch.Tensor],
+    sites: list[int],
+    device: torch.device,
+    dtype: torch.dtype,
+) -> tuple[dict[int, torch.Tensor], dict[int, tuple[int, int, int, int]]] | None:
+    """Snapshot distinct, dense reverse inputs as bounded blocks of disjoint rows."""
+    first = tensors[sites[0]]
+    if type(first) is not torch.Tensor or first.ndim != 4:
+        return None
+    batch = first.shape[0]
+    shapes: dict[int, tuple[int, int, int, int]] = {}
+    groups: list[list[torch.Tensor]] = []
+    previous: torch.Tensor | None = None
+    dims: tuple[int, int, int, int] | None = None
+    limit = 0
+    for q in sites:
+        t = tensors[q]
+        if (
+            type(t) is not torch.Tensor
+            or t is previous
+            or t.device != device
+            or t.dtype != dtype
+            or not t.is_contiguous()
+        ):
+            return None
+        shape = t.shape
+        if dims is None or shape != dims:
+            if len(shape) != 4 or shape[0] != batch or shape[2] != 2:
+                return None
+            dims = (batch, shape[1], 2, shape[3])
+            # One remaining row retains its whole block. Bound each block
+            # to 1 MiB and the shard to 8 MiB even for sparse survivors.
+            site_bytes = t.nbytes
+            limit = min(32, (1 << 20) // max(1, site_bytes))
+            if limit < 8 or site_bytes * len(sites) > 8 << 20:
+                return None
+            groups.append([])
+        elif len(groups[-1]) >= limit:
+            groups.append([])
+        shapes[q] = dims
+        groups[-1].append(t)
+        previous = t
+
+    local: dict[int, torch.Tensor] = {}
+    start = 0
+    for group in groups:
+        stop = start + len(group)
+        if len(group) >= 8:
+            # Stack copies the inputs. Replay replaces whole sites, so
+            # disjoint rows of this private allocation need no further clone.
+            with torch.no_grad():
+                rows = torch.stack(group).detach().unbind()
+            local.update(zip(sites[start:stop], rows, strict=True))
+        else:
+            for index, tensor in enumerate(group, start):
+                local[sites[index]] = tensor.detach().clone()
+        start = stop
+    return local, shapes
+
+
 def _clone_rank_owned_initial_tensors(
     initial_tensors: Mapping[int, torch.Tensor],
     *,
@@ -105,12 +166,23 @@ def _clone_rank_owned_initial_tensors(
             f"rank {rank} initial MPS qubits differ: expected {sorted(expected)}, "
             f"received {sorted(actual)}"
         )
+    ordered = sorted(expected)
+    if (
+        _share_readonly_runs
+        and type(initial_tensors) is dict
+        and len(ordered) >= 32
+        and device.type in ("cpu", "cuda")
+        and dtype in (torch.complex64, torch.complex128)
+    ):
+        snapshot = _snapshot_site_blocks(initial_tensors, ordered, device, dtype)
+        if snapshot is not None:
+            return snapshot
     local: dict[int, torch.Tensor] = {}
     shapes: dict[int, tuple[int, int, int, int]] = {}
     batch_size: int | None = None
     previous: torch.Tensor | None = None
     previous_site = -1
-    for qubit in sorted(expected):
+    for qubit in ordered:
         tensor = initial_tensors[qubit]
         # Reverse replay replaces sites and leaves their input storage intact.
         # Snapshot each repeated object once, never key by shape or data pointer.

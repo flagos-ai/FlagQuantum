@@ -219,3 +219,75 @@ def test_shape_frames_reject_missing_tail() -> None:
     frames = state._shape_frame(dict.fromkeys(range(255), (2, 1, 2, 1)))
     with pytest.raises(MPSReverseContractError, match="cover every qubit"):
         state._expand_shape_frames(frames, 256)
+
+
+@pytest.mark.parametrize("device_name", ["cpu", "cuda"])
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+def test_block_snapshots_are_private_and_ordered(
+    device_name: str, dtype: torch.dtype
+) -> None:
+    from flagquantum.runtime.executors.mps.state import (
+        _clone_rank_owned_initial_tensors,
+    )
+
+    if device_name == "cuda" and not torch.cuda.is_available():
+        pytest.skip("CUDA is required")
+    data = torch.randn(
+        48, 2, 4, 2, 4, dtype=dtype, device=device_name, requires_grad=True
+    )
+    source = {q: data[q].conj() if q % 2 else data[q] for q in reversed(range(48))}
+    reference = {q: t.detach().clone() for q, t in source.items()}
+    local, shapes = _clone_rank_owned_initial_tensors(
+        source,
+        expected=set(source),
+        rank=0,
+        device=data.device,
+        dtype=dtype,
+        _share_readonly_runs=True,
+    )
+    assert list(local) == list(range(48))
+    assert shapes == dict.fromkeys(source, (2, 4, 2, 4))
+    assert len({v.data_ptr() for v in local.values()}) == 48
+    assert len({v.untyped_storage().data_ptr() for v in local.values()}) == 2
+    with torch.no_grad():
+        data.zero_()
+    for q, value in local.items():
+        assert not value.requires_grad
+        torch.testing.assert_close(value, reference[q], atol=0, rtol=0)
+    local[0].zero_()
+    torch.testing.assert_close(local[1], reference[1], atol=0, rtol=0)
+
+
+def test_block_snapshots_bound_storage_and_keep_repeated_and_mutable_paths() -> None:
+    from flagquantum.runtime.executors.mps.state import (
+        _clone_rank_owned_initial_tensors,
+    )
+
+    def snapshot(share: bool) -> dict[int, torch.Tensor]:
+        return _clone_rank_owned_initial_tensors(
+            source,
+            expected=set(source),
+            rank=0,
+            device=torch.device("cpu"),
+            dtype=torch.complex64,
+            _share_readonly_runs=share,
+        )[0]
+
+    source = {q: torch.zeros(2, 64, 2, 64, dtype=torch.complex64) for q in range(35)}
+    local = snapshot(True)
+    assert max(t.untyped_storage().nbytes() for t in local.values()) == 1 << 20
+    assert len({t.untyped_storage().data_ptr() for t in local.values()}) == 7
+    assert len({t.untyped_storage().data_ptr() for t in snapshot(False).values()}) == 35
+    original = source
+    source = {q: torch.zeros_like(original[0]) for q in range(65)}
+    assert len({t.untyped_storage().data_ptr() for t in snapshot(True).values()}) == 65
+    source = original
+    source[33] = source[32]
+    local = snapshot(True)
+    assert local[32] is local[33]
+    source[33] = source[32].transpose(1, 3)
+    local = snapshot(True)
+    assert local[33].stride() == source[33].stride()
+    source[33] = torch.zeros(2, 64, 3, 64, dtype=torch.complex64)
+    with pytest.raises(MPSReverseContractError, match="tensor 33"):
+        snapshot(True)
