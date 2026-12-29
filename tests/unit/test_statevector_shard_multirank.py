@@ -105,7 +105,10 @@ def test_two_node_layout_uses_all_rank_bits(world, bits):
 
 
 @pytest.mark.parametrize("size", [4, 8])
-def test_alternating_rank_controls(size):
+@pytest.mark.parametrize("mode", ["auto", "0"])
+def test_alternating_rank_controls(size, mode, monkeypatch):
+    monkeypatch.setenv("FQ_STATEVECTOR_JOINT_EXCHANGE", mode)
+    monkeypatch.delenv("FQ_STATEVECTOR_RANK_COSTS", raising=False)
     c = fq.Circuit(24)
     for j in range(4):
         for w in range(24):
@@ -117,7 +120,15 @@ def test_alternating_rank_controls(size):
     assert {s.sharded_physical_qubit for s in plan.swaps} == set(
         range(24 - plan.rank_bits, 24)
     )
-    assert all(s.local_physical_qubit == 0 for s in plan.swaps)
+    if size == 4 and mode == "auto":
+        # Two distinct local axes move together once per layer.
+        assert len({s.before_instruction for s in plan.swaps}) == 4
+        for a, b in zip(plan.swaps[::2], plan.swaps[1::2], strict=True):
+            assert a.before_instruction == b.before_instruction
+            assert {a.local_physical_qubit, b.local_physical_qubit} == {0, 1}
+            assert {a.sharded_physical_qubit, b.sharded_physical_qubit} == {22, 23}
+    else:
+        assert all(s.local_physical_qubit == 0 for s in plan.swaps)
 
 
 def test_cached_rotated_layout_replays_current_parameters(monkeypatch):
