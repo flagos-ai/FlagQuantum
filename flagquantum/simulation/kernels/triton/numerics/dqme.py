@@ -53,6 +53,49 @@ def _accumulate(
 
 
 @jit
+def _accumulate_rows(
+    out: tl.tensor,
+    left: tl.tensor,
+    right: tl.tensor,
+    offsets: tl.tensor,
+    sources: tl.tensor,
+    weights: tl.tensor,
+    rows: tl.tensor,
+    width: tl.constexpr,
+    tile: tl.constexpr,
+    batch: tl.constexpr,
+) -> None:
+    # Neighboring CSR rows share a warp, but keep their original edge order.
+    row = tl.program_id(0) * batch + tl.arange(0, batch)
+    valid = row < rows
+    columns = 2 * tl.arange(0, tile)[None, :]
+    mask = valid[:, None] & (columns < 2 * width)
+    dest = 2 * row[:, None] * width + columns
+    re = tl.load(out + dest, mask, 0.0)
+    im = tl.load(out + dest + 1, mask, 0.0)
+    start = tl.load(offsets + row, valid, 0)
+    stop = tl.load(offsets + row + 1, valid, 0)
+    for step in range(tl.max(stop - start, axis=0)):
+        i = start + step
+        active = i < stop
+        src = tl.load(sources + i, active, 0)
+        k = 2 * src[:, None] * width + columns
+        a = tl.load(weights + 4 * i, active, 0.0)[:, None]
+        b = tl.load(weights + 4 * i + 1, active, 0.0)[:, None]
+        c = tl.load(weights + 4 * i + 2, active, 0.0)[:, None]
+        d = tl.load(weights + 4 * i + 3, active, 0.0)[:, None]
+        read = active[:, None] & mask
+        x = tl.load(left + k, read, 0.0)
+        y = tl.load(left + k + 1, read, 0.0)
+        u = tl.load(right + k, read, 0.0)
+        v = tl.load(right + k + 1, read, 0.0)
+        re += a * x - b * y + c * u - d * v
+        im += a * y + b * x + c * v + d * u
+    tl.store(out + dest, re, mask)
+    tl.store(out + dest + 1, im, mask)
+
+
+@jit
 def _adjoint(
     grad: tl.tensor,
     left: tl.tensor,
@@ -102,17 +145,32 @@ def _launch(
     weights: torch.Tensor,
 ) -> torch.Tensor:
     width = out.numel() // len(out)
-    _accumulate[(len(out),)](
+    tile = triton.next_power_of_2(width)
+    # Keep enough independent programs when a rank owns few rows.
+    rows = len(out)
+    if rows >= 16384:
+        limit = 8
+    elif rows >= 8192:
+        limit = 4
+    elif rows >= 2048:
+        limit = 2
+    else:
+        limit = 1
+    batch = min(limit, 32 // tile)
+    args = (
         torch.view_as_real(out),
         torch.view_as_real(left),
         torch.view_as_real(right),
         offsets,
         sources,
         torch.view_as_real(weights),
-        width,
-        triton.next_power_of_2(width),
-        num_warps=1 if width <= 64 else 4,
     )
+    if batch >= 2:
+        _accumulate_rows[(triton.cdiv(rows, batch),)](
+            *args, rows, width, tile, batch, num_warps=1
+        )
+    else:
+        _accumulate[(rows,)](*args, width, tile, num_warps=1 if width <= 64 else 4)
     return out
 
 

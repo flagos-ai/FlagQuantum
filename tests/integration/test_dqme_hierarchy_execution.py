@@ -451,3 +451,49 @@ def test_cuda_direct_csr_and_storage_fallback():
             torch.testing.assert_close(
                 result.checkpoint(float(t)).blocks, ref, atol=1e-11, rtol=0
             )
+
+
+@pytest.mark.gpu
+@pytest.mark.triton
+@pytest.mark.skipif(
+    not torch.cuda.is_available() or torch.version.cuda is None,
+    reason="requires NVIDIA CUDA",
+)
+@pytest.mark.parametrize("width", [4, 8, 9, 16, 36])
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+def test_csr_ragged_rows_and_partial_warp(width, dtype):
+    pytest.importorskip("triton")
+    from flagquantum.simulation.kernels.triton.numerics.dqme import accumulate
+
+    rng = torch.Generator(device="cuda").manual_seed(19)
+
+    def sample(*shape):
+        return torch.randn(
+            *shape, dtype=dtype, device="cuda", generator=rng, requires_grad=True
+        )
+
+    n = 16387 if width == 4 else 8195
+    count = torch.arange(n, device="cuda") % 7
+    count[:16] = 0
+    count[-3:] = torch.tensor([0, 17, 1], device="cuda")
+    offsets = torch.cat((count.new_zeros(1), count.cumsum(0)))
+    rows = torch.arange(n, device="cuda").repeat_interleave(count)
+    src = torch.randint(n + 2, (len(rows),), generator=rng, device="cuda")
+    x, left, right, w = (
+        sample(n, width),
+        sample(n + 2, width),
+        sample(n + 2, width),
+        sample(len(rows), 2),
+    )
+    expected = x.index_add(0, rows, left[src] * w[:, :1] + right[src] * w[:, 1:])
+    actual = accumulate(x, left, right, offsets, src, w, rows)
+    tol = 5e-5 if dtype == torch.complex64 else 1e-11
+    torch.testing.assert_close(actual, expected, atol=tol, rtol=tol)
+    seed = sample(n, width).detach()
+    args = (x, left, right, w)
+    torch.testing.assert_close(
+        torch.autograd.grad(actual, args, seed),
+        torch.autograd.grad(expected, args, seed),
+        atol=tol,
+        rtol=tol,
+    )
