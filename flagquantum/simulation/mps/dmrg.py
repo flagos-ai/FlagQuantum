@@ -113,7 +113,8 @@ def _normalize(tensor: torch.Tensor) -> torch.Tensor:
     norm = torch.linalg.vector_norm(tensor)
     if not 0 < float(norm) < math.inf:
         raise ValueError("Invalid DMRG center norm.")
-    return tensor / norm
+    result: torch.Tensor = tensor / norm
+    return result
 
 
 def _initialize(
