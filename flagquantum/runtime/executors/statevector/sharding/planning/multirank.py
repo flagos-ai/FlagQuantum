@@ -97,15 +97,15 @@ class _Dependencies:
 
     @cached_property
     def crossing_masks(self) -> tuple[int, ...]:
-        """Mark the last blocker per wire that defeats each relaxed budget."""
+        """Mark the last blocker per qubit that defeats each relaxed budget."""
         last = _last_blockers(self.blocking_uses)
         if not last:
             return ()
         masks = [last]
         pending = self.blocking_uses.copy()
-        # A suffix cannot finish in one step if it blocks every wire.
+        # A suffix cannot finish in one step if it blocks every qubit.
         # For another step, a blocker still fails if its cone contains
-        # every marker of the previous budget. Blockers on one wire have
+        # every marker of the previous budget. Blockers on one qubit have
         # nested cones, so scan backwards and never revisit a success.
         for _ in range(1, _MAX_HOST_STEPS):
             mask = 0
@@ -117,7 +117,7 @@ class _Dependencies:
                         break
                     uses ^= 1 << index
                 if not uses:
-                    # This wire can now finish every suffix.
+                    # This qubit can now finish every suffix.
                     return tuple(masks)
                 pending[wire] = uses
             masks.append(mask)
@@ -220,9 +220,9 @@ def _host_candidates(
 
 
 def _last_blockers(blocking_uses: list[int]) -> int:
-    """Mark the last blocking gate per wire, or return zero for an idle wire."""
-    # A cone containing any blocker on a wire includes its last blocker,
-    # even when controls commute. One gate may block multiple wires.
+    """Mark the last blocking gate per qubit, or return zero for an idle qubit."""
+    # A cone containing any blocker on a qubit includes its last blocker,
+    # even when controls commute. One gate may block multiple qubits.
     mask = 0
     for pending in blocking_uses:
         if not pending:
@@ -319,7 +319,7 @@ def _host_routes(
             transfers_left=crossings - 1 if lookahead else None,
         )
         if path is None and lookahead and allow_replacement:
-            # A local tie can consume the only viable next host wire.
+            # A local tie can consume the only viable next host qubit.
             # Retry once, preserving long free prefixes for host swaps.
             path = _extend_host_route(
                 graph,
@@ -343,9 +343,9 @@ def _host_routes(
 
 
 def _can_reduce_crossings(graph: _Dependencies, frontier: set[int], steps: int) -> bool:
-    # Relax local rank constraints, allowing any host wire at each step.
+    # Relax local rank constraints, allowing any host qubit at each step.
     # Every suffix here is a union of cones. A missing marker means the
-    # corresponding wire has passed all blockers that exceed this budget.
+    # corresponding qubit has passed all blockers that exceed this budget.
     if steps <= 0 or not frontier:
         return False
     steps = min(steps, _MAX_HOST_STEPS)
