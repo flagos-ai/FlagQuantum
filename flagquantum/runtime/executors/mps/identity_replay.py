@@ -187,6 +187,29 @@ def _private_outputs_allowed(environment: torch.Tensor, site: torch.Tensor) -> b
     )
 
 
+def _batched_cpu_run(
+    environment: torch.Tensor, sites: list[torch.Tensor], from_right: bool
+) -> torch.Tensor:
+    """Prepare the two matrix views once for an ordered block of small sites."""
+    batch, left, physical, right = sites[0].shape
+    packed = torch.stack(sites)
+    columns = packed.view(len(sites), batch, left, physical * right)
+    rows = packed.view(len(sites), batch, left * physical, right)
+    if from_right:
+        for bra, ket in zip(
+            rows.conj_physical().unbind(), columns.mT.unbind(), strict=True
+        ):
+            carried = torch.bmm(bra, environment)
+            environment = torch.bmm(carried.view(batch, left, physical * right), ket)
+    else:
+        for bra, ket in zip(
+            rows.conj_physical().mT.unbind(), columns.unbind(), strict=True
+        ):
+            carried = torch.bmm(environment, ket)
+            environment = torch.bmm(bra, carried.view(batch, left * physical, right))
+    return environment
+
+
 def transfer_identity_run(
     environment: torch.Tensor, sites: list[torch.Tensor], *, from_right: bool
 ) -> torch.Tensor:
@@ -217,6 +240,23 @@ def transfer_identity_run(
             return environment
         shape = first.shape
         _, left, physical, right = shape
+        # Limit each packed operand to 256 KiB. Keep the original bmm
+        # reduction order and strides, including at small bond dimensions.
+        if (
+            shape[0] > 1
+            and left == right <= 16
+            and first.dtype in (torch.complex64, torch.complex128)
+            and first.numel() * first.element_size() * len(sites) <= 256 * 1024
+            and all(
+                type(site) is torch.Tensor
+                and site.shape == shape
+                and site.dtype == first.dtype
+                and site.is_contiguous()
+                and not site.requires_grad
+                for site in sites
+            )
+        ):
+            return _batched_cpu_run(environment, sites, from_right)
         if (
             environment.shape[0] == shape[0] == 1
             and left == right

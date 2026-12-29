@@ -689,3 +689,70 @@ def test_batched_identity_tiles_keep_derivatives_after_first_tile(
             torch.autograd.forward_ad.unpack_dual(result).tangent,
             torch.autograd.forward_ad.unpack_dual(expected).tangent,
         )
+
+
+@pytest.mark.parametrize("from_right", [False, True])
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+def test_distinct_cpu_scan_preserves_order_and_derivatives(
+    from_right: bool, dtype: torch.dtype, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from flagquantum.runtime.executors.mps import identity_replay as replay
+    from flagquantum.simulation.mps.observables import transfer_identity_environment
+
+    gen = torch.Generator().manual_seed(148)
+    sites = [torch.randn(2, 8, 2, 8, generator=gen, dtype=dtype) / 4 for _ in range(17)]
+    seed = torch.randn(2, 8, 8, generator=gen, dtype=dtype, requires_grad=True)
+    calls = []
+    packed = replay._batched_cpu_run
+
+    def record(
+        env: torch.Tensor, block: list[torch.Tensor], right: bool
+    ) -> torch.Tensor:
+        calls.append(len(block))
+        return packed(env, block, right)
+
+    monkeypatch.setattr(replay, "_batched_cpu_run", record)
+
+    def compare() -> tuple[torch.Tensor, torch.Tensor]:
+        ref = seed
+        for site in sites:
+            ref = transfer_identity_environment(ref, site, from_right=from_right)
+        actual = replay.transfer_identity_run(seed, sites, from_right=from_right)
+        torch.testing.assert_close(actual, ref, atol=0, rtol=0)
+        return actual, ref
+
+    actual, ref = compare()
+    torch.testing.assert_close(
+        torch.autograd.grad(actual.real.sum(), seed),
+        torch.autograd.grad(ref.real.sum(), seed),
+    )
+    with torch.autograd.forward_ad.dual_level():
+        sites[9] = torch.autograd.forward_ad.make_dual(
+            sites[9], torch.ones_like(sites[9])
+        )
+        actual, ref = compare()
+        torch.testing.assert_close(
+            torch.autograd.forward_ad.unpack_dual(actual).tangent,
+            torch.autograd.forward_ad.unpack_dual(ref).tangent,
+        )
+    sites[9].requires_grad_()
+    actual, ref = compare()
+    torch.testing.assert_close(
+        torch.autograd.grad(actual.real.sum(), sites[9]),
+        torch.autograd.grad(ref.real.sum(), sites[9]),
+    )
+    assert calls == [17, 17]
+
+
+@pytest.mark.parametrize("batch,expected", [(2, True), (3, False)])
+def test_distinct_cpu_scan_bounds_packed_storage(
+    batch: int, expected: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from flagquantum.runtime.executors.mps import identity_replay as replay
+
+    seed = torch.eye(16, dtype=torch.complex64).expand(batch, -1, -1)
+    sites = [torch.zeros(batch, 16, 2, 16, dtype=seed.dtype) for _ in range(32)]
+    sentinel = torch.ones_like(seed)
+    monkeypatch.setattr(replay, "_batched_cpu_run", lambda *args: sentinel)
+    result = replay.transfer_identity_run(seed, sites, from_right=True)
+    assert (result is sentinel) == expected
