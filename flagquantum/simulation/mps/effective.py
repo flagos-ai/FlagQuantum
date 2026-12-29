@@ -90,3 +90,53 @@ def effective_hamiltonian(
         return result + offset * theta if offset else result
 
     return apply
+
+
+def centered_dmrg_actions(
+    environment: MPOEnvironment, start: int
+) -> tuple[
+    Callable[[torch.Tensor], torch.Tensor], Callable[[torch.Tensor], torch.Tensor]
+]:
+    """Bind a complex64 iteration and complex128 check for a local_mpo pair.
+
+    Remove the extensive diagonal before rounding to single precision.
+    The completed left channel and unopened right channel propagate through
+    both local cores as identities. The opposite environments on these paths
+    are overlap matrices, which need not be exactly identity after truncation.
+    """
+    left, right = environment.outside(start, start + 2)
+    first, second = environment.cores[start : start + 2]
+    reference = _bind_two_site(left[0], first, second, right[0])
+    lhs, rhs = left[0].clone(), right[0].clone()
+    a, d = lhs.shape[0], rhs.shape[0]
+    eye_l = torch.eye(a, device=lhs.device, dtype=lhs.dtype)
+    eye_r = torch.eye(d, device=rhs.device, dtype=rhs.dtype)
+    # A boundary with just one channel has no external Hamiltonian.
+    u = lhs[0, -1, 0].real.clone() if start else lhs.real.new_zeros(())
+    v = (
+        rhs[0, 0, 0].real.clone()
+        if start + 2 < len(environment.sites)
+        else rhs.real.new_zeros(())
+    )
+    lhs[:, -1, :] -= u * eye_l
+    rhs[:, 0, :] -= v * eye_r
+    # Restore the nonidentity parts so the net shift is exactly (u + v) I.
+    left_overlap = (v * (lhs[:, 0, :] - eye_l)).to(torch.complex64)
+    right_overlap = (u * (rhs[:, -1, :] - eye_r)).to(torch.complex64)
+    packed = _bind_two_site(
+        lhs.to(torch.complex64),
+        first.to(torch.complex64),
+        second.to(torch.complex64),
+        rhs.to(torch.complex64),
+    )
+    shift = u + v
+
+    def apply(x: torch.Tensor) -> torch.Tensor:
+        left_term = left_overlap @ x.reshape(a, -1)
+        right_term = x.reshape(-1, d) @ right_overlap.T
+        return packed(x) + left_term.reshape_as(x) + right_term.reshape_as(x)
+
+    def verify(x: torch.Tensor) -> torch.Tensor:
+        return reference(x) - shift * x
+
+    return apply, verify

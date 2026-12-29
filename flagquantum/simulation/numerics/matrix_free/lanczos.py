@@ -97,11 +97,14 @@ def lowest_ritz_pair(
     *,
     max_iterations: int,
     tolerance: float,
+    verify: Callable[[torch.Tensor], torch.Tensor] | None = None,
 ) -> RitzPair:
     """Find the smallest Ritz value accessible from the supplied seed.
 
     Assumes a Hermitian action. Convergence measures the absolute residual
     against the original action, not overlap with a global ground state.
+    For single precision, verify may evaluate the same action in double
+    precision on the rounded candidate. The basis remains in the input dtype.
     On CUDA, double precision uses a tridiagonal bound to skip projected
     solves only when the residual estimate cannot pass the tolerance.
     Storage is at most max_iterations local vectors plus the projection.
@@ -123,25 +126,53 @@ def lowest_ritz_pair(
     count = min(max_iterations, initial.numel())
     basis = initial.new_empty((count, initial.numel()))
     basis[0] = initial.reshape(-1) / norm
-    tri = norm.new_zeros((count, count))
+    single = initial.dtype in (
+        torch.float32,
+        torch.complex64,
+    ) and initial.device.type in ("cpu", "cuda")
+    if verify is not None and not single:
+        raise ValueError(
+            "Double-precision verification requires a single-precision CPU or CUDA seed."
+        )
+    wide = torch.complex128 if initial.is_complex() else torch.float64
+    tri = norm.new_zeros((count, count), dtype=torch.float64 if single else norm.dtype)
     eps = torch.finfo(norm.dtype).eps
 
-    def action(x: torch.Tensor) -> torch.Tensor:
-        y = apply(x.reshape_as(initial))
-        if (
-            y.shape != initial.shape
-            or y.dtype != initial.dtype
-            or y.device != initial.device
-        ):
+    def action(x: torch.Tensor, *, checking: bool = False) -> torch.Tensor:
+        fn = verify if checking and verify is not None else apply
+        y = fn(x.reshape_as(initial))
+        if y.shape != initial.shape or y.dtype != x.dtype or y.device != initial.device:
             raise ValueError("Operator changed tensor shape, dtype or device.")
         return y.reshape(-1)
+
+    def assess(x: torch.Tensor, value: torch.Tensor) -> tuple[torch.Tensor, float]:
+        # Check the vector after rounding to the actual basis dtype, without
+        # subtracting nearly equal single-precision energies.
+        if single:
+            vector = x.to(wide)
+            applied = (
+                action(vector, checking=True)
+                if verify is not None
+                else action(x).to(wide)
+            )
+            value = torch.vdot(vector, applied).real / torch.vdot(vector, vector).real
+        else:
+            vector, applied = x, action(x)
+        residual = float(torch.linalg.vector_norm(applied - value * vector))
+        if not math.isfinite(residual):
+            raise ValueError("Non-finite Ritz residual.")
+        return value, residual
 
     couplings: list[float] = []
     diagonal: list[float] = []
     for j in range(count):
         q = basis[j]
         y = action(q)
-        alpha = torch.vdot(q, y)
+        if single:
+            q64 = q.to(wide)
+            alpha = torch.vdot(q64, y.to(wide)) / torch.vdot(q64, q64).real
+        else:
+            alpha = torch.vdot(q, y)
         tri[j, j] = alpha.real
         w = y - alpha.real * q
         if j:
@@ -175,12 +206,10 @@ def lowest_ritz_pair(
             if stop or bool(beta * coeff[-1].abs() <= tolerance):
                 x = coeff.to(initial.dtype) @ active
                 x = x / torch.linalg.vector_norm(x)
-                residual = float(torch.linalg.vector_norm(action(x) - values[0] * x))
-                if not math.isfinite(residual):
-                    raise ValueError("Non-finite Ritz residual.")
+                value, residual = assess(x, values[0])
                 if stop or residual <= tolerance:
                     return RitzPair(
-                        float(values[0]),
+                        float(value),
                         x.reshape_as(initial),
                         residual,
                         j + 1,

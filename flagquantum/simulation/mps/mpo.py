@@ -118,8 +118,15 @@ class MPOEnvironment:
             raise ValueError("Expected one MPO core per MPS site.")
         self.sites = sites
         self.cores = cores
-        self._left = [_boundary(sites[0])]
-        self._right = [_boundary(sites[-1])]
+        self._left = [_boundary(self._site(0))]
+        self._right = [_boundary(self._site(-1))]
+
+    def _site(self, i: int) -> torch.Tensor:
+        # Cast on demand so edits during a sweep remain visible to the cache.
+        site = self.sites[i]
+        if site.dtype == torch.complex64 and self.cores[i].dtype == torch.complex128:
+            return site.to(torch.complex128)
+        return site
 
     def invalidate(self, start: int, stop: int) -> None:
         """Discard exactly the environments intersecting [start, stop)."""
@@ -134,13 +141,19 @@ class MPOEnvironment:
             raise ValueError("Window outside the chain.")
         while len(self._left) <= start:
             i = len(self._left) - 1
-            self._left.append(_advance(self._left[-1], self.sites[i], self.cores[i]))
+            self._left.append(
+                _advance(
+                    self._left[-1],
+                    self._site(i),
+                    self.cores[i],
+                )
+            )
         while len(self._right) <= len(self.sites) - stop:
             i = len(self.sites) - len(self._right)
             self._right.append(
                 _advance(
                     self._right[-1],
-                    self.sites[i].transpose(1, 3),
+                    self._site(i).transpose(1, 3),
                     self.cores[i].transpose(0, 1),
                 )
             )

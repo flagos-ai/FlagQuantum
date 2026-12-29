@@ -272,3 +272,24 @@ def test_single_precision_measurements_match_normalized_dense_state() -> None:
     assert result.energy == pytest.approx(energy, abs=1e-12)
     assert result.energy_variance == pytest.approx(variance, abs=1e-12)
     assert sum(result.discarded_weights) > 0
+
+
+def test_single_precision_ising_residuals() -> None:
+    n = 16
+    result = fq.experimental.simulation.run_dmrg(
+        transverse_field_ising(n, field=0.7),
+        n_qubits=n,
+        max_bond=64,
+        max_sweeps=4,
+        dtype=torch.complex64,
+        cutoff=1e-6,
+        tolerance=1e-5,
+        local_tolerance=1e-5,
+    )
+    # Open-chain free-fermion ground energy.
+    chain = 0.7 * torch.eye(n, dtype=torch.float64) + torch.diag(torch.ones(n - 1), 1)
+    assert result.energy == pytest.approx(
+        -torch.linalg.svdvals(chain).sum().item(), abs=2e-6
+    )
+    assert result.converged and result.residual_history[-1] <= 1e-5
+    assert all(site.dtype == torch.complex64 for site in result.state.tensors)

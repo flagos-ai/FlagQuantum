@@ -10,7 +10,11 @@ import torch
 from benchmarks.runners.tn import mps_effective
 from flagquantum.algorithms.many_body.spin import transverse_field_ising
 from flagquantum.algorithms.primitives.hamiltonian import Hamiltonian, pauli_term
-from flagquantum.simulation.mps.effective import _bind_two_site, effective_hamiltonian
+from flagquantum.simulation.mps.effective import (
+    _bind_two_site,
+    centered_dmrg_actions,
+    effective_hamiltonian,
+)
 from flagquantum.simulation.mps.mpo import MPOEnvironment, local_mpo
 from flagquantum.simulation.mps.state import MPSState
 from flagquantum.simulation.numerics.matrix_free.lanczos import (
@@ -321,3 +325,48 @@ def test_invalid_window_and_tensor_are_rejected() -> None:
         effective_hamiltonian(env, 0, 1)(site)
     with pytest.raises(ValueError, match="single MPS"):
         effective_hamiltonian(MPOEnvironment([site.expand(2, -1, -1, -1)], cores), 0, 1)
+
+
+@pytest.mark.parametrize("start", [0, 1, 2])
+def test_centered_actions_preserve_noncanonical_overlaps(start: int) -> None:
+    generator = torch.Generator().manual_seed(823)
+    bonds = [1, 2, 3, 2, 1]
+    sites = [
+        torch.randn(1, a, 2, b, dtype=torch.complex64, generator=generator) / 2
+        for a, b in zip(bonds[:-1], bonds[1:], strict=True)
+    ]
+    terms = [(0.7, ((0, "y"),)), (-1.3, ((3, "x"),))]
+    terms.extend([(1.0, ((i, "z"), (i + 1, "y"))) for i in range(3)])
+    cores, _ = local_mpo(terms, 4, sites[0].to(torch.complex128))
+    env = MPOEnvironment(sites, cores)
+    left, right = env.outside(start, start + 2)
+    saved = left.clone(), right.clone()
+    shift = (left[0, 0, -1, 0].real if start else 0.0) + (
+        right[0, 0, 0, 0].real if start < 2 else 0.0
+    )
+    apply, verify = centered_dmrg_actions(env, start)
+    reference = effective_hamiltonian(env, start, 2)
+    x = torch.randn(
+        bonds[start], 2, 2, bonds[start + 2], dtype=torch.complex64, generator=generator
+    )
+    expected = reference(x.to(torch.complex128)) - shift * x.to(torch.complex128)
+    torch.testing.assert_close(verify(x.to(torch.complex128)), expected)
+    torch.testing.assert_close(
+        apply(x), expected.to(torch.complex64), atol=2e-6, rtol=2e-6
+    )
+    torch.testing.assert_close((left, right), saved, atol=0, rtol=0)
+
+
+def test_rounded_operator_cannot_certify_a_ritz_pair() -> None:
+    diagonal = torch.tensor([1.0, 1.0 + 2e-8], dtype=torch.float64)
+    pair = lowest_ritz_pair(
+        lambda x: diagonal.float() * x,
+        torch.ones(2, dtype=torch.float32),
+        verify=lambda x: diagonal * x,
+        max_iterations=2,
+        tolerance=1e-10,
+    )
+    assert not pair.converged
+    assert pair.vector.dtype == torch.float32
+    assert pair.value == pytest.approx(1.0 + 1e-8, abs=1e-14)
+    assert pair.residual == pytest.approx(1e-8, abs=1e-14)

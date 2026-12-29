@@ -22,14 +22,20 @@ values per sweep. The energy is the Rayleigh quotient
 `||(H - E) psi||² / <psi|psi>`. The solver never constructs the full
 statevector or Hamiltonian.
 
-The requested `dtype` controls the MPS and local solves, and is reported in
-`result.precision`. Energy and variance use `torch.complex128` on the same
-device, including when the MPS uses `torch.complex64`. The measurement MPO
-uses the original input coefficients. Site tensors are promoted one at a
-time. This reduces sensitivity to norm drift and accumulation error, at the
-cost of double-precision contractions and a double-precision QR sweep for
-the final variance. It cannot recover information lost to state truncation
-or limited precision in the local solves.
+The requested `dtype` controls MPS storage, truncation and the Lanczos basis.
+It is reported in `result.precision`. With `torch.complex64`, the solver
+accumulates the left and right environments in complex128. It removes a
+scalar identity shift from the local operator before casting to complex64
+for repeated contractions. This reduces cancellation on long chains.
+The shift leaves eigenvectors and residual norms unchanged.
+
+The projected eigensolve and Rayleigh quotients use double precision.
+The solver checks the rounded candidate vector against the original
+complex128 environments with the same scalar shift. The final energy
+and variance also use complex128 on the same device. This increases
+environment storage and verification cost. It cannot recover information
+lost during truncation. A tolerance below the attainable precision of
+the stored vector may prevent convergence.
 
 The stopping test requires consecutive sweep energies within the absolute
 `tolerance` and every local solve in the last sweep within `local_tolerance`.
