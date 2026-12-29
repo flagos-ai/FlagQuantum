@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import cmath
+import math
 from collections.abc import Callable
 
 import torch
@@ -298,11 +299,36 @@ def _resolve_mps_factorization_driver(
     return "gesvd", False
 
 
+def _checked_gram_statistics(
+    factors: tuple[torch.Tensor, torch.Tensor, torch.Tensor],
+    rank: int,
+    statistics: list[tuple[int, float | None, float]],
+) -> bool:
+    """Check a single capped split and read its diagnostics in one transfer."""
+    spectrum = factors[1]
+    gap = (spectrum[0, rank - 1] - spectrum[0, rank]).abs()
+    error = spectrum[:, rank:].square().sum(dim=-1)[0]
+    # aminmax propagates NaNs and exposes either sign of infinity. Check
+    # real and imaginary components directly to avoid magnitude overflow.
+    bounds: list[torch.Tensor] = []
+    for value in factors:
+        components = (
+            torch.view_as_real(value.resolve_conj()) if value.is_complex() else value
+        )
+        bounds.extend(torch.aminmax(components))
+    gap_value, error_value, *limits = torch.stack((gap, error, *bounds)).tolist()
+    if not all(math.isfinite(limit) for limit in limits):
+        return False
+    statistics.append((rank, gap_value, error_value))
+    return True
+
+
 def _gram_eigh_projected_svd(
     matrix: torch.Tensor,
     *,
     use_fp64: bool = False,
     rank_limit: int | None = None,
+    statistics: list[tuple[int, float | None, float]] | None = None,
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
     """Return an orthonormal left basis, spectrum, and projected right factor.
 
@@ -386,7 +412,16 @@ def _gram_eigh_projected_svd(
         singular.to(singular_dtype),
         right.to(output_dtype),
     )
-    if _all_tensors_finite(result):
+    if (
+        statistics is not None
+        and use_fp64
+        and factor_rank < full_rank
+        and matrix.ndim == 3
+        and matrix.shape[0] == 1
+    ):
+        if _checked_gram_statistics(result, factor_rank, statistics):
+            return result
+    elif _all_tensors_finite(result):
         return result
     if not use_fp64 and output_dtype in (torch.complex64, torch.float32):
         _GRAM_EIGH_STATS["fp64_retries"] += 1
@@ -593,6 +628,7 @@ def _split_pair_matrix(
                     matrix,
                     use_fp64=resolved_driver == "gram_eigh_fp64",
                     rank_limit=_projected_rank_limit(full_rank, config=config),
+                    statistics=statistics,
                 )
                 _GRAM_EIGH_STATS["selected"] += 1
                 if resolved_driver == "gram_eigh_fp64":

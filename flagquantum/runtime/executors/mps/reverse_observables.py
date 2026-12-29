@@ -20,6 +20,7 @@ from ....simulation.mps.observables import (
     mps_local_observable_adjoint,
     mps_z_field_local_scan,
     mps_z_field_pullback,
+    transfer_identity_environment,
     transfer_mps_operator_environment,
     transfer_mps_operator_right_environment,
 )
@@ -60,6 +61,7 @@ def _scan_pauli_sites(
     environment: torch.Tensor,
     *,
     from_right: bool,
+    identity: torch.Tensor | None,
 ) -> tuple[torch.Tensor, dict[int, torch.Tensor]]:
     """Store only the incoming environments needed for local adjoints."""
     saved = {}
@@ -73,7 +75,11 @@ def _scan_pauli_sites(
                 saved[wire] = environment
             site = state.local_tensors[wire]
             operator = operators[wire]
-            if from_right:
+            if operator is identity:
+                environment = transfer_identity_environment(
+                    environment, site, from_right=from_right
+                )
+            elif from_right:
                 environment = transfer_mps_operator_right_environment(
                     site, operator, environment
                 )
@@ -102,6 +108,7 @@ def mps_expectation_and_adjoints(
     local_adjoint_qubits = requested_adjoint_qubits.intersection(state.local_tensors)
     operators = {}
     cache: dict[str, torch.Tensor] = {}
+    identity = None
     for qubit in state.local_tensors:
         name = str(observable.get(qubit, "i")).lower()
         if name not in cache:
@@ -109,6 +116,17 @@ def mps_expectation_and_adjoints(
             if not isinstance(matrix, torch.Tensor):
                 raise ValueError(f"observable {name!r} requires a fixed gate matrix")
             cache[name] = matrix.to(device=reference.device, dtype=reference.dtype)
+            # The gate registry is mutable. Verify the CPU master once,
+            # before casting, without synchronizing the accelerator.
+            if (
+                name == "i"
+                and type(matrix) is torch.Tensor
+                and matrix.device.type == "cpu"
+                and matrix.dtype == torch.complex128
+                and not matrix.requires_grad
+                and torch.equal(matrix, torch.eye(2, dtype=matrix.dtype, device="cpu"))
+            ):
+                identity = cache[name]
         operators[qubit] = cache[name]
     hermitian = all(
         str(name).lower() in {"i", "x", "y", "z"} for name in observable.values()
@@ -132,7 +150,12 @@ def mps_expectation_and_adjoints(
             shape=(state.bsz, dim, dim, 1),
         ).squeeze(-1)
     inward, first = _scan_pauli_sites(
-        state, operators, local_adjoint_qubits, incoming, from_right=mirrored
+        state,
+        operators,
+        local_adjoint_qubits,
+        incoming,
+        from_right=mirrored,
+        identity=identity,
     )
     # The two half chains meet at one cut. Both environments already carry
     # the conjugated bra, so their contraction uses no further conjugation.
@@ -167,7 +190,12 @@ def mps_expectation_and_adjoints(
         expectation = reference.real.new_empty(state.bsz)
 
     outward, second = _scan_pauli_sites(
-        state, operators, local_adjoint_qubits, returning, from_right=not mirrored
+        state,
+        operators,
+        local_adjoint_qubits,
+        returning,
+        from_right=not mirrored,
+        identity=identity,
     )
     if 0 <= outer < world:
         send_static_reverse_tensor(

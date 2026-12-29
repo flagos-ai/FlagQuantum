@@ -5,11 +5,11 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 import torch
-from torch.profiler import record_function
 
 from flagquantum.core.ir.circuit import Instruction
 
 from ..gate_matrix import gate_matrix, parameter_tensor
+from ._profiling import record_function
 from .factorization import _split_pair_matrix
 from .models import MPSConfig, MpsSplitInfo
 
@@ -26,10 +26,18 @@ def instruction_matrix_for_mps(
     )
 
 
+def _apply_shared_gate(tensor: torch.Tensor, matrix: torch.Tensor) -> torch.Tensor:
+    """Apply one gate to all samples and exterior bonds in a single product."""
+    batch, left, physical, right = tensor.shape
+    columns = tensor.permute(2, 0, 1, 3).reshape(1, physical, batch * left * right)
+    output = torch.bmm(matrix.unsqueeze(0), columns)
+    return output.reshape(matrix.shape[0], batch, left, right).permute(1, 2, 0, 3)
+
+
 def apply_one_mps_tensor(tensor: torch.Tensor, matrix: torch.Tensor) -> torch.Tensor:
     matrix = matrix.to(device=tensor.device, dtype=tensor.dtype)
     if matrix.ndim == 2:
-        return torch.einsum("pq,blqr->blpr", matrix, tensor)
+        return _apply_shared_gate(tensor, matrix)
     return torch.einsum("bpq,blqr->blpr", matrix, tensor)
 
 
@@ -84,12 +92,23 @@ def apply_two_mps_tensors_with_info(
 ) -> tuple[torch.Tensor, torch.Tensor, MpsSplitInfo]:
     with record_function("flagquantum::mps::two_site_split"):
         matrix = matrix.to(device=left.device, dtype=left.dtype)
-        theta = torch.einsum("blsm,bmtr->blstr", left, right)
+        # Flatten only adjacent axes. A unit bond uses a broadcast product
+        # in einsum, so keep that path and its gradient accumulation order.
+        if (
+            left.shape[-1] > 1
+            and left.shape[0] == right.shape[0]
+            and left.shape[-1] == right.shape[1]
+        ):
+            theta = torch.bmm(left.flatten(1, 2), right.flatten(2, 3)).reshape(
+                left.shape[0], left.shape[1], 2, 2, right.shape[3]
+            )
+        else:
+            theta = torch.einsum("blsm,bmtr->blstr", left, right)
         if reverse:
             theta = theta.transpose(2, 3)
         theta = theta.reshape(left.shape[0], left.shape[1], 4, right.shape[3])
         if matrix.ndim == 2:
-            theta = torch.einsum("ij,bljr->blir", matrix, theta)
+            theta = _apply_shared_gate(theta, matrix)
         else:
             theta = torch.einsum("bij,bljr->blir", matrix, theta)
         theta = theta.reshape(left.shape[0], left.shape[1], 2, 2, right.shape[3])

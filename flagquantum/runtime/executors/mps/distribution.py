@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import struct
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from math import prod
+from math import isfinite, prod
 from typing import Any
 
 import torch
@@ -251,14 +252,59 @@ _EXACT_METHODS = ("qr", "exact_autograd")
 _EXACT_SOURCES = ("rank_local_gate", "rank_boundary_gate")
 _EXACT_KEYS = {"rank", "original_rank", "bond", "source", "method", "discarded_weight"}
 
+_SVD_KEYS = _EXACT_KEYS | {"gradient_method", "singular_value_gap"}
+_DRIVERS = (None, "gram_eigh_fp64", "gram_eigh", "gesvd", "gesvdj", "gesvda")
+
+
+def _pack_truncated(record: dict[str, Any]) -> tuple[int, ...] | None:
+    driver = record.get("svd_driver")
+    keys = _SVD_KEYS if driver is None else _SVD_KEYS | {"svd_driver"}
+    if (
+        record.keys() != keys
+        or record["gradient_method"] != "none"
+        or driver not in _DRIVERS
+        or record["source"] not in _EXACT_SOURCES
+    ):
+        return None
+    weight, gap = record["discarded_weight"], record["singular_value_gap"]
+    if (
+        type(weight) is not float
+        or type(gap) is not float
+        or not (isfinite(weight) and isfinite(gap))
+    ):
+        return None
+    # Reinterpret both doubles without rounding them to the state dtype.
+    bits = struct.unpack("=qq", struct.pack("=dd", weight, gap))
+    method = len(_EXACT_METHODS) + _DRIVERS.index(driver)
+    tag = 2 * method + _EXACT_SOURCES.index(record["source"])
+    return (record["bond"], record["rank"], tag, record["original_rank"], *bits)
+
+
+def _unpack_truncated(row: list[int]) -> dict[str, Any]:
+    bond, rank, tag, original, w, g = row
+    weight, gap = struct.unpack("=dd", struct.pack("=qq", w, g))
+    driver = _DRIVERS[tag // 2 - len(_EXACT_METHODS)]
+    return {
+        "bond": bond,
+        "rank": rank,
+        "original_rank": original,
+        "source": _EXACT_SOURCES[tag % 2],
+        "method": "svd",
+        "gradient_method": "none",
+        "discarded_weight": weight,
+        "singular_value_gap": gap,
+        **({"svd_driver": driver} if driver is not None else {}),
+    }
+
 
 @dataclass
 class _ForwardReport:
-    """Bounded layout and exact-split rows carried by the metrics collective."""
+    """Bounded layout and split rows carried by the metrics collective."""
 
     width: int
     counts: tuple[int, ...]
     records: list[dict[str, Any]]
+    stride: int = 3
     layout: tuple[tuple[int, ...], tuple[int, ...]] | None = None
     measured: tuple[list[dict[str, Any]], ...] | None = None
 
@@ -270,12 +316,16 @@ class _ForwardReport:
         records: list[dict[str, Any]],
         *,
         backend: str,
+        capped_counts: list[int] | None = None,
     ) -> _ForwardReport | None:
         # Both the partition and slot counts are shared before the sweep.
         # Never choose a collective based on rank-local record contents.
-        counts = tuple(map(len, slots))
+        counts = (
+            tuple(map(len, slots)) if capped_counts is None else tuple(capped_counts)
+        )
+        stride = 3 if capped_counts is None else 6
         width = max(
-            len(sites) + 2 + 3 * count
+            len(sites) + 2 + stride * count
             for sites, count in zip(state.ownership, counts, strict=True)
         )
         # Large layout-only rows regressed on Gloo. Retain the separate
@@ -284,7 +334,7 @@ class _ForwardReport:
             return None
         if width * state.world_size > 8192:
             return None
-        return cls(width, counts, records)
+        return cls(width, counts, records, stride)
 
     def pack(self, state: RankOwnedMPSState) -> list[int]:
         tensors = state.local_tensors
@@ -295,6 +345,13 @@ class _ForwardReport:
             row[1] = 0
         else:
             for record in self.records:
+                if self.stride == 6 and record.get("method") == "svd":
+                    packed = _pack_truncated(record)
+                    if packed is None:
+                        row[1] = 0
+                        break
+                    row.extend(packed)
+                    continue
                 if (
                     record.keys() != _EXACT_KEYS
                     or record["method"] not in _EXACT_METHODS
@@ -310,6 +367,8 @@ class _ForwardReport:
                     record["source"]
                 )
                 row.extend((record["bond"], record["rank"], tag))
+                if self.stride == 6:
+                    row.extend((0, 0, 0))
         return row + [0] * (self.width - len(row))
 
     def unpack(self, state: RankOwnedMPSState, rows: list[list[int]]) -> None:
@@ -323,8 +382,11 @@ class _ForwardReport:
         for sites, row, count in zip(state.ownership, rows, self.counts, strict=True):
             group = []
             offset = 2 + len(sites)
-            for i in range(offset, offset + 3 * count, 3):
+            for i in range(offset, offset + self.stride * count, self.stride):
                 bond, rank, tag = row[i : i + 3]
+                if tag // 2 >= len(_EXACT_METHODS):
+                    group.append(_unpack_truncated(row[i : i + self.stride]))
+                    continue
                 group.append(
                     {
                         "bond": bond,

@@ -6,7 +6,7 @@ import datetime
 import math
 import time
 from collections.abc import Callable, Sequence
-from typing import Any
+from typing import Any, TypedDict
 
 import torch
 import torch.distributed as dist
@@ -45,12 +45,20 @@ def _peer_global_rank(process_group: Any | None, peer: int) -> int:
     return int(dist.get_global_rank(process_group, int(peer)))
 
 
-def _p2p_group_kwargs(group: object | None) -> dict[str, object]:
+class _GroupKwargs(TypedDict, total=False):
+    process_group: object
+
+
+def _p2p_group_kwargs(group: object | None) -> _GroupKwargs:
     return {} if group is None else {"process_group": group}
 
 
 def _probe_short_nccl_transfer(
-    request: dist.Work, timeout: datetime.timedelta, process_group: object | None
+    request: dist.Work,
+    timeout: datetime.timedelta,
+    process_group: object | None,
+    *,
+    known_shape: bool = False,
 ) -> None:
     # PyTorch 2.13 WorkNCCL::wait(timeout) sleeps 1 ms between checks.
     # Probe briefly for small messages, then always enter the original timed
@@ -60,11 +68,15 @@ def _probe_short_nccl_transfer(
     group = _resolve_process_group(process_group)
     if dist.get_backend(group) != "nccl":
         return
-    deadline = time.monotonic() + 0.002
+    # A known-shape receive may span the peer's factorization. Keep
+    # yielding during that interval, bounding the probe by 20% of the
+    # configured timeout even for short diagnostic runs.
+    window = min(0.016, timeout.total_seconds() / 5) if known_shape else 0.002
+    deadline = time.monotonic() + window
     while time.monotonic() < deadline:
         if request.is_completed():
             return
-        time.sleep(0.00005)
+        time.sleep(0.00001 if known_shape else 0.00005)
 
 
 def _wait_batched_p2p(
@@ -73,6 +85,7 @@ def _wait_batched_p2p(
     diagnostic: str,
     cuda: bool = False,
     process_group: object | None = None,
+    known_shape: bool = False,
 ) -> None:
     timeout = _p2p_timeout()
     started = time.perf_counter()
@@ -80,7 +93,9 @@ def _wait_batched_p2p(
     for request in dist.batch_isend_irecv(operations):
         try:
             if cuda:
-                _probe_short_nccl_transfer(request, timeout, process_group)
+                _probe_short_nccl_transfer(
+                    request, timeout, process_group, known_shape=known_shape
+                )
             completed = request.wait(timeout=timeout)
         except Exception as exc:
             raise RuntimeError(
@@ -156,6 +171,7 @@ def _run_batched_p2p(
     *,
     diagnostic: str,
     process_group: object | None = None,
+    known_shape: bool = False,
 ) -> None:
     if device.type != "cuda":
         _wait_batched_p2p(
@@ -177,6 +193,7 @@ def _run_batched_p2p(
             diagnostic=diagnostic,
             process_group=process_group,
             cuda=True,
+            known_shape=known_shape,
         )
     current.wait_stream(stream)
 
@@ -306,6 +323,7 @@ def _known_shape_p2p(
     _run_batched_p2p(
         [dist.P2POp(op, tensor.view(-1), global_peer, group)],
         tensor.device,
+        known_shape=True,
         diagnostic=(
             f"direction={'send' if sending else 'receive'}_known_shape,"
             f"peer={peer},tensor_shape={tuple(tensor.shape)}"
