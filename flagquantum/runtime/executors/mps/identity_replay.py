@@ -5,6 +5,7 @@ from __future__ import annotations
 import platform
 import sys
 from functools import lru_cache
+from itertools import groupby
 
 import torch
 
@@ -167,28 +168,53 @@ def _replay_identity_block(
     return outputs[len(sites) // _STRIDE - 1]
 
 
+def _reusable_site(environment: torch.Tensor, site: torch.Tensor) -> bool:
+    return (
+        site.shape[1] == site.shape[3]
+        and site.dtype in (torch.complex64, torch.complex128)
+        and site.is_contiguous()
+        and not site.requires_grad
+        and not environment.requires_grad
+        and site.numel() * site.element_size() <= 2 << 20
+    )
+
+
+def _private_outputs_allowed(environment: torch.Tensor, site: torch.Tensor) -> bool:
+    return not torch._C._are_functorch_transforms_active() and all(
+        type(t) is torch.Tensor
+        and torch.autograd.forward_ad.unpack_dual(t).tangent is None  # type: ignore[no-untyped-call]
+        for t in (site, environment)
+    )
+
+
 def transfer_identity_run(
     environment: torch.Tensor, sites: list[torch.Tensor], *, from_right: bool
 ) -> torch.Tensor:
     """Consume a run up to the next saved adjoint, operator or block boundary."""
     if environment.device.type == "cpu" and len(sites) >= _STRIDE:
         first = sites[0]
-        if (
-            first.shape[1] == first.shape[3]
-            and first.dtype in (torch.complex64, torch.complex128)
-            and first.is_contiguous()
-            and not first.requires_grad
-            and not environment.requires_grad
-            and first.numel() * first.element_size() <= 2 << 20
-            and all(site is first for site in sites)
-        ):
-            if not torch._C._are_functorch_transforms_active() and all(
-                type(t) is torch.Tensor
-                and torch.autograd.forward_ad.unpack_dual(t).tangent is None  # type: ignore[no-untyped-call]
-                for t in (first, environment)
-            ):
+        if _reusable_site(environment, first) and all(site is first for site in sites):
+            if _private_outputs_allowed(environment, first):
                 return _repeat_cpu(environment, first, len(sites), from_right)
             return _repeat_environment(environment, first, len(sites), from_right)
+        # A batch slice can span several repeated tiles. Skip grouping when
+        # neither edge shows reuse, including fully distinct blocks.
+        if first.shape[0] > 1 and (first is sites[1] or sites[-1] is sites[-2]):
+            for _, group in groupby(sites, id):
+                tile = list(group)
+                site = tile[0]
+                if (
+                    len(tile) >= 4
+                    and _reusable_site(environment, site)
+                    and _private_outputs_allowed(environment, site)
+                ):
+                    environment = _repeat_cpu(environment, site, len(tile), from_right)
+                else:
+                    for tensor in tile:
+                        environment = transfer_identity_environment(
+                            environment, tensor, from_right=from_right
+                        )
+            return environment
         shape = first.shape
         _, left, physical, right = shape
         if (

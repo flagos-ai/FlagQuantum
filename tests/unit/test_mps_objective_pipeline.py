@@ -616,3 +616,76 @@ def test_reuse_vote_requires_long_contiguous_runs_in_site_order() -> None:
     transposed = tile.transpose(1, 3)
     tensors.update(dict.fromkeys(sites, transposed))
     assert not _has_repeated_cpu_sites(state)
+
+
+@pytest.mark.parametrize("from_right", [False, True])
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+def test_batched_identity_tiles_preserve_order_across_bond_change(
+    monkeypatch: pytest.MonkeyPatch, from_right: bool, dtype: torch.dtype
+) -> None:
+    from flagquantum.runtime.executors.mps import identity_replay as replay
+    from flagquantum.simulation.mps.observables import transfer_identity_environment
+
+    rng = torch.Generator().manual_seed(137)
+
+    def tensor(left: int, right: int) -> torch.Tensor:
+        return torch.randn(2, left, 2, right, dtype=dtype, generator=rng) / 4
+
+    first, last = tensor(3, 3), tensor(5, 5)
+    sites = [first] * 4 + [first.conj()] * 3 + [tensor(3, 5)] + [last] * 6
+    if from_right:
+        sites.reverse()
+    seed = torch.eye(5 if from_right else 3, dtype=dtype).expand(2, -1, -1)
+    expected = seed
+    for site in sites:
+        expected = transfer_identity_environment(expected, site, from_right=from_right)
+    repeat = replay._repeat_cpu
+    counts: list[int] = []
+
+    def record(
+        env: torch.Tensor, site: torch.Tensor, count: int, right: bool
+    ) -> torch.Tensor:
+        counts.append(count)
+        return repeat(env, site, count, right)
+
+    monkeypatch.setattr(replay, "_repeat_cpu", record)
+    actual = replay.transfer_identity_run(seed, sites, from_right=from_right)
+    assert counts == ([6, 4] if from_right else [4, 6])
+    torch.testing.assert_close(actual, expected, rtol=0, atol=0)
+
+
+@pytest.mark.parametrize("from_right", [False, True])
+def test_batched_identity_tiles_keep_derivatives_after_first_tile(
+    from_right: bool,
+) -> None:
+    from flagquantum.runtime.executors.mps import identity_replay as replay
+    from flagquantum.simulation.mps.observables import transfer_identity_environment
+
+    rng = torch.Generator().manual_seed(138)
+    fixed, active = (
+        torch.randn(2, 2, 4, 2, 4, generator=rng, dtype=torch.complex128) / 3
+    )
+    seed = torch.eye(4, dtype=fixed.dtype).expand(2, -1, -1)
+
+    def compare(middle: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        sites = [fixed] * 4 + [middle] * 4 + [fixed] * 4
+        ref = seed
+        for site in sites:
+            ref = transfer_identity_environment(ref, site, from_right=from_right)
+        actual = replay.transfer_identity_run(seed, sites, from_right=from_right)
+        torch.testing.assert_close(actual, ref)
+        return actual, ref
+
+    variable = active.detach().requires_grad_()
+    result, expected = compare(variable)
+    torch.testing.assert_close(
+        torch.autograd.grad(result.real.sum(), variable),
+        torch.autograd.grad(expected.real.sum(), variable),
+    )
+    with torch.autograd.forward_ad.dual_level():
+        dual = torch.autograd.forward_ad.make_dual(active, torch.ones_like(active))
+        result, expected = compare(dual)
+        torch.testing.assert_close(
+            torch.autograd.forward_ad.unpack_dual(result).tangent,
+            torch.autograd.forward_ad.unpack_dual(expected).tangent,
+        )
