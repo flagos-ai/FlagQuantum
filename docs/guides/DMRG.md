@@ -1,0 +1,42 @@
+# Two-site DMRG on open chains
+
+Use the experimental single-device solver to minimize a static spin Hamiltonian.
+For two spins with unit antiferromagnetic Pauli couplings the singlet energy is −3.
+
+```python
+import flagquantum as fq
+from flagquantum.algorithms.many_body.spin import heisenberg_chain_hamiltonian
+
+h = heisenberg_chain_hamiltonian(2)
+result = fq.experimental.simulation.run_dmrg(h, n_qubits=2, max_bond=4)
+assert result.converged
+assert abs(result.energy + 3.0) < 1e-8
+print(result.energy_history, result.energy_variance)
+```
+
+A sweep visits each bond from left to right and then from right to left.
+The result records the normalized energy after both passes, the largest
+pre-truncation local Ritz residual and the sum of squared discarded singular
+values per sweep. The final variance is the squared norm of the residual of
+the returned state under the full Hamiltonian. The solver never constructs
+the full statevector or Hamiltonian.
+
+The stopping test requires consecutive sweep energies within the absolute
+`tolerance` and every local solve in the last sweep within `local_tolerance`.
+Inspect `converged`, `energy_variance` and `discarded_weights` together.
+A stable energy at a small bond cap may still have a large variance. An
+eigenstate can also be excited. Check multiple seeds and increase `max_bond`
+before interpreting a low energy as a ground-state estimate.
+
+Use `initial_state=result.state` to continue from a private copy with the
+same device and precision. The new cap must accommodate its bonds. By default
+a seeded random product state is used. The first forward pass perturbs the
+local Lanczos seeds to explore directions outside an invariant starting
+subspace. This solver does not preserve a chosen symmetry sector.
+
+Supported inputs are real, static Pauli sums with identity, one-site and
+adjacent two-site terms on an open chain. Use CPU or one CUDA device,
+`torch.complex128` or `torch.complex64`. For single precision, start with
+`tolerance=1e-5` and `local_tolerance=1e-5` and check residuals against the
+energy scale. Gradients, batching, arbitrary long-range interactions and
+distributed execution are unsupported. The experimental API may change.
