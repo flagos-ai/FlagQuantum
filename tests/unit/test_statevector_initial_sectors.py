@@ -16,7 +16,7 @@ from flagquantum.simulation.statevector.operations import _instruction_matrix
 pytestmark = pytest.mark.unit
 
 
-def _sweep(width, order, n=12, *, bits=3):
+def _sweep(width, order, n=12, *, bits=3, prefix_length=None):
     gates = [Instruction("ry", (i,), {"theta": (i + 1) * 0.27}) for i in range(width)]
     for i in range(width):
         gates.extend(
@@ -26,6 +26,8 @@ def _sweep(width, order, n=12, *, bits=3):
                 Instruction("rx", (i,), {"theta": 0.7}),
             ]
         )
+    if prefix_length is not None:
+        gates = list(itertools.islice(itertools.cycle(gates), prefix_length))
     stop = len(gates)
     swaps = [
         StatevectorLayoutSwap(stop, a, b, a, b) for b, a in enumerate(order, n - bits)
@@ -229,14 +231,14 @@ def test_replicate_on_cache_miss(monkeypatch, rank):
     replay.run_steps(sweep)
 
 
-def test_projection_replay_matches_complete_circuit():
+@pytest.mark.parametrize("stop", [36, 512])
+def test_projection_replay_matches_complete_circuit(stop):
     from flagquantum.runtime.executors.statevector.sharding.execution import replay
     from flagquantum.runtime.executors.statevector.sharding.execution.prefix import (
         local_projection,
     )
 
-    sweep = _sweep(9, [2, 0, 1])
-    (stop,) = sweep.swaps_before
+    sweep = _sweep(9, [2, 0, 1], prefix_length=stop)
     gates = list(sweep.ir.instructions)
     gates[10] = Instruction("cry", (0, 5), {"theta": -1.13})
     gates[stop] = Instruction("cx", (9, 11))
@@ -307,7 +309,10 @@ def test_projection_replay_matches_complete_circuit():
         (3, [(7, 10), (0, 11), (2, 9)]),
     ],
 )
-def test_first_projection_matches_dense_permutation_with_a_later_swap(pairs, bits):
+@pytest.mark.parametrize("stop", [36, 512])
+def test_first_projection_matches_dense_permutation_with_a_later_swap(
+    pairs, bits, stop
+):
     from flagquantum.runtime.executors.statevector.forward_sweep import (
         _ShardedForwardSweep,
     )
@@ -318,8 +323,7 @@ def test_first_projection_matches_dense_permutation_with_a_later_swap(pairs, bit
         local_projection,
     )
 
-    sweep = _sweep(9, range(bits), n=9 + bits, bits=bits)
-    (stop,) = sweep.swaps_before
+    sweep = _sweep(9, range(bits), n=9 + bits, bits=bits, prefix_length=stop)
     sweep.ir.instructions += (Instruction("cx", (4, 5)),)
     # Put the later boundary first in the dictionary.
     later = StatevectorLayoutSwap(stop + 1, 5, 9, 5, 9)
@@ -569,7 +573,7 @@ def test_single_host_projection_requires_full_leading_boundary(bits, stop, monke
     assert local_projection(sweep) is None
     sweep.ir.instructions = gates + (Instruction("cx", (0, 1)),)
     sweep.local_world_size //= 2
-    assert (local_projection(sweep) is not None) == (bits > 1 and stop <= 256)
+    assert (local_projection(sweep) is not None) == (bits > 1 and stop <= 512)
     sweep.local_world_size = sweep.world_size
     monkeypatch.setenv("FQ_STATEVECTOR_INTER_NODE_KET_CHECKPOINTS", "all")
     assert local_projection(sweep) is None
@@ -871,3 +875,26 @@ def test_search_remaps_follow_source_index_and_destination():
     restored = emit(tuple(range(6)))
     assert restored == (original[1], original[0], *original[2:])
     assert first == _emit(ir, path, (order, None))[0].instructions
+
+
+@pytest.mark.parametrize("bits", [2, 3])
+@pytest.mark.parametrize("stop", [256, 257, 512, 513])
+def test_two_host_projection_cost_and_dense_initialization_limits(bits, stop):
+    from flagquantum.runtime.executors.statevector.sharding.communication.topology import (
+        _projection_cost,
+    )
+    from flagquantum.runtime.executors.statevector.sharding.execution.prefix import (
+        local_projection,
+    )
+    from flagquantum.runtime.executors.statevector.sharding.planning.cost import (
+        ShardCost,
+    )
+
+    sweep = _sweep(3, range(bits), n=9 + bits, bits=bits, prefix_length=stop)
+    swaps = sweep.swaps_before[stop]
+    model = ShardCost.for_topology(
+        9, world_size=sweep.world_size, local_world_size=sweep.local_world_size
+    )
+    assert (_projection_cost(sweep.ir, swaps, model) is not None) == (stop <= 512)
+    assert (local_projection(sweep) is not None) == (stop <= 512)
+    assert (initial_sectors(sweep) is not None) == (stop <= 256)
