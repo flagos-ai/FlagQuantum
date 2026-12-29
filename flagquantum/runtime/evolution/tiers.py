@@ -67,6 +67,8 @@ class TierTrial:
     trace_error: float
     available_cuda_bytes: int | None
     gradient_free_probe: bool
+    sharded: bool = False
+    selection_reason: str | None = None
 
 
 @dataclass(frozen=True)
@@ -137,12 +139,12 @@ def _cuda_capacity(trial: DQMEPlan) -> int | None:
     ):
         available += max(0, memory.reserved_bytes - memory.allocated_bytes)
     fits = available is None or trial.minimum_bytes <= available
-    if trial.shard:
+    if trial.comparison_group:
         import torch.distributed as dist
 
         ok = torch.tensor(int(fits), device=device)
         dist.all_reduce(
-            ok, op=dist.ReduceOp.MIN, group=trial.shard.context.process_group
+            ok, op=dist.ReduceOp.MIN, group=trial.comparison_group.process_group
         )
         fits = bool(ok.item())
     if not fits:
@@ -199,10 +201,10 @@ def search(plan: DQMEPlan, policy: TierSearch) -> DQMEResult:
             delta = torch.stack(
                 [(v - u).abs().amax() for v, u in zip(current, previous, strict=True)]
             ).amax()
-            if trial.shard:
+            if trial.comparison_group:
                 from .sharded import global_max
 
-                delta = global_max(delta, trial.shard)
+                delta = global_max(delta, trial.comparison_group)
             change = float(delta)
             if not math.isfinite(change):
                 raise FloatingPointError(f"non-finite trajectory change at tier {tier}")
@@ -216,6 +218,8 @@ def search(plan: DQMEPlan, policy: TierSearch) -> DQMEResult:
                 trace_error,
                 available,
                 probe,
+                trial.shard is not None,
+                trial.selection_reason,
             )
         )
         converged = change is not None and change <= policy.tolerance
@@ -242,6 +246,11 @@ def search(plan: DQMEPlan, policy: TierSearch) -> DQMEResult:
             plan.problem,
             max_tier=_next_tier(policy, history, len(plan.problem.coefficients[0])),
         )
+        if plan.adaptive_group:
+            from .dqme import place_candidate
+
+            trial = place_candidate(trial, problem, plan.adaptive_group)
+            continue
         shard = None
         if plan.shard:
             from .sharded import prepare

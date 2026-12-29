@@ -58,6 +58,7 @@ from .tiers import TierConvergence, TierSearch, search
 if TYPE_CHECKING:
     from flagquantum.simulation.numerics.pauli_lcu import ProjectedBlock
 
+    from ..distributed.context import TorchDistributedContext
     from .sharded import Shard
 
 __all__ = ("BosonicBath", "plan", "run", "DQMEPlan", "DQMEResult")
@@ -96,6 +97,12 @@ class DQMEPlan:
     selection_reason: str | None = None
     dense_cap_bytes: int | None = None
     distribution_estimate: dict[str, int] | None = None
+    adaptive_group: TorchDistributedContext | None = None
+
+    @property
+    def comparison_group(self) -> TorchDistributedContext | None:
+        """Replicated trials still participate in group-wide refinement."""
+        return self.shard.context if self.shard else self.adaptive_group
 
     @property
     def circuit_qubits(self) -> int:
@@ -234,6 +241,8 @@ class DQMEPlan:
                 selection_reason=self.selection_reason,
                 dense_cap_bytes=self.dense_cap_bytes,
             )
+        if self.adaptive_group is not None:
+            selection["placement_scope"] = "per_trial"
         if self.distribution_estimate:
             selection["distribution_estimate"] = dict(self.distribution_estimate)
             if not self.shard:
@@ -609,7 +618,6 @@ def plan_model(
     auto_pack = False
     dense_bytes = None
     auto_group = False
-    estimate = None
     if (
         trajectory
         and isinstance(config, DQME)
@@ -814,7 +822,7 @@ def plan_model(
             len(grid) if config.store_hierarchy == "all" else 1,
         )
         if auto_group:
-            from .sharded import group_budget, select_distribution
+            from .sharded import group_budget
 
             minimum_modes = sum(counts) - thermal
             budget = group_budget(
@@ -830,24 +838,8 @@ def plan_model(
                     len(grid),
                 ),
             )
-            # A search needs a lower tier and at least one higher comparison.
-            feasible = (
-                fixed or math.comb(minimum_modes + cap - 1, cap - 1) >= ctx.world_size
-            )
-            sharded, selection_reason, estimate = select_distribution(
-                modes=mode_cap,
-                tier=cap,
-                blocks=blocks,
-                edges=edges,
-                block_bytes=block_bytes,
-                ranks=ctx.world_size,
-                cuda=rho.is_cuda,
-                dense_bytes=dense_bytes,
-                budget=budget,
-                feasible=feasible,
-            )
         if (
-            not sharded
+            not auto_group
             and budget is not None
             and dense_bytes > budget
             and not (modes[2].imag != 0).any()
@@ -887,11 +879,11 @@ def plan_model(
                     len(accuracy.automatic_baths) if accuracy else 0
                 )
                 policy = policy.for_shards(minimum_modes, ctx.world_size)
-                if accuracy:
-                    policy = replace(
-                        policy,
-                        thermal_policy=(accuracy.order_limit, accuracy.automatic_baths),
-                    )
+            if (sharded or auto_group) and accuracy:
+                policy = replace(
+                    policy,
+                    thermal_policy=(accuracy.order_limit, accuracy.automatic_baths),
+                )
             if accuracy is not None:
                 if method == "krylov-exponential":
                     defect_target = min(
@@ -979,8 +971,10 @@ def plan_model(
         accuracy_policy=accuracy,
         selection_reason=selection_reason,
         dense_cap_bytes=dense_bytes,
-        distribution_estimate=estimate,
+        adaptive_group=ctx if auto_group and policy is not None else None,
     )
+    if auto_group:
+        return place_candidate(prepared, problem, ctx)
     if sharded:
         from .sharded import prepare
 
@@ -997,6 +991,60 @@ def plan_model(
             cutoff=config.cutoff if config.cutoff is not None else 1.0e-12,
         )
     return _check_budget(prepared)
+
+
+def place_candidate(
+    plan: DQMEPlan, problem: Problem, ctx: TorchDistributedContext
+) -> DQMEPlan:
+    """Plan a fresh factorized solve at this candidate's actual mode count and tier."""
+    from .sharded import prepare, scope, select_distribution
+
+    if scope() is not ctx:
+        raise CapabilityError(
+            "execute automatic DQME in its original distributed scope"
+        )
+    modes = sum(problem.mode_counts)
+    blocks = problem.auxiliary_count
+    edges = _edge_count(modes, problem.max_tier)
+    block_bytes = problem.initial.numel() * problem.initial.element_size()
+    dense = _direct_storage(
+        blocks, edges, problem.initial.element_size(), block_bytes, 1
+    )
+    budget = plan.memory_limit_bytes
+    use_shard, reason, estimate = select_distribution(
+        modes=modes,
+        tier=problem.max_tier,
+        blocks=blocks,
+        edges=edges,
+        block_bytes=block_bytes,
+        ranks=ctx.world_size,
+        cuda=problem.initial.is_cuda,
+        dense_bytes=dense,
+        budget=budget,
+    )
+    estimate["dense_bytes"] = dense
+    problem = replace(problem, compression=None)
+    shard = None
+    if use_shard:
+        problem = replace(problem, store_hierarchy="none")
+        shard = prepare(problem, budget, False, plan.tier_search)
+    elif (
+        budget is not None
+        and dense > budget
+        and not (problem.coefficients[2].imag != 0).any()
+    ):
+        problem = replace(problem, compression="hermitian")
+        reason = "dense_trial_exceeds_budget"
+    return _check_budget(
+        replace(
+            plan,
+            problem=problem,
+            shard=shard,
+            representation="sharded_hierarchy" if shard else "density_matrix_hierarchy",
+            selection_reason=reason,
+            distribution_estimate=estimate,
+        )
+    )
 
 
 def _check_budget(prepared: DQMEPlan) -> DQMEPlan:
@@ -1037,6 +1085,10 @@ def run(plan: DQMEPlan) -> DQMEResult:
     """Execute a prepared hierarchy on the requested device."""
     if not isinstance(plan, DQMEPlan):
         raise TypeError("expected a DQMEPlan")
+    if plan.adaptive_group is not None and plan.tier_search is not None:
+        from .sharded import verify_search
+
+        verify_search(plan.problem, plan.adaptive_group, plan.tier_search)
     if plan.accuracy_policy is not None:
         return refine(plan, plan.accuracy_policy)
     if plan.tier_search is not None:
@@ -1093,10 +1145,22 @@ def run(plan: DQMEPlan) -> DQMEResult:
         )
     from .graph import capture_interval
 
+    reduce_max = None
+    if plan.adaptive_group is not None:
+        from functools import partial
+
+        from .sharded import global_max, scope
+
+        if scope() is not plan.adaptive_group:
+            raise CapabilityError(
+                "execute automatic DQME in its original distributed scope"
+            )
+        reduce_max = partial(global_max, context=plan.adaptive_group)
     states, defect, snapshots = propagate(
         plan.problem,
         capture=capture_interval if plan.cuda_graph else None,
         local_kernel=plan.local_kernel,
+        reduce_max=reduce_max,
         rk_steps=steps,
     )
     return DQMEResult(

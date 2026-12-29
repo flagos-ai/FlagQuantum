@@ -194,7 +194,7 @@ def test_cuda_preflight_counts_cached_storage_and_handles_unknown_free(monkeypat
             initial=SimpleNamespace(device=torch.device("cuda")), max_tier=4
         ),
         minimum_bytes=120,
-        shard=None,
+        comparison_group=None,
     )
     assert _cuda_capacity(trial) == 120
     trial.minimum_bytes += 1

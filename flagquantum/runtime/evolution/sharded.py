@@ -66,7 +66,6 @@ def select_distribution(
     cuda: bool,
     dense_bytes: int,
     budget: int | None,
-    feasible: bool,
 ) -> tuple[bool, str, dict[str, int]]:
     """Compare per-stage work and halo bounds without constructing a partition."""
     # Each directed edge can send at most one block. Peer deduplication
@@ -90,7 +89,7 @@ def select_distribution(
         halo_upper_bytes_per_stage=halo,
         ideal_saved_edge_bytes_per_rank=saved,
     )
-    if not feasible or blocks < ranks:
+    if blocks < ranks:
         return False, "insufficient_blocks_for_ranks", info
     if budget is not None and dense_bytes > budget:
         return True, "local_storage_exceeds_budget", info
@@ -333,15 +332,18 @@ def _verify(
     ):
         if isinstance(value, torch.Tensor):
             digest.update(str((value.shape, value.dtype, value.requires_grad)).encode())
-            digest.update(
+            raw = (
                 value.detach()
                 .resolve_conj()
                 .resolve_neg()
                 .cpu()
                 .contiguous()
-                .numpy()
-                .tobytes()
+                .reshape(-1)
+                .view(torch.uint8)
             )
+            # The distributed CPU test environment only installs PyTorch.
+            for offset in range(0, raw.numel(), 65536):
+                digest.update(bytes(raw[offset : offset + 65536].tolist()))
         else:
             digest.update(repr(value.terms).encode())
     token = torch.tensor(list(digest.digest()), device=c.device, dtype=torch.uint8)
@@ -349,6 +351,15 @@ def _verify(
     dist.all_gather(tokens, token, group=c.process_group)
     if any(not torch.equal(token, other) for other in tokens):
         raise ValueError("all ranks must supply identical DQME inputs")
+
+
+def verify_search(p: Problem, ctx: TorchDistributedContext, policy: TierSearch) -> None:
+    """Check the search even if the first trial runs locally on every rank."""
+    if scope() is not ctx:
+        raise CapabilityError(
+            "execute automatic DQME in its original distributed scope"
+        )
+    _verify(p, ctx, False, 0, policy, has_live_inputs(p), False)
 
 
 def run_shard(
@@ -411,7 +422,7 @@ def run_shard(
         return finish
 
     def global_error(delta: torch.Tensor) -> torch.Tensor:
-        return global_max(delta.abs().amax(), shard)
+        return global_max(delta.abs().amax(), ctx)
 
     result, finite = evolve_local(
         p,
@@ -433,8 +444,8 @@ def run_shard(
     return result
 
 
-def global_max(value: torch.Tensor, shard: Shard) -> torch.Tensor:
+def global_max(value: torch.Tensor, context: TorchDistributedContext) -> torch.Tensor:
     """Make every rank take the same branch, including nonfinite retries."""
     maximum = torch.nan_to_num(value, nan=float("inf"), posinf=float("inf"))
-    dist.all_reduce(maximum, op=dist.ReduceOp.MAX, group=shard.context.process_group)
+    dist.all_reduce(maximum, op=dist.ReduceOp.MAX, group=context.process_group)
     return maximum

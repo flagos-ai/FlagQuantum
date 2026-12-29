@@ -120,13 +120,15 @@ Inside an initialized multi-rank `fq.distributed` scope, **every rank
 must plan the same problem in the same order**. No workers are launched.
 When full hierarchy snapshots have not been requested, planning gathers
 the dimensions and takes the smallest supplied per-rank memory limit.
-It makes one decision for the group. Fixed tiers use the actual size.
-Adaptive searches use the tier and bath order caps so the communication
-pattern stays consistent throughout the search. A cap can overestimate
-the work if refinement stops early.
+The group chooses placement for each candidate using its actual mode
+count and tier. Each candidate starts from the same factorized input.
+Placement can change between trials, including the lower-order comparison,
+and stays fixed within an integration. The first trial can be local even
+if later trials need sharding. Explicit sharding still requires the first
+tier to have enough blocks for the group and room for a comparison tier.
 
-1. A group needs at least one block per rank and room for two trial tiers
-   during a search. If feasible, a dense storage estimate exceeding the
+1. A sharded trial needs at least one block per rank. If feasible, a
+   dense storage estimate exceeding the
    shared limit prioritizes sharding. Exact per-rank storage checks still
    apply when preparing each partition.
 2. Otherwise, the planner prefers local execution below 32,768 CUDA blocks
@@ -138,13 +140,35 @@ the work if refinement stops early.
    Prefer sharding only when the upper bound is smaller. This conservative
    comparison does not predict wall time. Inspect `distribution_estimate`
    and `selection_reason` in `plan.to_dict()`.
-4. A local decision inside the group runs a complete solve independently
-   on **each** rank (`replicated_per_rank`). To use just one GPU, run a
+4. A local decision inside the group runs a complete solve on **each**
+   rank (`replicated_per_rank`). During adaptive searches the ranks still
+   agree on RK4 error, tier changes and bath convergence. To use just
+   one GPU, run a
    single process. Use `method="density_matrix"` to pin a local reference
    without collective planning. For local plans, real decay rates and a
    dense estimate above the memory limit select Hermitian packing.
-   `dense_cap_bytes` includes edges and retained history. Workspace and
-   gradient storage can increase actual memory use.
+   `dense_cap_bytes` is a projection including edges and retained history.
+   In automatic group searches, `distribution_estimate["dense_bytes"]`
+   refers to the current trial. Workspace and gradient storage can
+   increase actual memory use.
+
+`fq.plan` describes the initial candidate. Inspect `result.plan` for the
+selected one and `result.convergence.history` for the final tier search.
+With automatic Padé decomposition, each bath trial also retains its tier
+history and the placement of the lower-order reference:
+
+```python
+for bath in result.convergence.accuracy.bath_history:
+    for trial in bath.tiers:
+        print(bath.order, trial.tier, trial.blocks, trial.sharded, trial.selection_reason)
+    print("Lower order sharded", bath.comparison_sharded)
+```
+
+To reproduce transitions in both directions, run
+`torchrun --standalone --nproc-per-node=4 -m examples.simulation.dqme_accuracy_parallel --budget 80000`.
+Here the order 6 tier 4 trial is sharded, order 7 restarts locally at tier
+2, and the selected tier 4 is sharded again. The small limit exercises
+the storage estimate and does not cap total allocator usage.
 
 Run `torchrun --standalone --nproc-per-node=2 -m examples.simulation.dqme_auto_dispatch`
 for a Gloo comparison or append `--cuda` for NCCL. The example checks the

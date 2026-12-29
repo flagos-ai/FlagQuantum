@@ -224,9 +224,12 @@ selection retain the existing RK4 step count.
 Pass `fq.ExecutionOptions(method="auto")` to opt into collective planning
 of eligible static direct trajectories in an initialized multi-rank group.
 This now includes fixed tiers. All ranks must plan together with identical
-inputs. A single decision uses the minimum supplied budget, hierarchy size
-and a bound on halo payload. Adaptive searches use their caps. Small
-problems can execute independently on each rank. The plan dictionary
+inputs. Automatic group searches reevaluate the minimum supplied budget,
+actual hierarchy size and halo bound at each tier and bath order. Replicated
+trials still synchronize adaptive errors and convergence. Explicit sharding
+remains pinned. `result.convergence.history` entries expose `sharded` and
+`selection_reason`. Each `accuracy.bath_history` entry exposes its `tiers`
+and `comparison_sharded` for the adjacent order. The plan dictionary
 reports `selection_reason`, `dense_cap_bytes` and, for group decisions,
 `distribution_estimate` and `distribution_semantics`. Local plans can
 select Hermitian packing for real rates when dense storage exceeds budget.

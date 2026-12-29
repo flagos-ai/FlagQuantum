@@ -24,6 +24,7 @@ def solve(
     packed: bool = False,
     distributed: bool = False,
     checkpoint: bool = False,
+    budget: int | None = None,
 ) -> tuple[Any, torch.Tensor]:
     d = fq.dynamics
     energy = torch.tensor(0.1, dtype=torch.float64, device=device, requires_grad=True)
@@ -51,9 +52,12 @@ def solve(
             device=str(device),
             method="auto" if distributed else "density_matrix",
             require_gradients=True,
+            memory_limit_bytes=budget,
         ),
     )
-    assert result.convergence.converged and bool(result.plan.shard) == distributed
+    assert result.convergence.converged
+    if checkpoint or not distributed:
+        assert bool(result.plan.shard) == checkpoint
     (grad,) = torch.autograd.grad(result.expectation()[-1], energy)
     return result, grad.cpu()
 
@@ -62,11 +66,16 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--cuda", action="store_true")
     parser.add_argument("--checkpoint", action="store_true")
+    parser.add_argument(
+        "--budget", type=int, help="Storage limit in bytes for automatic placement"
+    )
     args = parser.parse_args()
     torch.set_num_threads(1)
     multi = int(os.environ.get("WORLD_SIZE", "1")) > 1
     if args.checkpoint and not multi:
         parser.error("--checkpoint requires torchrun with multiple processes")
+    if args.budget is not None and (not multi or args.checkpoint):
+        parser.error("--budget requires automatic multi-process placement")
     device = "cuda" if args.cuda else "cpu"
     ref, expected = solve(torch.device("cpu"))
     with (
@@ -79,6 +88,7 @@ def main() -> None:
             packed=not multi,
             distributed=multi,
             checkpoint=args.checkpoint,
+            budget=args.budget,
         )
         report = result.convergence
         assert report.selected_tier == ref.convergence.selected_tier
@@ -106,6 +116,17 @@ def main() -> None:
                         ranks=ctx.world_size if multi else 1,
                         checkpoint=args.checkpoint,
                         order=report.accuracy.bath_order,
+                        trials=[
+                            (
+                                bath.order,
+                                t.tier,
+                                t.blocks,
+                                t.sharded,
+                                t.selection_reason,
+                            )
+                            for bath in report.accuracy.bath_history
+                            for t in bath.tiers
+                        ],
                         tier=report.selected_tier,
                         accepted=rk.accepted,
                         rejected=rk.rejected,

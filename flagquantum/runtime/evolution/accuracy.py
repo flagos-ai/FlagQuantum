@@ -15,6 +15,7 @@ from flagquantum.simulation.dynamics.integrators.adaptive import RK4Report
 
 if TYPE_CHECKING:
     from .dqme import DQMEPlan, DQMEResult
+    from .tiers import TierTrial
 
 
 @dataclass(frozen=True)
@@ -45,6 +46,8 @@ class BathTrial:
     tier: int
     modes: int
     change: float
+    tiers: tuple[TierTrial, ...] = ()
+    comparison_sharded: bool = False
 
 
 @dataclass(frozen=True)
@@ -119,6 +122,10 @@ def _order(plan: DQMEPlan, policy: AccuracyPolicy, order: int) -> DQMEPlan:
         policy.interactions, p.initial.dtype, p.initial.device, order=order
     )
     updated = replace(p, mode_counts=counts, coefficients=modes)
+    if plan.adaptive_group:
+        from .dqme import place_candidate
+
+        return place_candidate(plan, updated, plan.adaptive_group)
     shard = None
     if plan.shard:
         from .sharded import prepare
@@ -150,6 +157,7 @@ def refine(plan: DQMEPlan, policy: AccuracyPolicy) -> DQMEResult:
     order = 2
     previous: tuple[torch.Tensor, ...] | None = None
     last_tier = None
+    comparison_sharded = False
     while True:
         trial = base if order == 2 else _order(base, policy, order)
         # A rejected thermal order needs neither gradients nor checkpoints.
@@ -192,19 +200,27 @@ def refine(plan: DQMEPlan, policy: AccuracyPolicy) -> DQMEResult:
                     ),
                 )
                 lower = _order(lower, policy, order - 1)
+                comparison_sharded = lower.shard is not None
                 _cuda_capacity(lower)
                 previous = _values(run(lower))
             current = _values(result)
             delta = torch.stack(
                 [(a - b).abs().amax() for a, b in zip(current, previous, strict=True)]
             ).amax()
-            if trial.shard:
+            if trial.comparison_group:
                 from .sharded import global_max
 
-                delta = global_max(delta, trial.shard)
+                delta = global_max(delta, trial.comparison_group)
             change = float(delta)
             history.append(
-                BathTrial(order, tier, sum(trial.problem.mode_counts), change)
+                BathTrial(
+                    order,
+                    tier,
+                    sum(trial.problem.mode_counts),
+                    change,
+                    report.history,
+                    comparison_sharded,
+                )
             )
             bath_ok = change <= report.tolerance
         if bath_ok or not report.converged or order == policy.order_limit:
@@ -216,6 +232,7 @@ def refine(plan: DQMEPlan, policy: AccuracyPolicy) -> DQMEResult:
                 )
             break
         previous = tuple(v.clone() for v in current)
+        comparison_sharded = result.plan.shard is not None
         last_tier = tier
         order += 1
         del result, current, trial
@@ -223,6 +240,12 @@ def refine(plan: DQMEPlan, policy: AccuracyPolicy) -> DQMEResult:
         selected = replace(
             result.plan, problem=replace(trial.problem, max_tier=report.selected_tier)
         )
+        if selected.adaptive_group:
+            from .dqme import place_candidate
+
+            selected = place_candidate(
+                selected, selected.problem, selected.adaptive_group
+            )
         del result
         _check_budget(selected)
         _cuda_capacity(selected)

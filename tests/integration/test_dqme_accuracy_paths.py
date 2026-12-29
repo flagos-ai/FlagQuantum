@@ -122,7 +122,7 @@ def test_distribution_crossover_and_storage_priority(ranks):
 
     from flagquantum.runtime.evolution.sharded import select_distribution
 
-    def choose(modes, tier, *, budget=None, feasible=True):
+    def choose(modes, tier, *, budget=None):
         return select_distribution(
             modes=modes,
             tier=tier,
@@ -133,7 +133,6 @@ def test_distribution_crossover_and_storage_priority(ranks):
             cuda=True,
             dense_bytes=1000000,
             budget=budget,
-            feasible=feasible,
         )
 
     for tier in (4, 5, 6):
@@ -141,10 +140,11 @@ def test_distribution_crossover_and_storage_priority(ranks):
     for tier in (7, 8, 9):
         assert choose(13, tier)[:2] == (True, "large_hierarchy")
     assert choose(13, 5, budget=999999)[:2] == (True, "local_storage_exceeds_budget")
-    assert choose(13, 5, budget=999999, feasible=False)[:2] == (
-        False,
-        "insufficient_blocks_for_ranks",
-    )
+    if ranks > 2:
+        assert choose(1, 1, budget=999999)[:2] == (
+            False,
+            "insufficient_blocks_for_ranks",
+        )
     # A one-mode chain only exchanges the two directions of each cut.
     assert choose(1, 50000)[2]["halo_upper_bytes_per_stage"] == 512 * (ranks - 1)
     if ranks == 8:

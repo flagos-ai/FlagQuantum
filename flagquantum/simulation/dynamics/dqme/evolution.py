@@ -84,12 +84,19 @@ def propagate(
     *,
     capture: Capture | None = None,
     local_kernel: str | None = None,
+    reduce_max: Callable[[torch.Tensor], torch.Tensor] | None = None,
     rk_steps: list[RK4Interval] | None = None,
 ) -> tuple[torch.Tensor, float, tuple[torch.Tensor, ...]]:
     """Advance physical or operator-inserted blocks without normalization."""
     physical, defect, snapshots, finite = propagate_tensors(
-        problem, capture=capture, rk_steps=rk_steps, local_kernel=local_kernel
+        problem,
+        capture=capture,
+        rk_steps=rk_steps,
+        local_kernel=local_kernel,
+        reduce_max=reduce_max,
     )
+    if reduce_max is not None:
+        finite = reduce_max((~finite).float()) == 0
     check_finite(finite)
     return physical, defect, snapshots
 
@@ -106,6 +113,7 @@ def propagate_tensors(
     *,
     capture: Capture | None = None,
     local_kernel: str | None = None,
+    reduce_max: Callable[[torch.Tensor], torch.Tensor] | None = None,
     rk_steps: list[RK4Interval] | None = None,
 ) -> tuple[torch.Tensor, float, tuple[torch.Tensor, ...], torch.Tensor]:
     """Keep finite checks on device until the mapped parameter chunk is complete."""
@@ -159,6 +167,11 @@ def propagate_tensors(
         if problem.rk_tolerance is not None
         else None
     )
+
+    def error_norm(delta: torch.Tensor) -> torch.Tensor:
+        error = packing.max_abs(delta) if packing is not None else delta.abs().amax()
+        return reduce_max(error) if reduce_max is not None else error
+
     for index, duration in enumerate(intervals):
         if adaptive_rhs is not None:
             assert problem.rk_tolerance is not None
@@ -168,7 +181,7 @@ def propagate_tensors(
                 problem.times[index] if problem.drives else None,
                 duration,
                 problem.rk_tolerance / len(intervals),
-                error_norm=packing.max_abs if packing is not None else None,
+                error_norm=error_norm,
             )
             if rk_steps is not None:
                 rk_steps.append(stats)
