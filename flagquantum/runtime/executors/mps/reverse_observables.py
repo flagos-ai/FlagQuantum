@@ -430,6 +430,7 @@ def mps_heisenberg_energy_and_adjoints(
     coefficients: tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor],
     *,
     fields_only: bool = False,
+    adjoint_qubits: set[int] | None = None,
 ) -> tuple[torch.Tensor, dict[int, torch.Tensor]]:
     """Sweep inward from both ends and propagate adjoints back outward."""
     rank, world = state.rank, state.world_size
@@ -441,9 +442,21 @@ def mps_heisenberg_energy_and_adjoints(
     step = -1 if mirrored else 1
     outer, inner = rank - step, rank + step
     wires = state.ownership[rank]
-    variables = tuple(
-        state.local_tensors[wire].detach().requires_grad_(True) for wire in wires
-    )
+    # All sites propagate the channel gradients, including on a shard
+    # without replay targets. Only recorded sites need a local adjoint.
+    if adjoint_qubits is None or adjoint_qubits.issuperset(wires):
+        adjoint_qubits = None
+        targets = wires
+        variables = selected = tuple(
+            state.local_tensors[q].detach().requires_grad_(True) for q in wires
+        )
+    else:
+        variables = tuple(
+            state.local_tensors[q].detach().requires_grad_(q in adjoint_qubits)
+            for q in wires
+        )
+        targets = tuple(q for q in wires if q in adjoint_qubits)
+        selected = tuple(t for t in variables if t.requires_grad)
     reference = variables[0]
     with record_function("flagquantum::mps::heisenberg_mpo_forward"):
         if 0 <= outer < world:
@@ -476,6 +489,7 @@ def mps_heisenberg_energy_and_adjoints(
                     wires[::-1] if mirrored else wires,
                     coefficients[0],
                     transfers=transfers if direct else None,
+                    adjoint_qubits=adjoint_qubits,
                 )
         elif mirrored:
             # Reflect the bond axes only. The physical basis, including Y,
@@ -558,10 +572,10 @@ def mps_heisenberg_energy_and_adjoints(
                 )
         elif world == 1:
             derivatives = mps_vjp(
-                (objective,), inputs, variables, (torch.ones_like(objective),)
+                (objective,), inputs, selected, (torch.ones_like(objective),)
             )
         else:
-            derivatives = mps_vjp(outputs, inputs, variables, seed.unbind(0))
+            derivatives = mps_vjp(outputs, inputs, selected, seed.unbind(0))
         if not direct and 0 <= outer < world:
             gradients = torch.stack(
                 [
@@ -581,7 +595,7 @@ def mps_heisenberg_energy_and_adjoints(
     adjoints = {
         wire: torch.zeros_like(tensor) if gradient is None else gradient.detach()
         for wire, tensor, gradient in zip(
-            wires, variables, derivatives[channels:], strict=True
+            targets, selected, derivatives[channels:], strict=True
         )
     }
     return value, adjoints

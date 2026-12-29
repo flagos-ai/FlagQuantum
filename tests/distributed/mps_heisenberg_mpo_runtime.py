@@ -117,6 +117,28 @@ def _check_asymmetric_scan(device: torch.device) -> None:
                 field_adjoints[site], field_grads[site], rtol=1e-10, atol=1e-11
             )
 
+    # A rank without selected sites must still return both channel
+    # gradients. Include a mirrored shard with multiple selected sites.
+    for selected in (set(), {0, 6, 7}):
+        for fields, direct in ((False, False), (True, False), (True, True)):
+            with patch.object(
+                reverse_observables, "_use_direct_field_pullback", return_value=direct
+            ):
+                energy, subset = mps_heisenberg_energy_and_adjoints(
+                    state,
+                    field_terms if fields else coefficients,
+                    fields_only=fields,
+                    adjoint_qubits=selected,
+                )
+            reference = expected_field if fields else expected
+            derivatives = field_grads if fields else expected_grads
+            torch.testing.assert_close(
+                energy, reference.detach(), rtol=1e-10, atol=1e-11
+            )
+            assert set(subset) == selected.intersection(ownership[rank])
+            for q, grad in subset.items():
+                torch.testing.assert_close(grad, derivatives[q], rtol=1e-10, atol=1e-11)
+
     # A dense reference makes the Pauli test independent of both scan orders.
     psi = tensors[0].flatten(1, 2)
     for site in tensors[1:]:
@@ -254,6 +276,24 @@ def main() -> None:
     dist.init_process_group(backend)
     _check_asymmetric_scan(device)
     _check_near_product_rotations(device)
+    # Only the last site's gate consumes an adjoint. A Z on the
+    # opposite end also tests the identity channel across idle ranks.
+    for extra_term in ([], [({2: "z", 3: "z"}, 0.5)]):
+        angle = torch.tensor(0.31, device=device, requires_grad=True)
+        sparse = fq.Circuit(8, device=device)
+        sparse.ry(7, angle)
+        result = execute_torch_distributed_mps_reverse(
+            sparse,
+            hamiltonian_terms=[({0: "z"}, 0.25), ({7: "z"}, 1.0), *extra_term],
+            device=device,
+        )
+        result.backward()
+        torch.testing.assert_close(
+            result.value, angle.cos() + (0.75 if extra_term else 0.25)
+        )
+        torch.testing.assert_close(angle.grad, -angle.sin())
+        if dist.get_rank() != dist.get_world_size() - 1:
+            assert result.adjoint_tensor_bytes == 0
     theta = torch.tensor(0.17, device=device, requires_grad=True)
     fused = execute_torch_distributed_mps_reverse(
         _circuit(theta),

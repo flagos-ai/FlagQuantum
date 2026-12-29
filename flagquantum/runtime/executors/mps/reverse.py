@@ -148,7 +148,10 @@ def _evaluate_reverse_objective(
                 "XX, YY, or ZZ couplings"
             )
         value, adjoints = mps_heisenberg_energy_and_adjoints(
-            state, coefficients, fields_only=fields_only
+            state,
+            coefficients,
+            fields_only=fields_only,
+            adjoint_qubits={q for record in tape.records for q in record.wires},
         )
         execution = (
             "z_field_two_channel_scan"
