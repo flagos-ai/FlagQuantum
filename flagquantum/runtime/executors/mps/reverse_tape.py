@@ -157,9 +157,8 @@ def _reserve_reverse_two_site_layer(
             optional = 4 * pair_bytes
         reservations.append((index, required, optional))
     selected: set[int] = set()
-    if (
-        checkpoint_budget.policy.max_saved_factorization_bytes is None
-        and state.config.svd_driver != "gesvda"
+    if checkpoint_budget.policy.max_saved_factorization_bytes is None and (
+        state.config.svd_driver != "gesvda" or not save_exact_factorizations
     ):
         # A disjoint layer cannot change the input shapes of later gates.
         # Keep required and optional charges in their original order so an
@@ -559,7 +558,11 @@ class ReverseTapeBuilder:
         ):
             if not self.compile_site_kernels and (
                 instruction_index < self._unbatched_stop
-                or self.state.config.svd_driver == "gesvda"
+                # Keep the per-gate optional allocation order for saved SVDs.
+                or (
+                    self.state.config.svd_driver == "gesvda"
+                    and self.save_exact_factorizations
+                )
                 or self.checkpoint_budget.policy.max_saved_factorization_bytes
                 is not None
             ):
@@ -591,18 +594,17 @@ class ReverseTapeBuilder:
             if not self.compile_site_kernels:
                 if not self.prefetch_layer_halos or len(two_site_layer) == 1:
                     return
-                if self.max_bond is None and self.cutoff <= 0:
-                    # Immediate round trips serialize a whole chain when a
-                    # rank waits on its left before computing its right cut.
-                    # Keep isolated eager cuts on the static transport path.
-                    if self.state.world_size < 3:
-                        return
-                    left_sites = {left for _, _, left in two_site_layer}
-                    if not any(
-                        shard[0] - 1 in left_sites and shard[-1] in left_sites
-                        for shard in self.state.ownership[1:-1]
-                    ):
-                        return
+                # Truncation can change the returned dimensions. The layer
+                # metadata supplies those shapes before any deferred return.
+                left_sites = {left for _, _, left in two_site_layer}
+                adjacent = any(
+                    shard[0] - 1 in left_sites and shard[-1] in left_sites
+                    for shard in self.state.ownership[1:-1]
+                )
+                if not adjacent and self.max_bond is None and self.cutoff <= 0:
+                    # Keep isolated exact cuts on the static transport path.
+                    return
+                if adjacent:
                     # In reverse, exchange both boundary seeds before the
                     # independent local work, even on ranks with one cut.
                     shard = self.state.ownership[self.rank]

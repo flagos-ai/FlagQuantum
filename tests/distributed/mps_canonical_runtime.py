@@ -10,6 +10,9 @@ from flagquantum.runtime.executors.mps.forward import (
     execute_torch_distributed_mps_forward,
     gather_mps_for_validation,
 )
+from flagquantum.runtime.executors.mps.p2p_transport import (
+    TorchDistributedMPSTensorTransport,
+)
 from flagquantum.runtime.executors.mps.transport import (
     mps_p2p_stats,
     reset_mps_p2p_stats,
@@ -72,11 +75,42 @@ def check_independent_pairs(world: int) -> None:
             )
 
 
+def check_capped_exchange(world: int) -> None:
+    class DynamicTransport(TorchDistributedMPSTensorTransport):
+        """Keep explicit subclass behavior as the reference protocol."""
+
+    n = 3 * world + 1
+    circuit = Circuit(n, bsz=2)
+    for layer in range(3):
+        for q in range(n - 1):
+            circuit.rxx(q + 1, q, 0.1 + layer * 0.2)
+        for q in reversed(range(n - 1)):
+            circuit.ryy(q, q + 1, 0.07 * (q + 1))
+    reset_mps_p2p_stats()
+    control = execute_torch_distributed_mps_forward(
+        circuit, max_bond=3, p2p_transport=DynamicTransport()
+    )
+    baseline = mps_p2p_stats()
+    assert baseline["static_payload_message_count"] == 0
+    reset_mps_p2p_stats()
+    result = execute_torch_distributed_mps_forward(circuit, max_bond=3)
+    stats = mps_p2p_stats()
+    assert stats["physical_message_count"] < baseline["physical_message_count"]
+    assert stats["logical_payload_bytes"] == baseline["logical_payload_bytes"]
+    assert result.partition_history == control.partition_history
+    assert result.truncation_records == control.truncation_records
+    assert max(result.bond_dimensions) == 3
+    for q, tensor in result.shard_state.local_tensors.items():
+        assert tensor.shape[0] == 2
+        assert torch.equal(tensor, control.shard_state.local_tensors[q])
+
+
 def main() -> None:
     dist.init_process_group("gloo")
     rank, world = dist.get_rank(), dist.get_world_size()
     try:
         check_independent_pairs(world)
+        check_capped_exchange(world)
         reset_mps_p2p_stats()
         circuit = workload(world)
         center = circuit.n_wires // 2
@@ -88,7 +122,13 @@ def main() -> None:
             truncation_gradient_policy="approximate",
             rebalance_threshold=1.01,
         )
-        assert mps_p2p_stats()["static_payload_message_count"] == 0
+        stats = mps_p2p_stats()
+        sweep_endpoints = result.canonicalization.messages_by_rank[rank] - 1
+        assert (
+            stats["static_payload_message_count"]
+            == result.boundary_messages + sweep_endpoints
+        )
+        assert stats["descriptor_message_count"] <= result.rebalance_messages
         summary = result.summary()
         assert summary["orthogonality_center"] == center
         assert summary["mixed_canonical_residual"] < 2e-5
@@ -134,6 +174,11 @@ def main() -> None:
                     {"world_size": world, "status": "passed", **summary}, default=str
                 )
             )
+        reset_mps_p2p_stats()
+        execute_torch_distributed_mps_forward(circuit, max_bond=2, cutoff=1e-6)
+        dynamic = mps_p2p_stats()
+        assert dynamic["static_payload_message_count"] == 0
+        assert dynamic["descriptor_message_count"] > 0
         try:
             execute_torch_distributed_mps_forward(
                 circuit,
