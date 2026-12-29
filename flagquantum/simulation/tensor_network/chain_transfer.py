@@ -1,0 +1,191 @@
+"""Exact transfer matrices for folded open chains with alternating CX rows."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import torch
+
+from flagquantum.core.ir.circuit import CircuitIR
+
+
+@dataclass(frozen=True)
+class ChainTransfer:
+    """Device constants for a contiguous, pair-aligned interval of sites."""
+
+    incoming: tuple[torch.Tensor, ...]
+    controls: tuple[torch.Tensor, ...]
+    family: torch.Tensor
+    flip: torch.Tensor
+    signs: torch.Tensor
+    end: torch.Tensor
+    indices: torch.Tensor
+    last: bool
+    depth: int
+    width: int
+
+    @classmethod
+    def build(
+        cls,
+        program: CircuitIR,
+        order: tuple[int, ...],
+        z: tuple[int, ...],
+        start: int,
+        stop: int,
+        device: torch.device,
+    ) -> ChainTransfer | None:
+        """Check every folded row before gathering the rank's angle slots."""
+        n = program.n_wires
+        if (
+            not (0 <= start < stop <= n)
+            or start % 2
+            or stop % 2
+            or n % 2
+            or z != (*range(0, n, 2), n - 1)
+        ):
+            return None
+        # The final odd CX row cancels in the observable. Rotations on
+        # unobserved odd sites are absent and have identically zero gradient.
+        rows, rest = divmod(len(order) - len(z), n)
+        d = rows + 1
+        if rest or d not in (6, 8, 10):
+            return None
+        slots = {pos: i for i, pos in enumerate(order)}
+        if len(slots) != len(order):
+            return None
+        ops = program.instructions
+        families = []
+        offsets = []
+        pos = 0
+        for layer in range(d):
+            for wire in range(n):
+                slot = len(order)
+                axis = 0
+                if layer < d - 1 or wire % 2 == 0 or wire == n - 1:
+                    if pos >= len(ops) or pos not in slots:
+                        return None
+                    op = ops[pos]
+                    if op.wires != (wire,) or op.name not in ("ry", "rx", "rz"):
+                        return None
+                    axis = ("ry", "rx", "rz").index(op.name)
+                    slot = slots[pos]
+                    pos += 1
+                if start <= wire < stop:
+                    families.append(axis)
+                    offsets.append(slot)
+            if layer < d - 1:
+                for i in range(layer % 2, n - 1, 2):
+                    if (
+                        pos >= len(ops)
+                        or ops[pos].name != "cx"
+                        or ops[pos].wires != (i, i + 1)
+                    ):
+                        return None
+                    pos += 1
+        if pos != len(ops):
+            return None
+        m = d // 2
+        indices = torch.arange(2**m, device=device)
+        bits = [(indices >> i) & 1 for i in range(m)]
+        c = tuple(b[None, :] for b in bits)
+        r = tuple(b[: 2 ** (m - 1), None] for b in bits[:-1])
+        family = torch.tensor(families, device=device).view(d, -1)
+        eye = torch.eye(2, dtype=torch.complex128, device=device)
+        flip = torch.stack([eye, eye.flip(0)])
+        signs = torch.tensor([1.0, 1.0, -1.0, -1.0], device=device, dtype=torch.float64)
+        end = torch.tensor([1.0, -1.0, -1.0, 1.0], device=device, dtype=torch.float64)
+        return cls(
+            r,
+            c,
+            family,
+            flip,
+            signs,
+            end,
+            torch.tensor(offsets, device=device),
+            stop == n,
+            d,
+            stop - start,
+        )
+
+    def matrix(self, angles: torch.Tensor) -> torch.Tensor:
+        """Sum internal control histories, then pair bra and ket histories."""
+        a = (
+            torch.nn.functional.pad(angles, (0, 1))
+            .index_select(0, self.indices)
+            .view(self.depth, self.width)
+        )
+        return _matrix(a, self)
+
+
+def _matrix(a: torch.Tensor, meta: ChainTransfer) -> torch.Tensor:
+    r, c = meta.incoming, meta.controls
+    family, flip, signs, end = meta.family, meta.flip, meta.signs, meta.end
+    last = meta.last
+    d, n = a.shape
+    m = d // 2
+    b = 2 ** (m - 1)
+    z = torch.zeros_like(a)
+    co, si = torch.cos(a / 2), torch.sin(a / 2)
+    ry = torch.stack([co, -si, si, co], -1)
+    rx = torch.stack([co, -1j * si, -1j * si, co], -1)
+    rz = torch.stack([co - 1j * si, z, z, co + 1j * si], -1)
+    gates = torch.where(
+        (family == 0)[..., None],
+        ry.to(torch.complex128),
+        torch.where((family == 1)[..., None], rx, rz),
+    ).view(d, n, 2, 2)
+    ev, od = gates[:, ::2], gates[:, 1::2]
+    # Collapse rotations around each incoming controlled flip.
+    u = torch.cat([ev[1:-1:2], od[::2]])
+    v = torch.cat([ev[2::2], od[1::2]])
+    h = v[:, :, None] @ flip @ u[:, :, None]
+    e = ev[0, :, c[0], 0]
+    o = h[m - 1, :, c[0], r[0], 0]
+    for i in range(m - 1):
+        e = e * h[i, :, r[i], c[i + 1], c[i]]
+        if i:
+            o = o * h[m - 1 + i, :, c[i], r[i], r[i - 1]]
+    e = e[:, :, :, None] * ev[-1, :, :, c[-1].flatten()].transpose(-1, -2)[:, None]
+    o = o[:, :, :, None] * h[-1].transpose(-1, -2)[:, c[-1], r[-1]]
+    # Keep the odd site output and the even site output as Kraus indices.
+    w = torch.bmm(
+        e.transpose(2, 3).reshape(n // 2, b * 2, 2 * b),
+        o.transpose(1, 2).reshape(n // 2, b * 2, b * 2),
+    )
+    w = w.view(n // 2, b, 2, b, 2).transpose(2, 3).flatten(-2)
+    if last:
+        tail = w[-1:].sum(2, keepdim=True)
+        w = torch.cat([w[:-1], torch.nn.functional.pad(tail, (0, 0, 0, b - 1))])
+        sign = torch.cat([signs.expand(n // 2 - 1, 4), end[None]])[:, None, None]
+    else:
+        sign = signs
+    # Tracing both output qubits leaves two histories on each
+    # boundary. A batched Gram product avoids materializing four
+    # copies of every transfer element for the output sum.
+    gram = torch.bmm(
+        (w * sign).reshape(n // 2, b * b, 4), w.reshape(n // 2, b * b, 4).mH
+    )
+    transfer = gram.view(n // 2, b, b, b, b).transpose(2, 3)
+    t = transfer.reshape(n // 2, b * b, b * b)
+    while len(t) > 1:
+        pair = torch.bmm(t[:-1:2], t[1::2])
+        t = torch.cat([pair, t[-1:]]) if len(t) % 2 else pair
+    return t[0]
+
+
+def transfer_pullback(
+    angles: torch.Tensor, matrix: torch.Tensor, peers: torch.Tensor, index: int
+) -> torch.Tensor:
+    """Differentiate only the local block inside the global scalar contraction.
+
+    The left boundary starts in the zero history. The last interval sums
+    the open right histories coherently and places the result in column zero.
+    Each interval contributes a disjoint angle gradient. Only the replicated
+    value needs averaging before the existing sum.
+    """
+    value = (matrix if index == 0 else peers[0])[0]
+    for i in range(1, len(peers)):
+        value = value @ (matrix if i == index else peers[i])
+    objective = value[0].real
+    (gradient,) = torch.autograd.grad(objective, angles)
+    return torch.cat((objective.detach().view(1) / len(peers), gradient))

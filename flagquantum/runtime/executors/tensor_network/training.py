@@ -41,6 +41,7 @@ from flagquantum.simulation.tensor_network.observables import (
     _bind_expectation,
 )
 
+from .chain_replay import prepare_chain
 from .distributed_optimizer import (
     _ScalarUpdates,
     execute_rank_owned_tn_sgd_step,
@@ -560,9 +561,33 @@ def train_distributed_tensor_network(
         and len({p.data_ptr() for p in parameters}) == len(parameters)
     ):
         updates = _ScalarUpdates()
-    replay = None
+    chain = None
     if (
         factor
+        and cone is not None
+        and cone.chain
+        and not x
+        and not y
+        and z == tuple(range(expectation.n_qubits))
+        and node_count == 1
+        and world_size in (4, 8)
+        and 64 <= expectation.n_qubits <= 256
+        and expectation.n_qubits % (2 * world_size) == 0
+        and step_count >= 4
+        and slice_batch_size == 1
+        and _collective_backend(process_group) == "nccl"
+    ):
+        chain = prepare_chain(
+            cone,
+            batch if updates is not None else None,
+            rank,
+            world_size,
+            process_group,
+        )
+    replay = None
+    if (
+        chain is None
+        and factor
         and world_size in (4, 8)
         and step_count >= 4
         and slice_batch_size == 1
@@ -583,7 +608,8 @@ def train_distributed_tensor_network(
     # Repeated calls can already have a validated slice schedule. Rebuild
     # packing for this rank and these angles, never reuse prior gate values.
     if (
-        replay is None
+        chain is None
+        and replay is None
         and updates is not None
         and batch is not None
         and cone is not None
@@ -605,14 +631,14 @@ def train_distributed_tensor_network(
             # Planning already materialized the initial parameter values. Only
             # restoring a checkpoint or applying SGD invalidates those tensors.
             angle_batch = None
-            if step > 0 or resume or replay is not None:
+            if step > 0 or resume or replay is not None or chain is not None:
                 if batch is not None and cone is not None:
                     angles = batch.angles(
                         cone, None if updates is None else updates.values
                     )
                     if angles is not None:
                         angle_batch = (angles, batch.indices)
-                        if replay is None:
+                        if replay is None and chain is None:
                             expectation, ket_count = batch.grid.bind(
                                 cone.program, cone.device, angles
                             )
@@ -630,6 +656,7 @@ def train_distributed_tensor_network(
                 _packed_gradients_only=True,
                 _angle_batch=angle_batch,
                 _grid_replay=replay,
+                _chain_replay=chain,
                 process_group=process_group,
                 gradient_reduction=gradient_reduction,
                 slice_batch_size=slice_batch_size,
@@ -639,6 +666,7 @@ def train_distributed_tensor_network(
             )
             if (
                 step == 0
+                and chain is None
                 and replay is None
                 and batch is not None
                 and cone is not None
@@ -693,6 +721,14 @@ def train_distributed_tensor_network(
                     "collective_seconds": reverse.collective_seconds,
                 }
             )
+            if chain is not None:
+                span = chain.interval.transfer.width
+                step_records[-1]["reverse"].update(
+                    partition="open_chain_transfer",
+                    site_interval=(rank * span, (rank + 1) * span),
+                    boundary_payload_bytes=chain.payload_bytes,
+                    boundary_collective_seconds=chain.seconds(),
+                )
             if stages is not None:
                 step_records[-1]["reverse"][
                     "stage_collective_seconds"
@@ -779,12 +815,20 @@ def train_distributed_tensor_network(
         parameter_ownership_semantics="sharded_across_ranks",
         gradient_ownership=gradient_ownership,
         optimizer_update_ownership=ownership,
-        task_plan_identity=(stages.identity if stages else tasks.identity),
-        slice_tasks=world_size if stages else len(tasks.tasks),
-        slice_labels=(
-            stages.cuts.groups[-1] if stages else tuple(slicing.sliced_labels)
+        task_plan_identity=(
+            chain.interval.identity
+            if chain
+            else stages.identity if stages else tasks.identity
         ),
-        tasks_by_rank=dict.fromkeys(range(world_size), 1) if stages else tasks_by_rank,
+        slice_tasks=world_size if stages or chain else len(tasks.tasks),
+        slice_labels=(
+            ()
+            if chain
+            else stages.cuts.groups[-1] if stages else tuple(slicing.sliced_labels)
+        ),
+        tasks_by_rank=(
+            dict.fromkeys(range(world_size), 1) if stages or chain else tasks_by_rank
+        ),
         local_memory_bytes_by_rank=local_memory_bytes_by_rank,
         owned_parameter_bytes_by_rank=owned_parameter_bytes_by_rank,
         parameter_owner_ranks=owners,

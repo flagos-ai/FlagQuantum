@@ -20,6 +20,7 @@ from ....simulation.tensor_network.models import (
     TensorNetworkExpectationPlan,
     TensorNetworkSlicingPlan,
 )
+from .chain_replay import ChainReplay
 from .distributed_optimizer import (
     GRADIENT_REDUCTION_MODES,
     _packed_owner_layout,
@@ -262,6 +263,7 @@ def _execute_validated_sliced_reverse(
     _packed_gradients_only: bool = False,
     _angle_batch: tuple[torch.Tensor, torch.Tensor] | None = None,
     _grid_replay: _GridReplay | None = None,
+    _chain_replay: ChainReplay | None = None,
 ) -> DistributedSlicedTNReverseResult:
     """Reuse a validated task plan while checking live placement on each step."""
     world_size = int(dist.get_world_size(group=process_group))
@@ -300,7 +302,11 @@ def _execute_validated_sliced_reverse(
         get_platform_runtime("cuda").synchronize(cuda_parameter.device)
     local_start = perf_counter()
     local = None
-    if _grid_replay is not None and _angle_batch is not None:
+    if _chain_replay is not None:
+        if _angle_batch is None:
+            raise RuntimeError("chain transfer requires packed rotation angles")
+        local = _chain_replay.run(_angle_batch[0])
+    elif _grid_replay is not None and _angle_batch is not None:
         angles = _angle_batch[0]
         local = _grid_replay.run(angles)
         if local is None:
@@ -422,7 +428,13 @@ def _execute_validated_sliced_reverse(
             gradient.numel() * gradient.element_size() for gradient in gradients
         )
     stages = _grid_replay.stages if _grid_replay is not None else None
-    if stages is not None:
+    if _chain_replay is not None:
+        exchange = _chain_replay.seconds()
+        local_seconds -= exchange
+        collective_seconds += exchange
+        additional_collectives = gradient_collective_count + 1
+        payload_bytes += _chain_replay.payload_bytes
+    elif stages is not None:
         stage_seconds = stages.seconds()
         local_seconds -= stage_seconds
         collective_seconds += stage_seconds
@@ -434,12 +446,16 @@ def _execute_validated_sliced_reverse(
         value=value,
         parameter_gradients=gradients,
         _scalar_gradients=scalar_gradients,
-        task_plan_identity=(stages.identity if stages else tasks.identity),
+        task_plan_identity=(
+            _chain_replay.interval.identity
+            if _chain_replay
+            else stages.identity if stages else tasks.identity
+        ),
         rank=rank,
         world_size=world_size,
         local_world_size=tasks.local_world_size,
         node_count=tasks.node_count,
-        local_task_count=1 if stages else len(local_tasks),
+        local_task_count=1 if stages or _chain_replay else len(local_tasks),
         local_cuda_graph_replays=local.cuda_graph_replays,
         local_real_batches=local.real_batches,
         local_packed_gate_pullbacks=local.packed_gate_pullbacks,
