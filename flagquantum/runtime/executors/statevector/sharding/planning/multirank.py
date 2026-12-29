@@ -1017,7 +1017,7 @@ def multi_layout(
     # prefix finishes a qubit that can stay on the host slot thereafter.
     if prefer_local and best_key[0] > 0:
         crossings = best_key[2]
-        # A host wire can remain resident across several local changes.
+        # A host qubit can remain resident across several local changes.
         # Allow one local boundary per crossing plus the projected prefix
         # and final drain. Keep short searches and total swaps bounded.
         stages = min(_MAX_HOST_STEPS, max(8, 2 * crossings + 2))
