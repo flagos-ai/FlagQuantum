@@ -447,3 +447,30 @@ With automatic checkpoint selection the plan charges CSR storage once and
 excludes edge-sized matrix gathers from the fused per-stage estimate.
 The PyTorch path retains its own gather estimate. A smaller replay count
 can therefore be appropriate for the same budget after switching kernels.
+
+### Training at larger tier cutoffs
+
+Run the following on one node with eight visible GPUs.
+
+```bash
+torchrun --standalone --nproc-per-node=8 -m examples.simulation.dqme_training_scaling --cuda --tiers 10 12 --steps 32
+```
+
+Append `--checkpoint` to replay all intervals. Without CUDA, use two
+Gloo workers and omit the flags to check the small default case. The
+example uses ten exponential modes and differentiates a population plus a
+mean coherence with respect to the Hamiltonian bias, correlation amplitude
+and decay offset. Central differences use the same grid and tier cutoff.
+They check the discrete gradients, not convergence to the physical limit.
+
+Each trial includes model construction, planning, the forward solve and
+the first derivative. Timings use the maximum over ranks and the median
+over measured trials after warm-up. Individual phase maxima can occur on
+different ranks. The peak covers PyTorch allocations. The three halo
+payloads sum bytes sent by all ranks in the forward, backward and replay
+passes. These do not include protocol overhead. The separate round-trip
+timing replays the actual split sizes without local computation. It does
+not measure how much communication overlaps with the solver.
+
+Backward reduces the physical loss seed to the vacuum owner. The final
+parameter gradient still uses a group-wide sum. All ranks must participate.

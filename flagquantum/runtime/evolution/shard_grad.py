@@ -31,7 +31,11 @@ def _scope(ctx: Any) -> TorchDistributedContext:
 
 
 def _sum(gradient: torch.Tensor, group: Any) -> torch.Tensor:
-    grad = gradient.resolve_conj().resolve_neg().contiguous().clone()
+    grad = (
+        gradient.resolve_conj()
+        .resolve_neg()
+        .clone(memory_format=torch.contiguous_format)
+    )
     dist.all_reduce(torch.view_as_real(grad), group=group)
     return grad
 
@@ -104,7 +108,16 @@ class _Readout(torch.autograd.Function):
     @once_differentiable
     def backward(ctx: Any, gradient: torch.Tensor) -> tuple[None, torch.Tensor]:
         c = _scope(ctx)
-        total = _sum(gradient, c.process_group)
+        # Only the vacuum owner consumes the loss seed. Reducing to that
+        # rank avoids broadcasting the result of an all-reduce to every peer.
+        total = (
+            gradient.resolve_conj()
+            .resolve_neg()
+            .clone(memory_format=torch.contiguous_format)
+        )
+        group = c.process_group
+        owner = dist.get_global_rank(group, 0) if group is not None else 0
+        dist.reduce(torch.view_as_real(total), dst=owner, group=group)
         return None, total.div_(c.world_size) if c.rank == 0 else total.zero_()
 
 

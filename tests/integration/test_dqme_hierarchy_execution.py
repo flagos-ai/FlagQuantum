@@ -269,6 +269,8 @@ def test_checkpoint_budget_policy():
         d.DQME(max_tier=2, shard_hierarchy=True, gradient_checkpointing="yes")
 
 
+@pytest.mark.gpu
+@pytest.mark.triton
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
 @pytest.mark.parametrize("dimension", [2, 4])
 @pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
@@ -312,9 +314,12 @@ def test_fused_local_coupling_matches_index_add(dimension, dtype):
     torch.testing.assert_close(actual, expected, atol=atol, rtol=0)
 
 
+@pytest.mark.gpu
+@pytest.mark.triton
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
 @pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
-def test_fused_batched_mixed_gradient(dtype):
+@pytest.mark.parametrize("batch,dimension", [(1, 2), (2, 6)])
+def test_fused_batched_mixed_gradient(dtype, batch, dimension):
     pytest.importorskip("triton")
     if torch.version.cuda is None:
         pytest.skip("requires NVIDIA CUDA")
@@ -332,11 +337,11 @@ def test_fused_batched_mixed_gradient(dtype):
     def rand(*shape):
         return torch.randn(*shape, device="cuda", dtype=dtype, generator=rng)
 
-    state = rand(n + 2, 2, 6, 6).requires_grad_()
-    h = rand(6, 6)
-    operators = tuple(rand(6, 6).requires_grad_() for _ in range(2))
+    state = rand(n + 2, batch, dimension, dimension).requires_grad_()
+    h = rand(dimension, dimension)
+    operators = tuple(rand(dimension, dimension).requires_grad_() for _ in range(2))
     modes = tuple(rand(4).requires_grad_() for _ in range(3))
-    seed = rand(n, 2, 6, 6)
+    seed = rand(n, batch, dimension, dimension)
 
     def evaluate(fused):
         gen = Generator(h, operators, (2, 2), modes, 3, (), domain)

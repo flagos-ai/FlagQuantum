@@ -64,6 +64,7 @@ class Shard:
         warmup = stages if cuda_graph and self.samples > 1 else 0
         saved = int(not cuda_graph and self.samples > 1)
         calls = (self.samples - 1) * stages + warmup - saved
+        replay = max(0, self.checkpoint_intervals * stages - saved)
         return dict(
             world_size=c.world_size,
             local_world_size=c.local_world_size,
@@ -83,7 +84,10 @@ class Shard:
             estimated_saved_bytes_per_interval=self.interval_bytes,
             communication=dict(
                 initial_exchanges_avoided=saved,
-                recompute_exchanges=max(0, self.checkpoint_intervals * stages - saved),
+                recompute_exchanges=replay,
+                recompute_send_bytes=replay * sum(p.outgoing) * self.block_bytes,
+                recompute_receive_bytes=replay * sum(p.incoming) * self.block_bytes,
+                loss_seed_reduction="reduce_to_owner" if self.differentiable else None,
                 backward_exchanges=calls if self.differentiable else 0,
                 backward_send_bytes=(
                     calls * sum(p.incoming) * self.block_bytes

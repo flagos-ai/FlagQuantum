@@ -63,14 +63,19 @@ def _adjoint(
     dl: tl.tensor,
     dr: tl.tensor,
     dw: tl.tensor,
+    edges: tl.constexpr,
     width: tl.constexpr,
     tile: tl.constexpr,
+    batch: tl.constexpr,
 ) -> None:
-    i = tl.program_id(0)
+    # Narrow density blocks share a warp. Keep each edge's contraction
+    # separate while combining the independent source updates in one tile.
+    i = tl.program_id(0) * batch + tl.arange(0, batch)
+    valid = i < edges
     lane = tl.arange(0, tile)
-    mask = lane < width
-    dst = 2 * (tl.load(rows + i) * width + lane)
-    src = 2 * (tl.load(sources + i) * width + lane)
+    mask = valid[:, None] & (lane[None, :] < width)
+    dst = 2 * (tl.load(rows + i, valid, 0)[:, None] * width + lane[None, :])
+    src = 2 * (tl.load(sources + i, valid, 0)[:, None] * width + lane[None, :])
     gr = tl.load(grad + dst, mask, 0.0)
     gi = tl.load(grad + dst + 1, mask, 0.0)
     # For y = w*x, PyTorch uses conjugate(w)*g and conjugate(x)*g.
@@ -78,14 +83,14 @@ def _adjoint(
         data = left if side == 0 else right
         result = dl if side == 0 else dr
         j = 4 * i + 2 * side
-        a = tl.load(weights + j)
-        b = tl.load(weights + j + 1)
+        a = tl.load(weights + j, valid, 0.0)[:, None]
+        b = tl.load(weights + j + 1, valid, 0.0)[:, None]
         x = tl.load(data + src, mask, 0.0)
         y = tl.load(data + src + 1, mask, 0.0)
         tl.atomic_add(result + src, a * gr + b * gi, mask=mask)
         tl.atomic_add(result + src + 1, a * gi - b * gr, mask=mask)
-        tl.store(dw + j, tl.sum(x * gr + y * gi, axis=0))
-        tl.store(dw + j + 1, tl.sum(x * gi - y * gr, axis=0))
+        tl.store(dw + j, tl.sum(x * gr + y * gi, axis=1), valid)
+        tl.store(dw + j + 1, tl.sum(x * gi - y * gr, axis=1), valid)
 
 
 def _launch(
@@ -133,7 +138,9 @@ class _Coupling(torch.autograd.Function):
         dl, dr = torch.zeros_like(left), torch.zeros_like(right)
         dw = torch.empty_like(weights)
         width = grad.numel() // len(grad)
-        _adjoint[(len(sources),)](
+        tile = triton.next_power_of_2(width)
+        batch = max(1, 32 // tile)
+        _adjoint[(triton.cdiv(len(sources), batch),)](
             torch.view_as_real(grad.resolve_conj().resolve_neg().contiguous()),
             torch.view_as_real(left),
             torch.view_as_real(right),
@@ -143,8 +150,10 @@ class _Coupling(torch.autograd.Function):
             torch.view_as_real(dl),
             torch.view_as_real(dr),
             torch.view_as_real(dw),
+            len(sources),
             width,
-            triton.next_power_of_2(width),
+            tile,
+            batch,
             num_warps=1 if width <= 64 else 4,
         )
         return grad, dl, dr, None, None, dw, None
