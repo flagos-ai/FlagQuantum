@@ -10,6 +10,7 @@ _PUBLIC_NAMES = (
     "QuditCircuit",
     "QuditOptions",
     "RydbergProgram",
+    "run_dmrg",
     "run_tebd",
 )
 __all__ = _PUBLIC_NAMES
@@ -24,6 +25,8 @@ def __getattr__(name: str) -> Any:
         return getattr(import_module("flagquantum.simulation.qudit"), name)
     if name == "RydbergProgram":
         return getattr(import_module("flagquantum.core.rydberg"), name)
+    if name == "run_dmrg":
+        return getattr(import_module("flagquantum.simulation.mps.dmrg"), name)
     if name == "run_tebd":
         return getattr(import_module("flagquantum.simulation.mps.tebd"), name)
     raise AttributeError(name)

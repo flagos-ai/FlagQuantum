@@ -65,39 +65,34 @@ def _compress_pauli_sum_mpo(
 
     term_count = len(local_products)
     n_qubits = len(local_products[0])
+    if n_qubits == 1:
+        matrix = torch.einsum(
+            "k,kij->ij", coefficients, torch.stack([term[0] for term in local_products])
+        )
+        return (matrix.reshape(1, 1, 2, 2).to(output_device),)
     physical_dim = 4
-    local_by_wire = tuple(
-        torch.stack(tuple(product[qubit] for product in local_products))
-        for qubit in range(n_qubits)
-    )
-    cores = [
-        (coefficients[:, None, None] * local_by_wire[0]).reshape(
-            1, term_count, physical_dim
-        )
-    ]
-    diagonal = torch.eye(
-        term_count, dtype=coefficients.dtype, device=coefficients.device
-    )
-    for qubit in range(1, n_qubits - 1):
-        core = diagonal[:, :, None, None] * local_by_wire[qubit][:, None, :, :]
-        cores.append(core.reshape(term_count, term_count, physical_dim))
-    cores.append(local_by_wire[-1].reshape(term_count, 1, physical_dim))
-
+    cores = []
+    core = (
+        coefficients[:, None, None] * torch.stack([term[0] for term in local_products])
+    ).reshape(1, term_count, physical_dim)
     for qubit in range(n_qubits - 1):
-        left_rank, right_rank, _ = cores[qubit].shape
-        matrix = (
-            cores[qubit].permute(0, 2, 1).reshape(left_rank * physical_dim, right_rank)
-        )
+        left_rank, right_rank, _ = core.shape
+        matrix = core.permute(0, 2, 1).reshape(left_rank * physical_dim, right_rank)
         left, singular, right = torch.linalg.svd(matrix, full_matrices=False)
         threshold = relative_tolerance * singular[0]
         rank = max(1, int(torch.count_nonzero(singular > threshold)))
         left = left[:, :rank]
         transfer = singular[:rank, None] * right[:rank, :]
-        cores[qubit] = left.reshape(left_rank, physical_dim, rank).permute(0, 2, 1)
-        next_right = cores[qubit + 1].shape[1]
-        cores[qubit + 1] = torch.matmul(
-            transfer, cores[qubit + 1].reshape(right_rank, -1)
-        ).reshape(rank, next_right, physical_dim)
+        cores.append(left.reshape(left_rank, physical_dim, rank).permute(0, 2, 1))
+        # Absorb the transfer directly into the implicit diagonal term index.
+        # The final site sums the paths into the scalar right boundary.
+        local = torch.stack([term[qubit + 1] for term in local_products]).reshape(
+            term_count, physical_dim
+        )
+        if qubit + 2 == n_qubits:
+            cores.append((transfer @ local).unsqueeze(1))
+        else:
+            core = transfer[:, :, None] * local[None, :, :]
     return tuple(
         core.reshape(core.shape[0], core.shape[1], 2, 2).to(output_device)
         for core in cores

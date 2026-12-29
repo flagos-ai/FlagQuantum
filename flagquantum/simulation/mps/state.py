@@ -1195,9 +1195,16 @@ class MPSState(MPSPlanningMixin):
             left_qubit + 1,
         )
 
-    def _split_pair(self, theta: torch.Tensor, left_qubit: int) -> None:
+    def _split_pair(
+        self, theta: torch.Tensor, left_qubit: int, *, move_left: bool = False
+    ) -> None:
         canonical_split = self._split_preserves_center(int(left_qubit))
         bsz, left_dim, _, _, right_dim = theta.shape
+        # Mirror the bipartition so the same QR/SVD policy puts the
+        # singular values on the new center in either sweep direction.
+        if move_left:
+            theta = theta.permute(0, 4, 3, 2, 1)
+            left_dim, right_dim = right_dim, left_dim
         matrix = theta.reshape(bsz, left_dim * 2, 2 * right_dim)
         balanced = _balanced_forward(self.config)
         left_tensor, right_tensor, split_info = _split_pair_matrix(
@@ -1208,9 +1215,14 @@ class MPSState(MPSPlanningMixin):
             allow_triton_qr=_allow_pair_qr(self.config, len(self.tensors)),
             config=self.config,
         )
+        if move_left:
+            left_tensor, right_tensor = (
+                right_tensor.transpose(1, 3),
+                left_tensor.transpose(1, 3),
+            )
         self.tensors[left_qubit] = left_tensor
         self.tensors[left_qubit + 1] = right_tensor
-        self.orthogonality_center = int(left_qubit) + 1
+        self.orthogonality_center = int(left_qubit) + (0 if move_left else 1)
         self._canonical_center_valid = canonical_split and not balanced
         discarded_weight = float(split_info["discarded_weight"])
         if split_info["method"] == "svd" and not (

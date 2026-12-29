@@ -29,6 +29,20 @@ def _left_operator_action(
     return torch.matmul(operator, carried.reshape(batch, left, physical, right))
 
 
+def transfer_identity_environment(
+    environment: torch.Tensor, tensor: torch.Tensor, *, from_right: bool
+) -> torch.Tensor:
+    """Keep both bond contractions in scan order without a physical rotation."""
+    batch, left, physical, right = tensor.shape
+    columns = tensor.reshape(batch, left, physical * right)
+    rows = tensor.reshape(batch, left * physical, right)
+    if from_right:
+        carried = torch.bmm(rows.conj(), environment)
+        return torch.bmm(carried.reshape_as(columns), columns.transpose(1, 2))
+    carried = torch.bmm(environment, columns)
+    return torch.bmm(rows.mH, carried.reshape_as(rows))
+
+
 def transfer_mps_operator_environment(
     environment: torch.Tensor,
     tensor: torch.Tensor,

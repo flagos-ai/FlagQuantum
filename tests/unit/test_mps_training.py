@@ -2,6 +2,8 @@
 
 import ctypes
 import hashlib
+import json
+import struct
 from pathlib import Path
 
 import pytest
@@ -63,6 +65,68 @@ def test_initial_state_contract_hashes_reused_tensor_once(monkeypatch):
     assert len(fingerprint) == 64
     assert len(shapes) == 10
     assert calls == 1
+
+
+@pytest.mark.parametrize("generated", [False, True])
+def test_initial_contract_keeps_checkpoint_bytes_across_shards(
+    monkeypatch: pytest.MonkeyPatch, generated: bool
+) -> None:
+    from flagquantum.runtime.executors.mps import training_engine as engine
+
+    ir = fq.Circuit(24).to_ir()
+    owners = (tuple(range(12)), tuple(range(12, 24)))
+    repeated = torch.ones(1, 2, 2, 2, dtype=torch.complex64)
+    tensors = {
+        q: (
+            torch.ones(
+                1, 1 if q == 0 else 2, 2, 1 if q == 23 else 2, dtype=torch.complex64
+            )
+            * q
+            if q == 0 or q >= 12
+            else repeated
+        )
+        for q in reversed(range(24))
+    }
+    legacy = {}
+    for q, tensor in tensors.items():
+        if generated:
+            legacy[q] = dict(
+                shape=tuple(tensor.shape), initializer="flagquantum_rank_owned_mps_v1"
+            )
+        else:
+            # Encode the complex64 fixture independently of the runtime byte view.
+            components = torch.view_as_real(tensor).flatten().tolist()
+            raw = struct.pack(f"={len(components)}f", *components)
+            legacy[q] = dict(
+                shape=tuple(tensor.shape),
+                dtype=str(tensor.dtype),
+                sha256=hashlib.sha256(raw).hexdigest(),
+            )
+    expected = hashlib.sha256(
+        json.dumps(legacy, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+    messages: list[object] = []
+
+    def gather(value: object, *, process_group: object) -> tuple[object, ...]:
+        messages.append(json.loads(json.dumps(value, sort_keys=True)))
+        return tuple(messages[:2])
+
+    monkeypatch.setattr(engine, "all_gather_json", gather)
+    for rank in (0, 1, 0):
+        monkeypatch.setattr(
+            torch.distributed, "get_rank", lambda group, rank=rank: rank
+        )
+        local = (
+            None
+            if generated
+            else {q: t for q, t in tensors.items() if q in owners[rank]}
+        )
+        digest, shapes = _initial_state_contract(ir, local, 2, owners)
+        if len(messages) >= 2:
+            assert digest == expected
+        assert shapes == {q: tuple(tensors[q].shape) for q in owners[rank]}
+    assert isinstance(messages[0], list)
+    assert isinstance(messages[1], list if generated else dict)
 
 
 def test_parameter_broadcasts_are_bucketed_by_owner_and_dtype():

@@ -104,6 +104,24 @@ def check_forward_report_fallback(device: torch.device) -> None:
         result = execute_torch_distributed_mps_forward(circuit, device=device)
     assert result.truncation_records[1]["extra_field"] == "preserved"
 
+    from flagquantum.runtime.executors.mps import forward
+
+    circuit.rxx(2, 1, 0.43)
+    with torch.no_grad():
+        with (
+            patch.object(forward, "all_gather_json", side_effect=AssertionError),
+            patch.object(forward, "_global_mps_layout", side_effect=AssertionError),
+        ):
+            packed = execute_torch_distributed_mps_forward(
+                circuit, device=device, max_bond=1
+            )
+        with patch.object(_ForwardReport, "pack", extended):
+            fallback = execute_torch_distributed_mps_forward(
+                circuit, device=device, max_bond=1
+            )
+    assert fallback.truncation_records[0].pop("extra_field") == "preserved"
+    assert packed.truncation_records == fallback.truncation_records
+
 
 def main() -> None:
     parser = argparse.ArgumentParser()

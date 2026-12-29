@@ -3,13 +3,31 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass
 from typing import Any
 
 from flagquantum.runtime.distributed import placement as _placement
 
 from .records import MPSReverseTapeRecord
+
+
+def _compact_descriptors(
+    descriptors: Mapping[int, Mapping[str, Any]],
+) -> Mapping[int, Mapping[str, Any]] | list[tuple[int, int, Mapping[str, Any]]]:
+    """Coalesce consecutive sites with identical checkpoint metadata."""
+    runs: list[tuple[int, int, Mapping[str, Any]]] = []
+    for site in sorted(descriptors):
+        descriptor = descriptors[site]
+        if runs and runs[-1][1] == site and runs[-1][2] == descriptor:
+            runs[-1] = (runs[-1][0], site + 1, descriptor)
+        else:
+            # Avoid sending two endpoints for each distinct site. Each
+            # rank can fall back independently within the same collective.
+            if len(runs) >= len(descriptors) // 2:
+                return descriptors
+            runs.append((site, site + 1, descriptor))
+    return runs
 
 
 def summarize_owned_reverse_work(

@@ -41,7 +41,7 @@ def dense_z(circuit: Circuit, wires: tuple[int, ...]) -> torch.Tensor:
     return torch.sum(state.abs().square() * sign, dim=-1).mean()
 
 
-def check_mixed_split_layer(device: torch.device) -> None:
+def check_mixed_split_layer(device: torch.device, driver: str) -> None:
     """Check disjoint SVD and QR records against gate-at-a-time exchange."""
 
     def evaluate(theta: torch.Tensor):
@@ -59,6 +59,7 @@ def check_mixed_split_layer(device: torch.device) -> None:
             circuit,
             device=device,
             max_bond=2,
+            svd_driver=driver,
             observable={5: "z", 6: "z"},
             gradient_policy="approximate",
             gradient_tolerance=10.0,
@@ -96,7 +97,7 @@ def check_mixed_split_layer(device: torch.device) -> None:
     torch.testing.assert_close(parameter.grad, reference_parameter.grad)
 
 
-def check_adjacent_cuts(device: torch.device) -> None:
+def check_adjacent_cuts(device: torch.device, *, capped: bool = False) -> None:
     """A disjoint layer can involve both endpoints of an interior shard."""
     world = dist.get_world_size()
     rank = dist.get_rank()
@@ -120,6 +121,9 @@ def check_adjacent_cuts(device: torch.device) -> None:
             device=device,
             dtype=torch.complex128,
             prefetch_layer_halos=prefetch,
+            max_bond=2 if capped else None,
+            gradient_policy="approximate" if capped else "exact",
+            gradient_tolerance=10.0 if capped else 0.0,
         )
         # Incoming adjoints have even tags, returns have odd tags.
         tags = []
@@ -150,7 +154,18 @@ def check_adjacent_cuts(device: torch.device) -> None:
             assert order == ([0, 0, 1, 1] if prefetch else [0, 1, 0, 1]) * 2
         return result, angle.grad
 
-    cold, cold_gradient = evaluate(True)
+    with patch.object(
+        reverse_replay,
+        "replay_projected_pair",
+        wraps=reverse_replay.replay_projected_pair,
+    ) as replay:
+        cold, cold_gradient = evaluate(True)
+    if capped:
+        calls = torch.tensor(replay.call_count, device=device)
+        dist.all_reduce(calls)
+        assert calls.item() > 0
+    else:
+        replay.assert_not_called()
     with patch.object(
         transport, "_run_batched_p2p", wraps=transport._run_batched_p2p
     ) as trace_batch:
@@ -167,6 +182,8 @@ def check_adjacent_cuts(device: torch.device) -> None:
     )
     assert len(batches) == (6 if 0 < rank < world - 1 and not single_host_cuda else 0)
     assert all(set(ops) == {dist.isend, dist.irecv} for ops in batches)
+    if capped:
+        assert actual.discarded_weight > 0
     assert actual.tape == cold.tape
     torch.testing.assert_close(gradient, cold_gradient, atol=1e-11, rtol=1e-10)
     if world >= 3:
@@ -181,7 +198,9 @@ def check_adjacent_cuts(device: torch.device) -> None:
         torch.testing.assert_close(
             mixed_gradient, cold_gradient, atol=1e-11, rtol=1e-10
         )
-    serial, reference = evaluate(False)
+    # The control also rematerializes every split, including overwritten sites.
+    with patch.object(reverse_replay, "_projected_bases", return_value={}):
+        serial, reference = evaluate(False)
     cuts = int(rank > 0) + int(rank + 1 < world)
     assert actual.layer_halo_message_count == (2 * cuts if world >= 3 else 0)
     assert serial.layer_halo_message_count == 0
@@ -365,6 +384,138 @@ def check_rotation_sweep(device: torch.device) -> None:
     torch.testing.assert_close(grad, expected, atol=1e-10, rtol=1e-9)
 
 
+def check_compiled_product_scan(device: torch.device) -> None:
+    """Compare sparse local and boundary rotations with a dense gradient."""
+    from flagquantum.simulation.mps import site_kernels
+
+    world = dist.get_world_size()
+    if world not in (2, 3, 4):
+        return
+    n = 3 * world
+    theta = torch.tensor(0.37, device=device, requires_grad=True)
+    circuit = Circuit(n, device=device)
+    circuit.ry(0, theta).rxx(0, 1, theta).rxx(2, 3, theta)
+    expected = dense_z(circuit, (0, 2))
+    (grad,) = torch.autograd.grad(expected, theta)
+    # The CPU program checks the bucketed planner without requiring Inductor.
+    from contextlib import nullcontext
+
+    with (
+        patch.object(site_kernels, "_compile", lambda eager: eager)
+        if device.type == "cpu"
+        else nullcontext()
+    ):
+        result = execute_torch_distributed_mps_reverse(
+            circuit,
+            observable={0: "z", 2: "z"},
+            device=device,
+            compile_site_kernels=True,
+        )
+        result.backward()
+    assert result.planned_canonicalization_bonds == ()
+    torch.testing.assert_close(result.value, expected, atol=2e-6, rtol=2e-6)
+    torch.testing.assert_close(theta.grad, grad, atol=2e-6, rtol=2e-6)
+
+
+def check_untouched_sites(device: torch.device) -> None:
+    """Only the inward scan must visit ranks beyond the last requested site."""
+    from flagquantum.runtime.executors.mps import reverse_observables as scan
+
+    rank, world = dist.get_rank(), dist.get_world_size()
+    n = 4 * world
+    for supplied, axis in ((False, "i"), (False, "x"), (True, "i")):
+        angle = torch.tensor(0.37, device=device, requires_grad=True)
+        circuit = Circuit(n, device=device)
+        circuit.ry(0, angle)
+        initial = None
+        if supplied:
+            initial = {}
+            for q in initial_mps_ownership(n, world)[rank]:
+                site = torch.zeros((1, 1, 2, 1), device=device, dtype=torch.complex64)
+                site[0, 0, 0, 0] = 2 if q == n - 2 else 1
+                initial[q] = site
+        with patch.object(
+            scan,
+            "transfer_identity_environment",
+            wraps=scan.transfer_identity_environment,
+        ) as transfer:
+            result = execute_torch_distributed_mps_reverse(
+                circuit,
+                device=device,
+                observable={0: "z", n - 1: axis},
+                initial_mps_tensors=initial,
+                canonicalization_policy="none",
+            )
+        center = world // 2 - 1
+        visits = 1 + int(rank <= center)
+        assert transfer.call_count == (visits * (4 - int(rank == 0)) if supplied else 0)
+        result.backward()
+        factor = 4 if supplied else int(axis == "i")
+        torch.testing.assert_close(result.value, factor * angle.cos())
+        assert angle.grad is not None
+        torch.testing.assert_close(angle.grad, -factor * angle.sin())
+
+
+def check_return_span(device: torch.device) -> None:
+    """Match a full exchange with uneven shards and different local requests."""
+    from flagquantum.runtime.executors.mps import reverse_observables as scan
+    from flagquantum.runtime.executors.mps.state import RankOwnedMPSState
+    from flagquantum.simulation.mps.models import MPSConfig
+
+    rank, world = dist.get_rank(), dist.get_world_size()
+    n = 3 * world + 1
+    shards = tuple(
+        tuple(range(3 * r, 3 * r + 3 + int(r == world - 1))) for r in range(world)
+    )
+    generator = torch.Generator(device=device).manual_seed(411 + rank)
+    local = {
+        q: torch.randn(
+            2,
+            1 if q == 0 else 2,
+            2,
+            1 if q == n - 1 else 2,
+            dtype=torch.complex128,
+            device=device,
+            generator=generator,
+        )
+        / 2
+        for q in shards[rank]
+    }
+    state = RankOwnedMPSState(n, 2, rank, world, MPSConfig(), local, shards)
+    center = scan._center_rank(state)
+    target = torch.tensor([0.2, -0.1], device=device, dtype=torch.float64)
+    observable = {0: "x", n // 2: "y", n - 1: "z"}
+    for requested in ((), (1,), (n - 2,), (n // 2,), (1, n - 2)):
+        expected = scan.mps_expectation_and_adjoints(
+            state,
+            observable,
+            target,
+            adjoint_qubits=tuple(q for q in requested if q in local),
+        )
+        with patch.object(
+            scan, "send_static_reverse_tensor", wraps=scan.send_static_reverse_tensor
+        ) as sends:
+            actual = scan.mps_expectation_and_adjoints(
+                state,
+                observable,
+                target,
+                adjoint_qubits=requested,
+                _shared_requests=True,
+            )
+        torch.testing.assert_close(actual, expected, rtol=0, atol=0)
+        destinations = sorted(
+            call.kwargs["destination"]
+            for call in sends.call_args_list
+            if call.kwargs["sequence"] >= 2_100_000
+        )
+        wanted = []
+        if rank <= center and any(q < shards[rank][0] for q in requested):
+            wanted.append(rank - 1)
+        if rank >= center and any(q > shards[rank][-1] for q in requested):
+            wanted.append(rank + 1)
+        assert destinations == wanted, (rank, requested, destinations, wanted)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--backend", choices=("gloo", "nccl"), default="gloo")
@@ -378,8 +529,14 @@ def main() -> None:
     dist.init_process_group(args.backend)
     rank, world = dist.get_rank(), dist.get_world_size()
     try:
-        check_mixed_split_layer(device)
+        check_compiled_product_scan(device)
+        check_untouched_sites(device)
+        check_return_span(device)
+        for driver in ("gesvd", "gesvda"):
+            check_mixed_split_layer(device, driver)
         check_adjacent_cuts(device)
+        if world >= 3:
+            check_adjacent_cuts(device, capped=True)
         check_edge_exchange_order(device)
         check_local_pairs(device)
         check_mirrored_sites(device)

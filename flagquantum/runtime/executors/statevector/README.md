@@ -193,6 +193,14 @@ penalty and leaves rank placement unchanged. A missing bridge manifest
 disables partial bridges. Set `FQ_STATEVECTOR_SHARD_PATHS=0` before
 preparing a new plan to restore the previous local schedule and scoring.
 
+On supported SM80 devices, the CUDA wheel automatically uses a one-warp
+kernel for eight-wire tiles on shards of 2^23 through 2^27 amplitudes
+when at least three of address bits 0 through 3 are active. This also
+applies to full bridges and the partial bridges listed in
+`LOW_BRIDGE_MASKS`. Both direct execution and recorded replay use two
+groups per block for these kernels. Older bundles without the matching
+variant retain the regular launch geometry. No tuning flag is required.
+
 Within a fixed local interval the replay planner can retain up to four
 partial schedules, comparing independent tiles with connected paths.
 Candidate orders for the same ready gates share connector checks. Each
@@ -859,7 +867,7 @@ ran or qualify the measurement as release evidence.
 On two hosts with two or four GPUs each, the default complex64 forward path
 can skip the state transfer at the first layout change. The change
 may exchange any subset of rank qubits with distinct local qubits.
-Up to 256 gates may precede it. They must act entirely on local qubits
+Up to 512 gates may precede it. They must act entirely on local qubits
 starting from zero, using CX, CZ or literal RX, RY, RZ, CRX, CRY or CRZ
 rotations with absolute angles at most eight radians.
 
@@ -879,11 +887,16 @@ positions of the incoming local axes and clear the remaining entries.
 The operation uses disjoint slices of the existing shard. Swapping all
 rank qubits with the leading local axes uses one contiguous sector.
 
-On two hosts, when this is the only change, a prefix using RX, RY, RZ
-and CX on the first local qubits can use a smaller initialization. It
+On two hosts, when this is the only change, a prefix of up to 256 RX, RY,
+RZ and CX gates on the first local qubits can use a smaller initialization. It
 must cover at least as many qubits as there are rank bits and at most 12.
 Each process retains at most 4096 complex
 amplitudes and writes only its own sector into the zeroed shard.
+
+After projection, a literal CX with a rank control and a local target
+can reuse the prepared matrix block and the local single-qubit kernel
+selected for the shard. This requires CX packing. A rank with control
+zero can skip the local pass when updating in place.
 
 Subsequent layout changes use the ordinary exchange path with its
 transport buffers and graph checks. When the first change is also the
@@ -1042,9 +1055,13 @@ receives one sector and the staging buffers keep the same size. Explicit
 `FQ_STATEVECTOR_JOINT_PIPELINE=1` restores half-shard ordering. Direct
 transposes keep their existing peer order.
 
-On four or eight workers the default `FQ_STATEVECTOR_JOINT_EXCHANGE=auto`
-considers independent swaps at one instruction with at least 25 local
-bits. For each sector the planner charges the slowest participating XOR
+On one host with four or eight workers, the default
+`FQ_STATEVECTOR_JOINT_EXCHANGE=auto` considers independent swaps at one
+instruction starting at 22 local bits for complex64 (32 MiB per rank)
+and 25 for complex128. This favors repeated calls. Connecting to more
+peers can increase the first call's latency. Cross-host plans use their
+own link costs without this size cutoff.
+For each sector the planner charges the slowest participating XOR
 link, including its startup, and adds the packing and receive traffic.
 The estimated saving over serial exchange must exceed one launch.
 Without a shared profile all dimensions use the same bandwidth estimate.

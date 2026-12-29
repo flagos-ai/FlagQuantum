@@ -10,6 +10,7 @@ import torch
 import torch.distributed as dist
 from torch.profiler import record_function
 
+from flagquantum.compute.local.pytorch import cuda_current_device
 from flagquantum.runtime.distributed.scope_state import _group_global_rank
 
 from ....simulation.matrices import gate_entry
@@ -20,10 +21,13 @@ from ....simulation.mps.observables import (
     mps_local_observable_adjoint,
     mps_z_field_local_scan,
     mps_z_field_pullback,
+    transfer_identity_environment,
     transfer_mps_operator_environment,
     transfer_mps_operator_right_environment,
 )
 from ....simulation.mps.reverse import mps_vjp
+from ....simulation.mps.training_policy import cuda_stream_is_capturing
+from .identity_replay import BLOCK, transfer_identity_run
 from .reverse_transport import (
     receive_static_reverse_tensor,
     send_static_reverse_tensor,
@@ -60,20 +64,51 @@ def _scan_pauli_sites(
     environment: torch.Tensor,
     *,
     from_right: bool,
+    identity: torch.Tensor | None,
+    sites: tuple[int, ...],
+    stop_at: int | None = None,
 ) -> tuple[torch.Tensor, dict[int, torch.Tensor]]:
     """Store only the incoming environments needed for local adjoints."""
     saved = {}
-    sites = state.ownership[state.rank]
     if from_right:
         sites = sites[::-1]
     direction = "right" if from_right else "left"
     with record_function(f"flagquantum::mps::{direction}_environment_scan"):
+        replay = (
+            identity is not None
+            and environment.is_cuda
+            and len(sites) >= BLOCK * 4
+            and environment.device.index == cuda_current_device()
+            and not cuda_stream_is_capturing(environment.device)
+            and not torch.is_inference_mode_enabled()
+        )
+        pending: list[torch.Tensor] = []
         for wire in sites:
+            if replay and wire not in requested and operators[wire] is identity:
+                pending.append(state.local_tensors[wire])
+                if len(pending) < BLOCK:
+                    continue
+                environment = transfer_identity_run(
+                    environment, pending, from_right=from_right
+                )
+                pending.clear()
+                continue
+            if pending:
+                environment = transfer_identity_run(
+                    environment, pending, from_right=from_right
+                )
+                pending.clear()
             if wire in requested:
                 saved[wire] = environment
+                if wire == stop_at:
+                    break
             site = state.local_tensors[wire]
             operator = operators[wire]
-            if from_right:
+            if operator is identity:
+                environment = transfer_identity_environment(
+                    environment, site, from_right=from_right
+                )
+            elif from_right:
                 environment = transfer_mps_operator_right_environment(
                     site, operator, environment
                 )
@@ -81,6 +116,10 @@ def _scan_pauli_sites(
                 environment = transfer_mps_operator_environment(
                     environment, site, operator
                 )
+        if pending:
+            environment = transfer_identity_run(
+                environment, pending, from_right=from_right
+            )
     return environment, saved
 
 
@@ -90,6 +129,8 @@ def mps_expectation_and_adjoints(
     target: torch.Tensor | float | None = None,
     *,
     adjoint_qubits: Sequence[int] | None = None,
+    _untouched_zero: bool = False,
+    _shared_requests: bool = False,
 ) -> tuple[torch.Tensor, dict[int, torch.Tensor]]:
     """Evaluate one Pauli observable and its rank-local tensor adjoints."""
 
@@ -102,6 +143,7 @@ def mps_expectation_and_adjoints(
     local_adjoint_qubits = requested_adjoint_qubits.intersection(state.local_tensors)
     operators = {}
     cache: dict[str, torch.Tensor] = {}
+    identity = None
     for qubit in state.local_tensors:
         name = str(observable.get(qubit, "i")).lower()
         if name not in cache:
@@ -109,12 +151,33 @@ def mps_expectation_and_adjoints(
             if not isinstance(matrix, torch.Tensor):
                 raise ValueError(f"observable {name!r} requires a fixed gate matrix")
             cache[name] = matrix.to(device=reference.device, dtype=reference.dtype)
+            # The gate registry is mutable. Verify the CPU master once,
+            # before casting, without synchronizing the accelerator.
+            if (
+                name == "i"
+                and type(matrix) is torch.Tensor
+                and matrix.device.type == "cpu"
+                and matrix.dtype == torch.complex128
+                and not matrix.requires_grad
+                and torch.equal(matrix, torch.eye(2, dtype=matrix.dtype, device="cpu"))
+            ):
+                identity = cache[name]
         operators[qubit] = cache[name]
     hermitian = all(
         str(name).lower() in {"i", "x", "y", "z"} for name in observable.values()
     )
 
     rank, world = state.rank, state.world_size
+    scan_sites = state.ownership[rank]
+    if _untouched_zero and identity is not None:
+        # An untouched |0> with an identity insertion passes the scalar
+        # environment through exactly. Preserve the real shard edges for P2P
+        # even if a rank has nothing left to contract.
+        scan_sites = tuple(
+            q
+            for q in scan_sites
+            if q in local_adjoint_qubits or operators[q] is not identity
+        )
     center = _center_rank(state)
     mirrored = rank > center
     step = -1 if mirrored else 1
@@ -132,12 +195,27 @@ def mps_expectation_and_adjoints(
             shape=(state.bsz, dim, dim, 1),
         ).squeeze(-1)
     inward, first = _scan_pauli_sites(
-        state, operators, local_adjoint_qubits, incoming, from_right=mirrored
+        state,
+        operators,
+        local_adjoint_qubits,
+        incoming,
+        from_right=mirrored,
+        identity=identity,
+        sites=scan_sites,
     )
+    # Only the validated tape guarantees identical requests on every rank.
+    # Other callers can supply local subsets and must agree on all exchanges.
+    low, high = 0, state.n_qubits - 1
+    if _shared_requests:
+        low = min(requested_adjoint_qubits, default=state.n_qubits)
+        high = max(requested_adjoint_qubits, default=-1)
+    owned = state.ownership[rank]
+    relay = high > owned[-1] if mirrored else low < owned[0]
+    needs_return = high >= owned[0] if mirrored else low <= owned[-1]
+    returning = unit
     # The two half chains meet at one cut. Both environments already carry
     # the conjugated bra, so their contraction uses no further conjugation.
     if world == 1:
-        returning = unit
         expectation = inward[:, 0, 0].real.detach().contiguous()
     elif rank == center:
         returning = receive_static_reverse_tensor(
@@ -146,12 +224,13 @@ def mps_expectation_and_adjoints(
             sequence=2_000_000 + rank,
             shape=(*inward.shape, 1),
         ).squeeze(-1)
-        send_static_reverse_tensor(
-            inward.unsqueeze(-1),
-            destination=rank + 1,
-            sequence=2_100_000 + rank,
-            shape=(*inward.shape, 1),
-        )
+        if high > owned[-1]:
+            send_static_reverse_tensor(
+                inward.unsqueeze(-1),
+                destination=rank + 1,
+                sequence=2_100_000 + rank,
+                shape=(*inward.shape, 1),
+            )
         expectation = (inward * returning).real.sum((1, 2)).detach()
     else:
         cut = min(rank, inner)
@@ -161,21 +240,35 @@ def mps_expectation_and_adjoints(
             sequence=2_000_000 + cut,
             shape=(*inward.shape, 1),
         )
-        returning = receive_static_reverse_tensor(
-            reference, source=inner, sequence=2_100_000 + cut, shape=(*inward.shape, 1)
-        ).squeeze(-1)
+        if needs_return:
+            returning = receive_static_reverse_tensor(
+                reference,
+                source=inner,
+                sequence=2_100_000 + cut,
+                shape=(*inward.shape, 1),
+            ).squeeze(-1)
         expectation = reference.real.new_empty(state.bsz)
 
-    outward, second = _scan_pauli_sites(
-        state, operators, local_adjoint_qubits, returning, from_right=not mirrored
-    )
-    if 0 <= outer < world:
-        send_static_reverse_tensor(
-            outward.unsqueeze(-1),
-            destination=outer,
-            sequence=2_100_000 + min(rank, outer),
-            shape=(*outward.shape, 1),
+    second: dict[int, torch.Tensor] = {}
+    if needs_return:
+        # The last adjoint needs its incoming environment only.
+        outward, second = _scan_pauli_sites(
+            state,
+            operators,
+            local_adjoint_qubits,
+            returning,
+            from_right=not mirrored,
+            identity=identity,
+            sites=scan_sites,
+            stop_at=(high if mirrored else low) if _shared_requests else None,
         )
+        if relay:
+            send_static_reverse_tensor(
+                outward.unsqueeze(-1),
+                destination=outer,
+                sequence=2_100_000 + min(rank, outer),
+                shape=(*outward.shape, 1),
+            )
     left_envs, right_envs = (second, first) if mirrored else (first, second)
     if world > 1:
         dist.broadcast(
