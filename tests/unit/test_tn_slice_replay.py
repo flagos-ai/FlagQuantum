@@ -975,3 +975,23 @@ def test_isolated_wide_replay_budgets_physical_tapes(
     )
     available -= 1
     assert width(row, tape, staged=True, wide=True, isolate_warmup=True) == 0
+
+
+def test_reverse_batches_charge_each_split_and_keep_record_order() -> None:
+    from flagquantum.runtime.executors.tensor_network.compiled_execution import (
+        _reverse_batches,
+        _reverse_cost,
+        _ReverseGroups,
+    )
+
+    ids = list("abcdef")
+    sizes = dict(zip(ids, (4, 4, 4, 8, 2, 6), strict=True))
+    assert list(_reverse_batches(ids, sizes, 8)) == [
+        ["a", "b"],
+        ["c"],
+        ["d"],
+        ["e", "f"],
+    ]
+    groups: _ReverseGroups = {0: {("ij,jk->ik", "ij,jk->ik", (2,), (2,), (2,)): ids}}
+    assert _reverse_cost(groups, sizes) == (5, 28)
+    assert _reverse_cost(groups, sizes, 8) == (14, 8)

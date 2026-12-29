@@ -308,3 +308,53 @@ def test_bounded_chain_requires_complete_alternating_matchings(
     assert not cones._bounded_chain(ensure_circuit_ir(c))
     monkeypatch.setattr(cones, "_SWEEP_NODE_LIMIT", len(ir.instructions) - 1)
     assert not cones._bounded_chain(ir)
+
+
+def test_prepared_chain_rebinds_crossing_controls_and_gradients() -> None:
+    from flagquantum.core.ir.circuit import ensure_circuit_ir
+    from flagquantum.runtime.executors.tensor_network.training_cone import TrainingCone
+
+    # Eight sites keep the dense reference small. The last odd matching
+    # pulls global Z back to even sites plus the unpaired right endpoint.
+    z = (0, 2, 4, 6, 7)
+    angles = [_rotation(0.002 * i) for i in range(80)]
+
+    def build(fold: bool) -> fq.Circuit:
+        c = fq.Circuit(8, device="cpu", dtype=torch.complex128)
+        for layer in range(10):
+            for wire in range(8):
+                if fold and layer == 9 and wire not in z:
+                    continue
+                gate = (c.ry, c.rx, c.rz)[(wire + layer) % 3]
+                gate(wire, theta=angles[8 * layer + wire])
+            if not fold or layer != 9:
+                for i in range(layer % 2, 7, 2):
+                    c.cx(i, i + 1)
+        return c
+
+    cone = TrainingCone(
+        ensure_circuit_ir(build(True)),
+        ((), (), z),
+        torch.device("cpu"),
+        (),
+        fuse_pairs=True,
+        chain=True,
+    )
+    for _ in range(2):
+        plan, count = cone.bind_expectation()
+        assert sum(n.name.endswith(":prepared") for n in plan.nodes[:count]) == 4
+        assert sum(n.name.endswith(":crossing") for n in plan.nodes[:count]) == 12
+        actual = plan.contract().real.sum()
+        expected = build(False).expectation_ps(z=list(range(8))).real.sum()
+        torch.testing.assert_close(actual, expected)
+        torch.testing.assert_close(
+            torch.autograd.grad(
+                actual, angles, allow_unused=True, materialize_grads=True
+            ),
+            torch.autograd.grad(expected, angles),
+            atol=1e-11,
+            rtol=1e-10,
+        )
+        with torch.no_grad():
+            angles[0].add_(0.23)
+            angles[9].sub_(0.31)

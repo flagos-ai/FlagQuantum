@@ -178,6 +178,7 @@ class TrainingCone:
     omitted: tuple[torch.Tensor, ...]
 
     fuse_pairs: bool = False
+    chain: bool = False
 
     @cached_property
     def _layout_key(self) -> _LayoutKey:
@@ -264,13 +265,23 @@ class TrainingCone:
                 and len(plan.nodes) > _GENERAL_NODE_LIMIT
                 and 4 * len(factors[0][0]) >= 7 * plan.n_qubits
             )
+            # Long chains benefit from the same binary crossing bonds.
+            # Short shallow chains already have small intermediates.
+            deep_chain = (
+                self.chain and bool(factors) and len(factors[0][0]) >= 4 * plan.n_qubits
+            )
             if (
                 factors
-                and (wide or dense)
+                and (wide or dense or deep_chain)
                 and len(plan.nodes) <= _PREPARED_GRID_LIMIT + 2 * plan.n_qubits
             ):
                 folded, size = _split_grid(
-                    plan, count, self.program, *factors[0], z if not x and not y else ()
+                    plan,
+                    count,
+                    self.program,
+                    *factors[0],
+                    z if not x and not y else (),
+                    chain=self.chain,
                 )
                 if wide or folded is not plan:
                     return folded, size
@@ -560,12 +571,16 @@ def training_cone(source: Any, axes: _Axes, world_size: int) -> TrainingCone | N
     # A folded output can save work even when every input site survives.
     if rotations < max(2, (world_size - 1).bit_length()) or not omitted:
         return None
-    if folded:
-        if 5 * len(kept) > 4 * len(ir.instructions) and not (
+    chain = False
+    if folded and 5 * len(kept) > 4 * len(ir.instructions):
+        chain = (
             device.type == "cuda" and len(active) == ir.n_wires and _bounded_chain(ir)
-        ):
+        )
+        if not chain:
             return None
-    elif 2 * len(kept) > len(ir.instructions) or len(active) == ir.n_wires:
+    elif not folded and (
+        2 * len(kept) > len(ir.instructions) or len(active) == ir.n_wires
+    ):
         return None
     index = {wire: i for i, wire in enumerate(sorted(active))}
 
@@ -603,7 +618,7 @@ def training_cone(source: Any, axes: _Axes, world_size: int) -> TrainingCone | N
         and len({i for op in first for i in op.wires}) == width
     )
     return TrainingCone(
-        program, (remap(x), remap(y), remap(z)), device, tuple(omitted), fuse
+        program, (remap(x), remap(y), remap(z)), device, tuple(omitted), fuse, chain
     )
 
 
@@ -614,6 +629,8 @@ def _split_grid(
     a: torch.Tensor,
     b: torch.Tensor,
     z: tuple[int, ...] = (),
+    *,
+    chain: bool = False,
 ) -> tuple[TensorNetworkExpectationPlan, int]:
     """Expose binary control bonds across alternating two-column boundaries.
 
@@ -621,8 +638,8 @@ def _split_grid(
     into the next column instead of carrying both target legs. Use the
     original rotation batches to preserve derivatives even at zero angles.
     """
-    side = isqrt(plan.n_qubits)
-    if side % 2 or side * side != plan.n_qubits:
+    side = plan.n_qubits if chain else isqrt(plan.n_qubits)
+    if side % 2 or (not chain and side * side != plan.n_qubits):
         return plan, count
     start = count - len(a)
     edges = [op.wires for op in program.instructions if op.name == "cx"]
@@ -635,7 +652,7 @@ def _split_grid(
             return plan, count
         if u % 2 and len(plan.nodes[start + i].labels) == 4:
             row = u // side
-            if row % 2:
+            if chain or row % 2:
                 indices.append(i)
             elif row < 6 or row >= side - 2:
                 boundary.append(i)
@@ -644,7 +661,9 @@ def _split_grid(
         return plan, count
     width = 0
     prepared: tuple[torch.Tensor, ...] = ()
-    if expanded > _PACKED_REPLAY_LIMIT:
+    if chain and expanded - 2 * plan.n_qubits > _PACKED_REPLAY_LIMIT:
+        return plan, count
+    if chain or expanded > _PACKED_REPLAY_LIMIT:
         # The cone starts in the computational zero state. Contract the
         # first matching against its two zero inputs in one batched call.
         width = plan.n_qubits

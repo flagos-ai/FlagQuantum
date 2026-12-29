@@ -1131,6 +1131,7 @@ def test_grid_replay_fallback_rebinds_current_angles(
 def test_grid_replay_reverse_budget_tracks_row_count(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    from flagquantum.runtime.executors.tensor_network import compiled_execution as ce
     from flagquantum.runtime.executors.tensor_network.compiled_execution import (
         _compile_validated_reverse,
         compile_tn_reverse_schedule,
@@ -1159,6 +1160,17 @@ def test_grid_replay_reverse_budget_tracks_row_count(
     assert single.kernel_launch_count < four.kernel_launch_count
     assert four == ordinary
     assert _compile_validated_reverse(dag, reverse, 1) is single
+    # Give a single row the same tight budget. Splitting oversized height
+    # buckets should preserve the savings from all the smaller buckets.
+    with monkeypatch.context() as patch:
+        patch.setattr(ce, "_REVERSE_SCHEDULE_CACHE", {})
+        patch.setattr(ce, "_STACK_BYTES", ce._STACK_BYTES // 4)
+        split = _compile_validated_reverse(dag, reverse, 1)
+        assert (
+            single.kernel_launch_count
+            < split.kernel_launch_count
+            < four.kernel_launch_count
+        )
     layout = _ReplayLayout.from_dag(dag)
     snapshot = _Snapshot(
         layout.keys, layout.shapes, torch.Size(dag.values[-1].shape), single
@@ -1167,8 +1179,9 @@ def test_grid_replay_reverse_budget_tracks_row_count(
         assignments = [tuple((key, 0) for key in cuts.sliced_labels)]
         row = _pack_local_slices(plan.nodes, assignments)[0].real.contiguous()
         expected = replace(snapshot, schedule=None).execute(dag, reverse, row)
-        actual = snapshot.execute(dag, reverse, row)
-        torch.testing.assert_close(actual, expected, atol=1e-12, rtol=1e-12)
+        for schedule in (single, split):
+            actual = replace(snapshot, schedule=schedule).execute(dag, reverse, row)
+            torch.testing.assert_close(actual, expected, atol=1e-12, rtol=1e-12)
 
 
 @pytest.mark.parametrize("world", [4, 8])
@@ -1234,6 +1247,9 @@ def test_wide_grid_checks_fallback_and_staged_tapes_separately(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from flagquantum.runtime.executors.tensor_network import training_cuts as cuts
+    from flagquantum.runtime.executors.tensor_network.slice_replay import (
+        _SINGLE_REAL_TAPE_LIMIT,
+    )
     from flagquantum.runtime.executors.tensor_network.sliced_reverse import (
         _slice_schedule,
     )
@@ -1289,7 +1305,7 @@ def test_wide_grid_checks_fallback_and_staged_tapes_separately(
     ):
         local = replace(plan, nodes=_slice_nodes(plan.nodes, assignment), path=())
         sch = _slice_schedule(local, path, 1, "quality_multistart")
-        assert sch.layout.tape_bytes <= cuts._SINGLE_REAL_TAPE_LIMIT
+        assert sch.layout.tape_bytes <= _SINGLE_REAL_TAPE_LIMIT
         assert sch.layout.elements <= 65536
         assert max(len(v.shape) for v in (sch.compact or sch).dag.values) <= 25
     four = staged_training_cuts(plan, fallback, 4)

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from math import prod
 from typing import Any
@@ -318,14 +318,33 @@ _ReverseGroups = dict[
 ]
 
 
-def _reverse_cost(groups: _ReverseGroups, sizes: Mapping[str, int]) -> tuple[int, int]:
+def _reverse_batches(
+    ids: list[str], sizes: Mapping[str, int], limit: int
+) -> Iterator[list[str]]:
+    """Keep independent records together up to the operand and seed budget."""
+    if not limit:
+        yield ids
+        return
+    start = used = 0
+    for i, key in enumerate(ids):
+        if i > start and used + sizes[key] > limit:
+            yield ids[start:i]
+            start, used = i, 0
+        used += sizes[key]
+    yield ids[start:]
+
+
+def _reverse_cost(
+    groups: _ReverseGroups, sizes: Mapping[str, int], limit: int = 0
+) -> tuple[int, int]:
     """Estimate contractions plus stacks and the largest operand/seed group."""
     launches = peak = 0
     for stage in groups.values():
         for ids in stage.values():
-            # A batched pullback also stacks both operands and the seed.
-            launches += 5 if len(ids) > 1 else 2
-            peak = max(peak, sum(sizes[k] for k in ids))
+            for batch in _reverse_batches(ids, sizes, limit):
+                # A batched pullback also stacks both operands and the seed.
+                launches += 5 if len(batch) > 1 else 2
+                peak = max(peak, sum(sizes[k] for k in batch))
     return launches, peak
 
 
@@ -387,7 +406,15 @@ def _compile_validated_reverse(
     # Matching the forward heights lets replay reuse packed operands. Allow
     # small groups to grow within the stack budget even at four rows per graph.
     limit = max(peak, _STACK_BYTES // replay_rows) if replay_rows else peak
+    # One oversized group need not force the entire replay back to depth
+    # order. Charge each smaller batch before deciding which order to use.
+    split = 0
+    if replay_rows == 1 and alternative < original and new_peak > limit:
+        split = limit
+        alternative, new_peak = _reverse_cost(by_height, sizes, split)
     levels = by_height if alternative < original and new_peak <= limit else by_depth
+    if levels is by_depth:
+        split = 0
     stages: list[tuple[CompiledTNReverseBucket, ...]] = []
     for level in sorted(levels):
         grouped = levels[level]
@@ -400,7 +427,8 @@ def _compile_validated_reverse(
                     right_batched_equation=batched_pair_equation(key[1]),
                     reverse_ids=tuple(reverse_ids),
                 )
-                for key, reverse_ids in grouped.items()
+                for key, ids in grouped.items()
+                for reverse_ids in _reverse_batches(ids, sizes, split)
             )
         )
     schedule = CompiledTNReverseSchedule(
