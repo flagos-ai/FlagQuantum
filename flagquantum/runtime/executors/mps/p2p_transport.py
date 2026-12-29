@@ -99,7 +99,6 @@ class _CappedGateTransport(TorchDistributedMPSTensorTransport):
         self.shared_count = 0
         self.parity_order: torch.Tensor | None = None
         self.parity_count = 0
-        self.prefetch_update = False
         self.dimensions = [1] * (sites + 1)
         self.left_before = self.before = self.after = (batch, 1, 2, 1)
         self._pending: tuple[int, torch.Tensor] | None = None

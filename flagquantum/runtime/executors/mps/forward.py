@@ -139,8 +139,7 @@ def _ordered_plan(
     ):
         # At zero cutoff the capped planner uses only the ordered cuts and
         # the cap. It never selects product splits or migration batches.
-        # Store plain integers so even tensor-valued indices cannot retain
-        # a device allocation or an autograd graph.
+        # Plain integers keep device storage and autograd graphs out of the plan.
         topology = [
             (index, min(int(site) for site in gate.wires))
             for index, gate in enumerate(instructions)
@@ -517,9 +516,6 @@ def execute_torch_distributed_mps_forward(
                 _SquareTransferTransport(rank, p2p_transport.process_group),
             )
             sweep.square_gauges = square_gauges
-            if square_gauges and not sectors and backend == "nccl":
-                assert capped_transport is not None
-                capped_transport.prefetch_update = True
             if sectors:
                 assert capped_transport is not None
                 capped_transport.parity_order = parity_order(
@@ -551,7 +547,7 @@ def execute_torch_distributed_mps_forward(
             and (backend, resolved_device.type) in {("nccl", "cuda"), ("gloo", "cpu")}
             and factorization_workspace_policy.memory_budget_bytes is None
             and bsz * capped_transport.cap**2 * 2 * resolved_dtype.itemsize
-            <= 16 * 1024 * 1024
+            <= 8 * 1024 * 1024
             else None
         )
         two_site_gate_index = 0

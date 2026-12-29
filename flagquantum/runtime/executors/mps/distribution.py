@@ -40,7 +40,7 @@ from .p2p_transport import (
     _CappedGateTransport,
 )
 from .state import RankOwnedMPSState, _owner, _weighted_ownership, initial_mps_ownership
-from .transport import _exchange_split_batch, _known_shape_p2p, _overlap_known_receive
+from .transport import _exchange_split_batch, _known_shape_p2p
 
 
 @dataclass(frozen=True, slots=True)
@@ -381,18 +381,9 @@ def apply_rank_boundary_gate(
         right = state.local_tensors[right_wire]
         sent_bytes += _tensor_nbytes(right)
         transport.send(right, dst=left_rank)
-        if (
-            isinstance(transport, _CappedGateTransport)
-            and transport.prefetch_update
-            and right_work is not None
-        ):
-            updated = right.new_empty(transport.after)
-            with _overlap_known_receive(updated, left_rank, transport.process_group):
-                right_work()
-        else:
-            if right_work is not None:
-                right_work()
-            updated = transport.receive(src=left_rank, reference=right)
+        if right_work is not None:
+            right_work()
+        updated = transport.receive(src=left_rank, reference=right)
         state.local_tensors[right_wire] = updated
         sent_bytes += _tensor_nbytes(updated)
     elif state.rank == left_rank:
