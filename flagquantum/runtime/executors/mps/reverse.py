@@ -37,7 +37,7 @@ from .reverse_observables import (
 )
 from .reverse_planning import (
     _gradient_scatter_width,
-    _zero_gradient_buckets,
+    _local_gradient_buckets,
     build_mps_gradient_ownership,
     build_mps_parameter_layout,
     cached_mps_gradient_buckets,
@@ -301,6 +301,7 @@ def execute_torch_distributed_mps_reverse(
     svd_driver: str | None = "gesvd",
     process_group: Any | None = None,
     _tape_cache: _StaticTapeCache | None = None,
+    _owner_local_gradients: bool = False,
 ) -> TorchDistributedMPSGradientResult:
     """Build an explicit rank-owned tape; call ``result.backward()`` on all ranks."""
 
@@ -659,10 +660,17 @@ def execute_torch_distributed_mps_reverse(
     zero_gradients = (
         _tape_cache.zero_gradients if _tape_cache is not None else frozenset()
     )
-    zero_buckets = _zero_gradient_buckets(
-        gradient_buckets, zero_gradients, scatter_width
+    local_buckets = _local_gradient_buckets(
+        gradient_buckets,
+        zero_gradients,
+        scatter_width,
+        (
+            ownership_records
+            if _owner_local_gradients and shared_tape and world > 1
+            else ()
+        ),
     )
-    if zero_buckets:
+    if local_buckets:
         scatter_width = 0
     # A fused segment may straddle two disjoint layers. In that case
     # start or finish at the cut itself, never across a layer dependency.
@@ -675,7 +683,7 @@ def execute_torch_distributed_mps_reverse(
             cut_windows[begin] = (end, tuple(tape.records[i] for i in indices))
     backward = build_mps_reverse_backward(
         zero_gradients=zero_gradients,
-        zero_buckets=zero_buckets,
+        local_buckets=local_buckets,
         state=state,
         payloads=payloads,
         payload_factory=_ReversePayload,
@@ -720,13 +728,13 @@ def execute_torch_distributed_mps_reverse(
         reverse_autograd_grad_invocations=reverse_autograd_calls,
         reverse_python_dispatches=len(reverse_segments),
         gradient_collective_count=(
-            1 if scatter_width else len(gradient_buckets) - len(zero_buckets)
+            1 if scatter_width else len(gradient_buckets) - len(local_buckets)
         ),
         gradient_collective_bytes=(
             scatter_width * world * parameters[0].element_size()
             if scatter_width
             else gradient_bucket_payload_bytes
-            - sum(bucket_sizes[i] for i in zero_buckets)
+            - sum(bucket_sizes[i] for i in local_buckets)
         ),
         gradient_bucket_count=len(gradient_buckets),
         gradient_bucket_fill_ratio=(
