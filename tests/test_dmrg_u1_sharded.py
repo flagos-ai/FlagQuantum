@@ -274,6 +274,7 @@ def _check_jacobi(group: dist.ProcessGroup) -> None:
                 values, torch.linalg.svdvals(x), atol=1e-11, rtol=1e-11
             )
             assert solver.pivot < rows
+            assert 0 <= solver.residual <= 1e-13
             factors = x.new_zeros((rows, cols + rows))
             for k, t in solver.blocks.items():
                 factors[solver.offsets[k] : solver.offsets[k + 1]] = t
@@ -283,6 +284,9 @@ def _check_jacobi(group: dist.ProcessGroup) -> None:
                 q @ q.mH, torch.eye(rows, dtype=dtype), atol=1e-11, rtol=1e-11
             )
             torch.testing.assert_close(q @ x, a, atol=1e-11, rtol=1e-11)
+            off = a @ a.mH
+            off.diagonal().zero_()
+            assert float(off.norm() / x.norm().square()) <= 1e-13
             torch.testing.assert_close(
                 a @ a.mH,
                 torch.diag(a.norm(dim=1).square()).to(dtype),

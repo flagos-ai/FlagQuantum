@@ -50,6 +50,7 @@ class Jacobi:
         self.blocks: dict[int, torch.Tensor] = {}
         self.sweeps = 0
         self.pivot = 0
+        self.residual = 0.0
 
     def _exchange(self, old: list[tuple[int, int]], new: list[tuple[int, int]]) -> None:
         owners = {k: r for r, pair in enumerate(old) for k in pair}
@@ -57,26 +58,35 @@ class Jacobi:
         shapes = {k: (h, self.rows + self.cols) for k, h in enumerate(self.heights)}
         self.blocks = route(self.mesh, self.blocks, shapes, owners, readers, "jacobi")
 
-    def _rotate(self, pair: tuple[int, int], threshold: float) -> bool:
+    def _rotate(
+        self, pair: tuple[int, int], threshold: float, verify: bool, first: bool
+    ) -> tuple[bool, float]:
         a, b = pair
         data = torch.cat([self.blocks[a], self.blocks[b]])
         self.pivot = max(self.pivot, data.size(0))
         projected = data[:, : self.cols]
         gram = projected @ projected.mH
+        error = 0.0
         if threshold >= 0:
             diagonal = gram.diagonal().clone()
             gram.diagonal().zero_()
-            error = float(gram.norm())
+            # During a frozen pass every stripe's internal entries belong
+            # to its first pairing only. Each cross block occurs exactly once.
+            if verify and not first:
+                cut = self.heights[a]
+                error = math.sqrt(2.0) * float(gram[:cut, cut:].norm())
+            else:
+                error = float(gram.norm())
+            if verify or error <= threshold:
+                return False, error
             gram.diagonal().copy_(diagonal)
-            if error <= threshold:
-                return False
         self.blocks.clear()
         rotation = torch.linalg.eigh(gram)[1]
         rotated = rotation.mH @ data
         self.blocks[a], self.blocks[b] = torch.split(
             rotated, [self.heights[a], self.heights[b]]
         )
-        return True
+        return True, error
 
     def solve(self, local: dict[int, torch.Tensor]) -> torch.Tensor:
         """Return globally ordered projected norms after a rotation-free pass."""
@@ -91,17 +101,23 @@ class Jacobi:
             data[:, self.cols + self.offsets[k] :].diagonal().fill_(1)
             self.blocks[k] = data
         del data, panel, local
-        threshold = float(mesh.sum(scale)) * _TOL / len(self.heights)
+        squared_norm = float(mesh.sum(scale))
+        threshold = squared_norm * _TOL / len(self.heights)
         if not math.isfinite(threshold):
             raise ValueError("Non-finite distributed Jacobi input.")
+        verify = False
         for sweep in range(_MAX_SWEEPS):
             changed = False
+            accumulated = 0.0
             for j, pairs in enumerate(self.rounds):
                 failed = False
                 try:
-                    changed |= self._rotate(
-                        pairs[mesh.rank], threshold if sweep else -1.0
+                    rotated, error = self._rotate(
+                        pairs[mesh.rank], threshold if sweep else -1.0, verify, j == 0
                     )
+                    changed |= rotated
+                    if squared_norm:
+                        accumulated += (error / squared_norm) ** 2
                 except RuntimeError as exc:
                     if not _is_linalg_error(exc):
                         raise
@@ -112,10 +128,16 @@ class Jacobi:
                     raise RuntimeError("Distributed Jacobi pivot eigensolve failed.")
                 self._exchange(pairs, self.rounds[(j + 1) % len(self.rounds)])
             self.sweeps = sweep + 1
-            if not mesh.sum(
-                mesh.like.new_tensor(int(changed), dtype=torch.int64)
-            ).item():
+            stats = mesh.sum(mesh.like.real.new_tensor([float(changed), accumulated]))
+            rotations, error_squared = stats.tolist()
+            residual = math.sqrt(error_squared)
+            if not rotations and residual <= _TOL:
+                self.residual = residual
                 break
+            # A few pairs may exceed their equal share even when the full
+            # off-diagonal norm meets tolerance. Verify without rotations
+            # before accepting. A failed check resumes ordinary sweeps.
+            verify = bool(rotations and sweep and residual <= 2 * _TOL)
         else:
             raise RuntimeError("Distributed Jacobi did not converge.")
         values = mesh.like.real.new_zeros(self.rows)
@@ -248,6 +270,7 @@ def project(shard: Shard, x: torch.Tensor, reverse: bool) -> dict[int, Charge]:
         result[m] = solver
         if solver.owner == mesh.rank:
             shard.panel_spectra[m] = singular
+        mesh.jacobi_residual = max(mesh.jacobi_residual, solver.residual)
         mesh.jacobi_charges += 1
         mesh.jacobi_sweeps += solver.sweeps
         mesh.jacobi_pivot = max(mesh.jacobi_pivot, solver.pivot)

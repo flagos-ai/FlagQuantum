@@ -315,7 +315,14 @@ eight ranks a pivot has at most 6078 rows.
 The initial pass rotates every pair. Later passes skip a pair when the
 Frobenius norm of the off-diagonal part of its Gram matrix is at most
 1e-13 times the squared Frobenius norm of A divided by 2P. Convergence
-requires a complete pass without rotations. A failed pivot eigensolve
+requires a complete pass without rotations. Near convergence, ranks can
+freeze rotations for one pass and measure the global off-diagonal norm.
+Every cross block is counted once in each orientation and each internal
+stripe once. This allows a pair to exceed its local share if the total
+norm stays within 1e-13 times the squared Frobenius norm of A. A failed
+check resumes ordinary passes. The global field
+`max_jacobi_relative_offdiagonal` records the maximum accepted relative
+bound across charges, or zero when unused. A failed pivot eigensolve
 or lack of convergence after 24 passes raises an error across the group.
 This avoids rebuilding an oversized Gram matrix on one device.
 

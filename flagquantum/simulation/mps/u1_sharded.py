@@ -41,6 +41,7 @@ class Mesh:
         self.whole_peak = 0
         self.panel_charges = 0
         self.panel_retries = 0
+        self.jacobi_residual = 0.0
         self.jacobi_charges = self.jacobi_sweeps = self.jacobi_pivot = 0
         self.local_size = int(os.getenv("LOCAL_WORLD_SIZE", str(self.size)))
         if self.size < 2 or self.local_size != self.size:
@@ -79,6 +80,7 @@ class Mesh:
             panel_charges=self.panel_charges,
             panel_retries=self.panel_retries,
             jacobi_charges=self.jacobi_charges,
+            max_jacobi_relative_offdiagonal=self.jacobi_residual,
             jacobi_sweeps=self.jacobi_sweeps,
             peak_local_jacobi_pivot=self.jacobi_pivot,
             estimated_halo_avoided_bytes=self.halo_saved * self.like.element_size(),
