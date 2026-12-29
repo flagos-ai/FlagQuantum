@@ -123,16 +123,18 @@ def einsum_pair_by_labels(
     return complex_einsum_pair(equation, left_tensor, right_tensor)
 
 
-def _split_k_pullback(left: torch.Tensor, right: torch.Tensor) -> torch.Tensor:
+def _split_k_pullback(
+    left: torch.Tensor, right: torch.Tensor, parts: int = 16
+) -> torch.Tensor:
     """Expose independent tiles for a long reduction with a small output.
 
-    The caller supplies one matrix pair with K divisible by 16. Both views
-    retain the original strides and conjugate bits. Sixteen 256-square
-    complex128 partials need 16 MiB before the final sum.
+    The caller supplies one matrix pair with K divisible by parts. Both views
+    retain the original strides and conjugate bits. Limit partials to
+    one million complex128 entries (16 MiB) before the final sum.
     """
     _, rows, inner = left.shape
-    lhs = left.view(rows, 16, inner // 16).transpose(0, 1)
-    rhs = right.view(16, inner // 16, right.shape[2])
+    lhs = left.view(rows, parts, inner // parts).transpose(0, 1)
+    rhs = right.view(parts, inner // parts, right.shape[2])
     return torch.bmm(lhs, rhs).sum(dim=0, keepdim=True)
 
 

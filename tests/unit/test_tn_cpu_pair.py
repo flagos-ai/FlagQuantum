@@ -146,8 +146,9 @@ def test_unit_seed_axes_use_outer_products(
 
 
 @pytest.mark.parametrize("left_adjoint", [False, True])
+@pytest.mark.parametrize("parts", [4, 8, 16])
 def test_split_k_pullback_preserves_complex_views_and_gradients(
-    left_adjoint: bool, monkeypatch: pytest.MonkeyPatch
+    left_adjoint: bool, parts: int, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from flagquantum.simulation.tensor_network.stages import _split_k_pullback
 
@@ -163,13 +164,14 @@ def test_split_k_pullback_preserves_complex_views_and_gradients(
     expected = original(lhs, rhs)
 
     def check(x: torch.Tensor, y: torch.Tensor) -> torch.Tensor:
-        assert x.shape == (16, 7, 3) and y.shape == (16, 3, 5)
+        assert x.shape == (parts, 7, 48 // parts)
+        assert y.shape == (parts, 48 // parts, 5)
         assert x.data_ptr() == lhs.data_ptr() and y.data_ptr() == rhs.data_ptr()
         assert x.is_conj() == left_adjoint and y.is_conj() != left_adjoint
         return original(x, y)
 
     monkeypatch.setattr(torch, "bmm", check)
-    actual = _split_k_pullback(lhs, rhs)
+    actual = _split_k_pullback(lhs, rhs, parts)
     torch.testing.assert_close(actual, expected)
     seed = torch.randn_like(actual)
     torch.testing.assert_close(

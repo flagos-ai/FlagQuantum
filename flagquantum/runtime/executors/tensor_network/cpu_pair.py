@@ -192,32 +192,45 @@ def _pullback_layout(
     )
 
 
+# Measured right-adjoint shapes (M, K, N). Use the same 16 MiB partial
+# buffer as the square case, reducing the number of splits as M*N grows.
+_RIGHT_SPLITS = {
+    (1024, 4096, 64): 16,
+    (1024, 4096, 128): 8,
+    (1024, 8192, 128): 8,
+    (512, 32768, 128): 16,
+    (256, 16384, 1024): 4,
+}
+
+
 def _adjoint_product(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
     """Use split K only for measured SM80 complex128 adjoint layouts."""
-    if (
-        a.is_cuda
-        and a.dtype == torch.complex128
-        and a.shape[:2] == (1, 256)
-        and b.shape[2] == 256
-        and a.shape[2] in (16384, 32768, 65536, 131072)
-        and (
-            (
-                a.is_contiguous()
-                and not a.is_conj()
-                and b.is_conj()
-                and b.mT.is_contiguous()
+    if a.is_cuda and a.dtype == torch.complex128 and a.shape[0] == 1:
+        _, m, k = a.shape
+        n = b.shape[2]
+        square = m == n == 256 and k in (16384, 32768, 65536, 131072)
+        parts = 16 if square else _RIGHT_SPLITS.get((m, k, n))
+        if (
+            parts is not None
+            and (
+                (
+                    a.is_contiguous()
+                    and not a.is_conj()
+                    and b.is_conj()
+                    and b.mT.is_contiguous()
+                )
+                or (
+                    square
+                    and a.is_conj()
+                    and a.mT.is_contiguous()
+                    and not b.is_conj()
+                    and b.is_contiguous()
+                )
             )
-            or (
-                a.is_conj()
-                and a.mT.is_contiguous()
-                and not b.is_conj()
-                and b.is_contiguous()
-            )
-        )
-        and not torch.are_deterministic_algorithms_enabled()
-        and cuda_device_capability(a.device) == (8, 0)
-    ):
-        return _split_k_pullback(a, b)
+            and not torch.are_deterministic_algorithms_enabled()
+            and cuda_device_capability(a.device) == (8, 0)
+        ):
+            return _split_k_pullback(a, b, parts)
     return torch.bmm(a, b)
 
 
