@@ -11,6 +11,7 @@ from flagquantum.simulation.kernels.real_imag import (
     _canonical_bmm_layout_by_labels,
     complex_einsum_pair,
 )
+from flagquantum.simulation.tensor_network.stages import _split_k_pullback
 
 
 class _Layout(NamedTuple):
@@ -191,6 +192,35 @@ def _pullback_layout(
     )
 
 
+def _adjoint_product(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
+    """Use split K only for measured SM80 complex128 adjoint layouts."""
+    if (
+        a.is_cuda
+        and a.dtype == torch.complex128
+        and a.shape[:2] == (1, 256)
+        and b.shape[2] == 256
+        and a.shape[2] in (16384, 32768, 65536, 131072)
+        and (
+            (
+                a.is_contiguous()
+                and not a.is_conj()
+                and b.is_conj()
+                and b.mT.is_contiguous()
+            )
+            or (
+                a.is_conj()
+                and a.mT.is_contiguous()
+                and not b.is_conj()
+                and b.is_contiguous()
+            )
+        )
+        and not torch.are_deterministic_algorithms_enabled()
+        and cuda_device_capability(a.device) == (8, 0)
+    ):
+        return _split_k_pullback(a, b)
+    return torch.bmm(a, b)
+
+
 def cpu_pullback(
     left_equation: str,
     right_equation: str,
@@ -216,12 +246,12 @@ def cpu_pullback(
         lhs, rhs = left.reshape(layout.lhs).mH, right.reshape(layout.rhs).mH
         # A unit contraction dimension is an outer product, with no sum.
         # Avoid initializing GEMM for these common scalar and vector seeds.
-        left_grad = (grad * rhs if grad.shape[2] == 1 else torch.bmm(grad, rhs)).view(
-            spec.left
-        )
-        right_grad = (lhs * grad if grad.shape[1] == 1 else torch.bmm(lhs, grad)).view(
-            spec.right
-        )
+        left_grad = (
+            grad * rhs if grad.shape[2] == 1 else _adjoint_product(grad, rhs)
+        ).view(spec.left)
+        right_grad = (
+            lhs * grad if grad.shape[1] == 1 else _adjoint_product(lhs, grad)
+        ).view(spec.right)
         return (
             left_grad if spec.undo_left is None else left_grad.permute(spec.undo_left),
             (

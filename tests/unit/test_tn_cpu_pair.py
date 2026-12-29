@@ -143,3 +143,36 @@ def test_unit_seed_axes_use_outer_products(
     monkeypatch.setattr(torch, "bmm", check_inner)
     actual = cpu_pullback("kbi,bjk->bij", "bij,kbi->bjk", seed, a, b)
     torch.testing.assert_close(actual, expected)
+
+
+@pytest.mark.parametrize("left_adjoint", [False, True])
+def test_split_k_pullback_preserves_complex_views_and_gradients(
+    left_adjoint: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from flagquantum.simulation.tensor_network.stages import _split_k_pullback
+
+    a = torch.randn(1, 48, 7, dtype=torch.complex128)
+    b = torch.randn(1, 48, 5, dtype=torch.complex128)
+    if left_adjoint:
+        lhs, rhs = a.mH, b
+    else:
+        lhs, rhs = a.mT.contiguous(), b.mT.contiguous().mH
+    lhs.requires_grad_()
+    rhs.requires_grad_()
+    original = torch.bmm
+    expected = original(lhs, rhs)
+
+    def check(x: torch.Tensor, y: torch.Tensor) -> torch.Tensor:
+        assert x.shape == (16, 7, 3) and y.shape == (16, 3, 5)
+        assert x.data_ptr() == lhs.data_ptr() and y.data_ptr() == rhs.data_ptr()
+        assert x.is_conj() == left_adjoint and y.is_conj() != left_adjoint
+        return original(x, y)
+
+    monkeypatch.setattr(torch, "bmm", check)
+    actual = _split_k_pullback(lhs, rhs)
+    torch.testing.assert_close(actual, expected)
+    seed = torch.randn_like(actual)
+    torch.testing.assert_close(
+        torch.autograd.grad(actual, (lhs, rhs), seed),
+        torch.autograd.grad(expected, (lhs, rhs), seed),
+    )
