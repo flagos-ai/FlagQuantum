@@ -215,7 +215,10 @@ class Window:
         mask = torch.zeros_like(spectrum, dtype=torch.bool)
         mask[order] = keep
         ranks = torch.stack(
-            [part.sum() for part in mask.split([f[3].numel() for f in factors])]
+            [
+                part.sum()
+                for part in torch.split(mask, [f[3].numel() for f in factors])
+            ]
         ).tolist()
         weights = spectrum.double().square()
         norm, loss = torch.stack(
