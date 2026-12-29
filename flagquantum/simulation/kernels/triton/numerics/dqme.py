@@ -143,6 +143,8 @@ def _launch(
     offsets: torch.Tensor,
     sources: torch.Tensor,
     weights: torch.Tensor,
+    *,
+    eager_shard: bool = False,
 ) -> torch.Tensor:
     width = out.numel() // len(out)
     tile = triton.next_power_of_2(width)
@@ -150,6 +152,10 @@ def _launch(
     rows = len(out)
     if rows >= 16384:
         limit = 8
+    elif eager_shard:
+        # Small eager shards saw higher step times with grouped rows.
+        # CUDA graph replay still benefits from the reduced kernel time.
+        limit = 1
     elif rows >= 8192:
         limit = 4
     elif rows >= 2048:
@@ -225,6 +231,8 @@ def accumulate(
     sources: torch.Tensor,
     weights: torch.Tensor,
     rows: torch.Tensor,
+    *,
+    eager_shard: bool = False,
 ) -> torch.Tensor:
     """Apply one interaction across the flattened batch and physical axes."""
     left, right = left.contiguous(), right.contiguous()
@@ -233,4 +241,4 @@ def accumulate(
     ):
         apply: Callable[..., torch.Tensor] = _Coupling.apply
         return apply(out, left, right, offsets, sources, weights, rows)
-    return _launch(out, left, right, offsets, sources, weights)
+    return _launch(out, left, right, offsets, sources, weights, eager_shard=eager_shard)

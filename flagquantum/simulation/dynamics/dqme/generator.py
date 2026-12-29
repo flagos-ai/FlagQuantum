@@ -243,6 +243,7 @@ class Generator:
                     )
                 )
 
+        self.eager_shard = False
         self.projection: tuple[torch.Tensor, torch.Tensor] | None = None
         self.physical_matrix: torch.Tensor | None = None
         self.fused: list[tuple[torch.Tensor, ...]] | None = None
@@ -392,7 +393,9 @@ class Generator:
                 from ...kernels.triton.numerics.dqme import accumulate
 
                 out = out.contiguous()
-                out = accumulate(out, left, right, *self.fused[i])
+                out = accumulate(
+                    out, left, right, *self.fused[i], eager_shard=self.eager_shard
+                )
                 continue
             out.index_add_(
                 0,

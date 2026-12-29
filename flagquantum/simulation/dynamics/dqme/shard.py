@@ -208,6 +208,8 @@ def evolve_local(
     # Keep the lower-traffic path for probes and forward CUDA graphs.
     if torch.is_grad_enabled() and p.initial.requires_grad:
         gen.prepare_overlap(p.initial)
+    elif capture is None:
+        gen.eager_shard = True
     indices = torch.tensor(part.indices, device=p.initial.device, dtype=torch.long)
     state = p.initial.new_zeros(part.size, *p.initial.shape)
     if part.start == 0:
