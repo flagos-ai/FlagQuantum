@@ -3,14 +3,18 @@ from __future__ import annotations
 import argparse
 import json
 import os
+from unittest.mock import Mock, patch
 
 import torch
 import torch.distributed as dist
 
 from flagquantum.circuit import Circuit
+from flagquantum.runtime.distributed.placement import resolve_local_world_size
+from flagquantum.runtime.executors.mps import reverse_replay, reverse_tape, transport
 from flagquantum.runtime.executors.mps.reverse import (
     execute_torch_distributed_mps_reverse,
 )
+from flagquantum.runtime.executors.mps.state import initial_mps_ownership
 from flagquantum.simulation.mps.entrypoints import run_mps
 
 
@@ -37,6 +41,330 @@ def dense_z(circuit: Circuit, wires: tuple[int, ...]) -> torch.Tensor:
     return torch.sum(state.abs().square() * sign, dim=-1).mean()
 
 
+def check_mixed_split_layer(device: torch.device) -> None:
+    """Check disjoint SVD and QR records against gate-at-a-time exchange."""
+
+    def evaluate(theta: torch.Tensor):
+        circuit = Circuit(12, device=device)
+        for wire in range(12):
+            circuit.ry(wire, theta)
+        for left in (0, 2, 4, 6):
+            circuit.rxx(left, left + 1, theta)
+        # Three truncated pairs, then two static pairs. The middle split
+        # crosses a rank boundary for both two and four processes.
+        for left in (1, 3, 5, 7, 9):
+            circuit.rzz(left, left + 1, theta)
+        circuit.ry(6, theta)
+        result = execute_torch_distributed_mps_reverse(
+            circuit,
+            device=device,
+            max_bond=2,
+            observable={5: "z", 6: "z"},
+            gradient_policy="approximate",
+            gradient_tolerance=10.0,
+        )
+        result.backward()
+        return result
+
+    parameter = torch.tensor(0.39, device=device, requires_grad=True)
+    with patch.object(
+        reverse_tape,
+        "packed_rotation_matrices",
+        wraps=reverse_tape.packed_rotation_matrices,
+    ) as pack:
+        actual = evaluate(parameter)
+    # Rank zero owns at least two RXX left sites in this 12-site workload.
+    if dist.get_rank() == 0 and dist.get_world_size() <= 4:
+        assert any(
+            len(call.args[0]) >= 2 and call.args[0][0].name == "rxx"
+            for call in pack.call_args_list
+        )
+    collect = reverse_tape.collect_compiled_mps_layer
+    reference_parameter = parameter.detach().clone().requires_grad_()
+    with patch.object(
+        reverse_tape,
+        "collect_compiled_mps_layer",
+        side_effect=lambda instructions, start: collect(instructions, start)[:1],
+    ):
+        expected = evaluate(reference_parameter)
+    assert actual.dynamic_metadata_broadcasts == 1
+    assert expected.dynamic_metadata_broadcasts == 3
+    assert actual.discarded_weight > 0
+    assert actual.tape == expected.tape
+    assert parameter.grad is not None and torch.isfinite(parameter.grad)
+    torch.testing.assert_close(actual.value, expected.value)
+    torch.testing.assert_close(parameter.grad, reference_parameter.grad)
+
+
+def check_adjacent_cuts(device: torch.device) -> None:
+    """A disjoint layer can involve both endpoints of an interior shard."""
+    world = dist.get_world_size()
+    rank = dist.get_rank()
+    n = 2 * world
+
+    def evaluate(prefetch: bool):
+        angle = torch.tensor(
+            0.34, device=device, dtype=torch.float64, requires_grad=True
+        )
+        circuit = Circuit(n, device=device, dtype=torch.complex128)
+        for q in range(n):
+            circuit.ry(q, angle)
+        for order in (range(1, n - 1, 2), range(n - 3, 0, -2)):
+            for left in order:
+                circuit.rxx(left, left + 1, angle)
+            for q in range(0, n, 2):
+                circuit.ryy(q, q + 1, angle)
+        result = execute_torch_distributed_mps_reverse(
+            circuit,
+            observable={1: "z", 2: "z"},
+            device=device,
+            dtype=torch.complex128,
+            prefetch_layer_halos=prefetch,
+        )
+        # Incoming adjoints have even tags, returns have odd tags.
+        tags = []
+        send = reverse_replay.send_static_reverse_tensor
+        receive = reverse_replay.receive_static_reverse_tensor
+
+        def trace(fn):
+            def wrapped(*args, **kwargs):
+                tags.append(kwargs["sequence"])
+                return fn(*args, **kwargs)
+
+            return wrapped
+
+        with (
+            patch.object(reverse_replay, "send_static_reverse_tensor", trace(send)),
+            patch.object(
+                reverse_replay, "receive_static_reverse_tensor", trace(receive)
+            ),
+        ):
+            result.backward()
+        if 0 < rank < world - 1:
+            gates = {
+                3_000_000 + 2 * r.reverse_sequence
+                for r in result.tape.records
+                if r.kind == "two_site" and r.communication_peer is not None
+            }
+            order = [tag % 2 for tag in tags if tag - tag % 2 in gates]
+            assert order == ([0, 0, 1, 1] if prefetch else [0, 1, 0, 1]) * 2
+        return result, angle.grad
+
+    cold, cold_gradient = evaluate(True)
+    with patch.object(
+        transport, "_run_batched_p2p", wraps=transport._run_batched_p2p
+    ) as trace_batch:
+        actual, gradient = evaluate(True)
+    batches = [
+        tuple(op.op for op in call.args[0])
+        for call in trace_batch.call_args_list
+        if len(call.args[0]) == 2 and "direction=static_" in call.kwargs["diagnostic"]
+    ]
+    # Each interior rank has two layers with one forward and two reverse
+    # exchanges per layer. Edges retain single-message exchanges.
+    single_host_cuda = (
+        device.type == "cuda" and resolve_local_world_size(world) == world
+    )
+    assert len(batches) == (6 if 0 < rank < world - 1 and not single_host_cuda else 0)
+    assert all(set(ops) == {dist.isend, dist.irecv} for ops in batches)
+    assert actual.tape == cold.tape
+    torch.testing.assert_close(gradient, cold_gradient, atol=1e-11, rtol=1e-10)
+    if world >= 3:
+        # Invalidate both ends of odd cuts. The first cached operation must
+        # finish before the second cut starts its descriptor handshake.
+        cache = transport._MPS_STATIC_DESCRIPTOR_CACHE
+        for key in tuple(cache):
+            if min(rank, key[0]) % 2:
+                del cache[key]
+        mixed, mixed_gradient = evaluate(True)
+        assert mixed.tape == cold.tape
+        torch.testing.assert_close(
+            mixed_gradient, cold_gradient, atol=1e-11, rtol=1e-10
+        )
+    serial, reference = evaluate(False)
+    cuts = int(rank > 0) + int(rank + 1 < world)
+    assert actual.layer_halo_message_count == (2 * cuts if world >= 3 else 0)
+    assert serial.layer_halo_message_count == 0
+    assert actual.tape == serial.tape
+    torch.testing.assert_close(actual.value, serial.value, atol=1e-11, rtol=1e-10)
+    torch.testing.assert_close(gradient, reference, atol=1e-11, rtol=1e-10)
+
+
+def check_edge_exchange_order(device: torch.device) -> None:
+    """Bracket disjoint local work with boundary transfers, including fused sites."""
+    n = 8 * dist.get_world_size()
+    rank = dist.get_rank()
+    for descending in (False, True):
+        theta = torch.tensor(
+            0.23, dtype=torch.float64, device=device, requires_grad=True
+        )
+        circuit = Circuit(n, device=device, dtype=torch.complex128)
+        pairs = range(1, n - 1, 2)
+        for left in (reversed(pairs) if descending else pairs):
+            circuit.rxx(left, left + 1, theta)
+        gradients: list[torch.Tensor] = []
+        for prefetch in (False, True):
+            theta.grad = None
+            result = execute_torch_distributed_mps_reverse(
+                circuit,
+                observable={7: "z"},
+                dtype=torch.complex128,
+                device=device,
+                prefetch_layer_halos=prefetch,
+            )
+            trace = Mock()
+            with (
+                patch.object(
+                    reverse_replay,
+                    "send_static_reverse_tensor",
+                    wraps=reverse_replay.send_static_reverse_tensor,
+                ) as send,
+                patch.object(
+                    reverse_replay,
+                    "receive_static_reverse_tensor",
+                    wraps=reverse_replay.receive_static_reverse_tensor,
+                ) as receive,
+                patch.object(
+                    reverse_replay,
+                    "mps_rotation_saved_vjp",
+                    wraps=reverse_replay.mps_rotation_saved_vjp,
+                ) as compute,
+            ):
+                trace.attach_mock(send, "send")
+                trace.attach_mock(receive, "receive")
+                trace.attach_mock(compute, "compute")
+                result.backward()
+            assert theta.grad is not None and theta.grad.abs() > 0
+            gradients.append(theta.grad)
+            if prefetch and dist.get_world_size() >= 3:
+                events = [
+                    call[0]
+                    for call in trace.mock_calls
+                    if call[0] in {"send", "receive", "compute"}
+                ]
+                cuts = int(rank > 0) + int(rank + 1 < dist.get_world_size())
+                assert len(events) > 2 * cuts
+                assert events[cuts:-cuts] == ["compute"] * (len(events) - 2 * cuts)
+                assert all(name != "compute" for name in events[:cuts] + events[-cuts:])
+        torch.testing.assert_close(gradients[0], gradients[1], rtol=1e-11, atol=1e-11)
+
+
+def check_local_pairs(device: torch.device) -> None:
+    """Check packed VJPs with shared parameters and independent angles."""
+    world = dist.get_world_size()
+    n = 6 * world
+
+    def run(fuse: bool):
+        theta = torch.tensor(0.22, device=device, requires_grad=True)
+        phi = torch.tensor(-0.31, device=device, requires_grad=True)
+        circuit = Circuit(n, device=device)
+        for wire in range(0, n, 2):
+            circuit.rxx(wire, wire + 1, theta if wire % 6 else phi)
+        result = execute_torch_distributed_mps_reverse(
+            circuit,
+            observable={0: "z", 2: "z"},
+            device=device,
+            fuse_local_reverse=fuse,
+        )
+        result.backward()
+        return result, theta.grad, phi.grad
+
+    fused, tx, px = run(True)
+    serial, ty, py = run(False)
+    assert (
+        fused.reverse_autograd_grad_invocations
+        < serial.reverse_autograd_grad_invocations
+    )
+    torch.testing.assert_close(fused.value, serial.value)
+    torch.testing.assert_close(tx, ty)
+    torch.testing.assert_close(px, py)
+    assert fused.planned_canonicalization_bonds == ()
+    assert tx.abs() > 0 and px.abs() > 0
+
+
+def check_mirrored_sites(device: torch.device) -> None:
+    """Exercise reversed bond dimensions with shared angles and mixed gates."""
+    n = 4 * dist.get_world_size()
+    for mixed in (False, True):
+        gradients: list[torch.Tensor] = []
+        for fuse in (False, True):
+            theta = torch.tensor(
+                0.31, dtype=torch.float64, device=device, requires_grad=True
+            )
+            circuit = Circuit(n, device=device)
+            for i in range(0, n, 2):
+                circuit.rxx(i, i + 1, theta)
+            for i in range(1, n - 1, 2):
+                circuit.rzz(i, i + 1, theta)
+            for i in range(n):
+                if mixed and i % 2:
+                    circuit.rx(i, theta)
+                else:
+                    circuit.ry(i, theta)
+            result = execute_torch_distributed_mps_reverse(
+                circuit,
+                observable={1: "z", 2: "z"},
+                device=device,
+                dtype=torch.complex128,
+                fuse_local_reverse=fuse,
+            )
+            result.backward()
+            assert theta.grad is not None and theta.grad.abs() > 0
+            gradients.append(theta.grad)
+        torch.testing.assert_close(*gradients, atol=1e-11, rtol=1e-11)
+
+
+def check_rotation_sweep(device: torch.device) -> None:
+    """Compare the reduced tail sweep with a full QR on the same state."""
+    dims = (1, 2, 3, 4, 4, 4, 3, 2, 1)
+    n = len(dims) - 1
+    owner = initial_mps_ownership(n, dist.get_world_size())[dist.get_rank()]
+    sites = {}
+    for wire in owner:
+        x = torch.randn(
+            2 * dims[wire],
+            dims[wire + 1],
+            generator=torch.Generator().manual_seed(751 + wire),
+            dtype=torch.complex128,
+        )
+        sites[wire] = (
+            torch.linalg.qr(x)
+            .Q.reshape(1, dims[wire], 2, dims[wire + 1])
+            .contiguous()
+            .to(device)
+        )
+
+    def run(policy, certified):
+        t = torch.tensor(0.31, device=device, dtype=torch.float64, requires_grad=True)
+        circuit = Circuit(n, device=device)
+        for wire in range(n):
+            circuit.ry(wire, t)
+        circuit.rxx(1, 2, t).ryy(3, 4, t).rzz(5, 6, t)
+        result = execute_torch_distributed_mps_reverse(
+            circuit,
+            observable={1: "x", 3: "y", 6: "z"},
+            device=device,
+            dtype=torch.complex128,
+            initial_mps_tensors={k: v.clone() for k, v in sites.items()},
+            initial_mps_left_canonical=certified,
+            canonicalization_policy=policy,
+        )
+        result.backward()
+        return result, t.grad
+
+    shortened, grad = run("dirty", True)
+    full, expected = run("full", True)
+    uncertified, _ = run("dirty", False)
+    assert shortened.planned_canonicalization_bonds == (5, 6)
+    assert (
+        full.planned_canonicalization_bonds
+        == uncertified.planned_canonicalization_bonds
+        == tuple(range(7))
+    )
+    torch.testing.assert_close(shortened.value, full.value, atol=1e-10, rtol=1e-9)
+    torch.testing.assert_close(grad, expected, atol=1e-10, rtol=1e-9)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--backend", choices=("gloo", "nccl"), default="gloo")
@@ -50,6 +378,12 @@ def main() -> None:
     dist.init_process_group(args.backend)
     rank, world = dist.get_rank(), dist.get_world_size()
     try:
+        check_mixed_split_layer(device)
+        check_adjacent_cuts(device)
+        check_edge_exchange_order(device)
+        check_local_pairs(device)
+        check_mirrored_sites(device)
+        check_rotation_sweep(device)
         theta = torch.tensor(0.23, device=device, requires_grad=True)
         circuit = workload(world, theta)
         wires = (1, circuit.n_wires - 2)

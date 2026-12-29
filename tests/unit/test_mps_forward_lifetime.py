@@ -39,7 +39,7 @@ def _configure_single_rank_forward(monkeypatch: pytest.MonkeyPatch) -> None:
         "canonicalize_rank_owned_mps",
         lambda *args, **kwargs: None,
     )
-    monkeypatch.setattr(forward, "global_mps_bond_dimensions", lambda _: ())
+    monkeypatch.setattr(forward, "_global_mps_layout", lambda _: ((), (0,)))
 
 
 def test_successful_forward_drains_transport(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -168,11 +168,17 @@ def test_layer_cache_drain_invariant_rejects_retained_tensor() -> None:
         )
 
 
-def test_forward_does_not_eagerly_materialize_all_gate_matrices() -> None:
+def test_forward_does_not_eagerly_materialize_all_gate_matrices(monkeypatch) -> None:
     source = inspect.getsource(forward.execute_torch_distributed_mps_forward)
     assert "matrices.append" not in source
     assert "zip(ir.instructions, matrices)" not in source
-    assert 'gate_matrix_materialization="per_instruction_last_use"' in source
+    _configure_single_rank_forward(monkeypatch)
+    circuit = fq.Circuit(3)
+    circuit.h(0).x(1).h(2)
+    result = forward.execute_torch_distributed_mps_forward(
+        circuit.to_ir(), device="cpu", p2p_transport=_DrainOnlyTransport()
+    )
+    assert result.gate_matrix_materialization == "per_instruction_last_use"
 
 
 def test_cuda_memory_fields_are_json_metadata_on_cpu() -> None:
@@ -198,3 +204,247 @@ def test_cuda_memory_fields_use_platform_snapshot(monkeypatch) -> None:
         "reserved_memory_bytes": 20,
         "peak_allocated_memory_bytes": 30,
     }
+
+
+def test_default_rotation_run_is_bounded_and_stops_at_barriers(monkeypatch):
+    from dataclasses import replace
+
+    from flagquantum.core.ir.circuit import Instruction
+
+    _configure_single_rank_forward(monkeypatch)
+    circuit = fq.Circuit(4)
+    for i in range(260):
+        circuit.ry(i % 4, 0.07)
+    ir = circuit.to_ir()
+    gates = list(ir.instructions)
+    gates.extend(
+        (
+            Instruction("ry", (1,), params={"theta": 0.1}, metadata={"opaque": True}),
+            *ir.instructions[:4],
+            Instruction("rx", (1,), params={"theta": 0.2}, matrix=torch.eye(2)),
+            *ir.instructions[:4],
+            Instruction("rxx", (0, 1), params={"theta": 0.31}),
+            *ir.instructions[:4],
+        )
+    )
+    runs = []
+    apply = forward.apply_local_rotation_run
+
+    def capture(run, tensors, **kwargs):
+        assert all(
+            g.matrix is None and not g.metadata and len(g.wires) == 1 for g in run
+        )
+        runs.append(len(run))
+        return apply(run, tensors, **kwargs)
+
+    monkeypatch.setattr(forward, "apply_local_rotation_run", capture)
+    result = forward.execute_torch_distributed_mps_forward(
+        replace(ir, instructions=tuple(gates)),
+        device="cpu",
+        p2p_transport=_DrainOnlyTransport(),
+    )
+    assert runs == [256, 4, 4, 4, 4]
+    assert result.local_gate_count == len(gates)
+    assert result.gate_matrix_materialization == "bounded_local_rotation_columns"
+
+
+@pytest.mark.parametrize("rank", [0, 1])
+@pytest.mark.parametrize("mixed", [False, True])
+def test_forward_reconstructs_product_records_in_reporting_order(
+    monkeypatch, rank, mixed
+):
+    _configure_single_rank_forward(monkeypatch)
+    monkeypatch.setattr(forward.dist, "get_world_size", lambda *args, **kwargs: 2)
+    monkeypatch.setattr(forward.dist, "get_rank", lambda *args, **kwargs: rank)
+    monkeypatch.setattr(forward._placement, "resolve_local_world_size", lambda _: 2)
+    circuit = fq.Circuit(6)
+    circuit.rxx(4, 5, 0.1).rxx(0, 1, 0.2)
+    if mixed:
+        circuit.rxx(0, 1, 0.3)
+    circuit.rxx(2, 3, 0.4)
+    payloads = []
+
+    def gather(records):
+        payloads.append(records)
+        return (records if rank == 0 else [{"bond": 0, "discarded_weight": 0.0}], [])
+
+    monkeypatch.setattr(forward, "all_gather_json", gather)
+    result = forward.execute_torch_distributed_mps_forward(
+        circuit,
+        device="cpu",
+        rebalance_threshold=100,
+        p2p_transport=_DrainOnlyTransport(),
+    )
+    assert len(payloads) == int(mixed)
+    if mixed:
+        assert len(payloads[0]) == int(rank == 0)
+        assert all(r["method"] != "pauli_product" for r in payloads[0])
+    records = result.truncation_records
+    assert [r["bond"] for r in records] == ([0, 0, 2, 4] if mixed else [0, 2, 4])
+    assert records[-2]["source"] == "rank_boundary_gate"
+    assert records[-1]["source"] == "rank_local_gate"
+    assert records[-1]["rank"] == 2
+
+
+def test_product_batches_stop_at_migration_and_shared_wires(monkeypatch):
+    monkeypatch.setattr(forward, "_ROTATION_PLANS", forward.OrderedDict())
+    _configure_single_rank_forward(monkeypatch)
+    # A no-op target still defines a checkpoint after gate two.
+    monkeypatch.setattr(
+        forward, "_plan_mps_rebalance", lambda *args, **kwargs: (2, (tuple(range(10)),))
+    )
+    circuit = fq.Circuit(10)
+    for i in (0, 2, 4, 6, 8, 1, 3):
+        circuit.rxx(i, i + 1, 0.2)
+    batches = []
+    original = forward.apply_local_product_run
+
+    def capture(instructions, sites, **kwargs):
+        batches.append([min(g.wires) for g in instructions])
+        return original(instructions, sites, **kwargs)
+
+    monkeypatch.setattr(forward, "apply_local_product_run", capture)
+    result = forward.execute_torch_distributed_mps_forward(
+        circuit, device="cpu", p2p_transport=_DrainOnlyTransport()
+    )
+    assert batches == [[0, 2], [4, 6, 8, 1]]
+    assert [r["bond"] for r in result.truncation_records] == [0, 2, 4, 6, 8, 1, 3]
+    assert result.local_gate_count == 7
+
+
+@pytest.mark.parametrize("src,bond", [(0, 3), (2, 7)])
+def test_square_sweep_uses_local_bond_and_subgroup(monkeypatch, src, bond):
+    from flagquantum.runtime.executors.mps import p2p_transport
+
+    group = object()
+    transport = p2p_transport._SquareTransferTransport(1, group)
+    ref = torch.zeros(5, 3, 2, 7, dtype=torch.complex128)
+    seen = []
+
+    def observe(tensor, *, peer, sending, process_group):
+        assert process_group is group
+        assert tensor.is_contiguous()
+        assert tensor.shape == (5, bond, bond, 1)
+        assert tensor.dtype == ref.dtype
+        seen.append((peer, sending))
+
+    monkeypatch.setattr(p2p_transport, "_known_shape_p2p", observe)
+    received = transport.receive(src=src, reference=ref)
+    transport.send(received.transpose(1, 2), dst=src)
+    assert seen == [(src, False), (src, True)]
+    with pytest.raises(RuntimeError, match="square MPS transfer"):
+        transport.send(ref, dst=src)
+
+
+def test_rotation_plan_reuses_only_structure(monkeypatch):
+    import gc
+    import weakref
+
+    _configure_single_rank_forward(monkeypatch)
+    cache = forward.OrderedDict()
+    monkeypatch.setattr(forward, "_ROTATION_PLANS", cache)
+    calls = []
+    original = forward._plan_mps_rebalance
+
+    def trace(*args, **kwargs):
+        calls.append(kwargs["threshold"])
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(forward, "_plan_mps_rebalance", trace)
+
+    def run(value, gate, reverse, **kw):
+        angle = torch.tensor(value, dtype=torch.float64, requires_grad=True)
+        circuit = fq.Circuit(4)
+        getattr(circuit, gate)(*((1, 0) if reverse else (0, 1)), angle)
+        result = forward.execute_torch_distributed_mps_forward(
+            circuit, device="cpu", dtype=torch.complex128, **kw
+        )
+        left, right = (result.shard_state.local_tensors[q] for q in range(2))
+        amplitude = (left[0, 0, 0] @ right[0, :, 0, 0]).real
+        torch.testing.assert_close(amplitude, (angle / 2).cos())
+        (grad,) = torch.autograd.grad(amplitude, angle)
+        torch.testing.assert_close(grad, -0.5 * (angle / 2).sin())
+        return weakref.ref(angle)
+
+    ref = run(0.11, "rxx", False)
+    run(0.87, "ryy", True)
+    gc.collect()
+    assert ref() is None
+    assert len(cache) == len(calls) == 1
+    run(0.25, "rxx", False, rebalance_threshold=1.1)
+    assert len(cache) == len(calls) == 2
+    lookup = forward.matrices.gate_entry
+    monkeypatch.setattr(
+        forward.matrices,
+        "gate_entry",
+        lambda name: (lambda x: lookup(name)(x)) if name == "rxx" else lookup(name),
+    )
+    run(0.41, "rxx", False)
+    assert len(calls) == 3 and len(cache) == 2
+
+
+def test_rotation_plan_bounds_and_partition_keys(monkeypatch):
+    cache = forward.OrderedDict()
+    monkeypatch.setattr(forward, "_ROTATION_PLANS", cache)
+    gates = fq.Circuit(6).rxx(0, 1, 0.2).rxx(4, 5, 0.5).to_ir().instructions
+    opts = dict(
+        n_qubits=6,
+        world_size=2,
+        batch_size=1,
+        element_size=8,
+        max_bond=None,
+        threshold=1.5,
+        rotation_bonds=[(0, 0), (1, 4)],
+    )
+    original = forward._ordered_plan(gates, **opts)
+    assert forward._ordered_plan(gates, **opts) is original
+    with pytest.raises(TypeError):
+        original[0][0] = 42
+    for change in (
+        {"n_qubits": 7},
+        {"world_size": 3},
+        {"batch_size": 2},
+        {"element_size": 16},
+        {"threshold": 1.2},
+    ):
+        assert forward._ordered_plan(gates, **{**opts, **change}) is not original
+    assert len(cache) == 6
+    for n in range(8, 21):
+        forward._ordered_plan(gates, **{**opts, "n_qubits": n})
+    assert len(cache) == 8
+    assert forward._ordered_plan(gates, **opts) is not original
+
+
+def test_capped_planning_reuses_only_matching_shape_decisions(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import gc
+    import weakref
+
+    cache = forward.OrderedDict()
+    monkeypatch.setattr(forward, "_ROTATION_PLANS", cache)
+    opts = dict(
+        n_qubits=6,
+        world_size=2,
+        batch_size=1,
+        element_size=8,
+        max_bond=4,
+        threshold=1.5,
+        rotation_bonds=None,
+    )
+    angle = torch.tensor(0.3, requires_grad=True)
+    reference = weakref.ref(angle)
+    gates = fq.Circuit(6).rxx(0, 1, angle).rxx(4, 5, 0.5).to_ir().instructions
+    plan = forward._ordered_plan(gates, **opts)
+    del gates, angle
+    gc.collect()
+    assert reference() is None
+    other = fq.Circuit(6).ryy(1, 0, 0.7).rzz(4, 5, 0.2).to_ir().instructions
+    assert forward._ordered_plan(other, **opts) is plan
+    assert not plan[0] and not plan[2]
+    assert forward._ordered_plan(other[::-1], **opts) is not plan
+    for cap in (None, 1, 8):
+        assert forward._ordered_plan(other, **{**opts, "max_bond": cap}) is not plan
+    assert len(cache) == 4
+    forward._ordered_plan(other * 2049, **opts)
+    assert len(cache) == 4

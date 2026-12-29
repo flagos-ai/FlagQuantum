@@ -1,6 +1,10 @@
 import ast
+import hashlib
+import json
+from dataclasses import asdict, replace
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 import torch
@@ -11,6 +15,9 @@ from flagquantum.runtime.executors.mps.records import (
     MPSReverseContractError,
     MPSReverseTape,
     MPSReverseTapeRecord,
+    ReverseCheckpointBudget,
+    _StaticTapeCache,
+    build_mps_reverse_tape_record,
 )
 from flagquantum.runtime.executors.mps.reverse_planning import (
     cached_mps_reverse_segments,
@@ -20,7 +27,10 @@ from flagquantum.runtime.executors.mps.reverse_planning import (
     plan_mps_reverse_segments,
     validate_mps_svd_gaps,
 )
-from flagquantum.runtime.executors.mps.reverse_tape import _static_exact_qr_record
+from flagquantum.runtime.executors.mps.reverse_tape import (
+    _canonical_qr_shapes,
+    _static_exact_qr_record,
+)
 from flagquantum.runtime.executors.mps.reverse_transport import (
     all_reduce_reverse_layer_records,
     begin_reverse_layer_halo_prefetch,
@@ -196,6 +206,117 @@ def test_reverse_tape_identity_and_sequence_are_deterministic():
     assert first.identity == second.identity
     assert [item.reverse_sequence for item in reversed(first.records)] == [0, 1]
     first.validate_distributed()
+
+
+def test_reverse_tape_preserves_canonical_digest_and_input_records() -> None:
+    records = [_record(0), replace(_record(1), discarded_weight=0.125, kept_rank=2)]
+    original = [asdict(record) for record in records]
+    expected = [
+        {**fields, "reverse_sequence": len(records) - index - 1}
+        for index, fields in enumerate(original)
+    ]
+    encoded = json.dumps(expected, sort_keys=True, separators=(",", ":")).encode()
+    tape = MPSReverseTape.build(
+        records, saved_tensor_bytes=64, checkpoint_policy=MPSReverseCheckpointPolicy()
+    )
+    assert tape.identity == hashlib.sha256(encoded).hexdigest()
+    assert [record.summary() for record in tape.records] == expected
+    assert [asdict(record) for record in records] == original
+
+
+def _static_record(
+    cache: _StaticTapeCache, index: int, **changes: Any
+) -> MPSReverseTapeRecord:
+    fields: dict[str, Any] = dict(
+        kind="two_site",
+        qubits=(0, 1),
+        compute_owner=0,
+        owner_ranks=(0, 1),
+        input_shapes=((1, 1, 2, 1), (1, 1, 2, 1)),
+        output_shapes=((1, 1, 2, 2), (1, 2, 2, 1)),
+        parameter_indices=(0,),
+        split_info={"rank": 2, "original_rank": 2, "method": "qr"},
+    )
+    fields.update(changes)
+    return build_mps_reverse_tape_record(
+        index=index, previous_records=cache.records, **fields
+    )
+
+
+def test_static_tape_reuses_only_complete_sequences_and_refreshes_accounting() -> None:
+    cache = _StaticTapeCache()
+    policy = MPSReverseCheckpointPolicy()
+    original = cache.build(
+        [_static_record(cache, i) for i in range(2)],
+        saved_tensor_bytes=64,
+        checkpoint_policy=policy,
+    )
+    updated = replace(policy, max_saved_bytes=1024)
+    hit = cache.build(
+        [_static_record(cache, i) for i in range(2)],
+        saved_tensor_bytes=32,
+        checkpoint_policy=updated,
+    )
+    assert hit.records is original.records
+    assert hit.identity == original.identity
+    assert hit.saved_tensor_bytes == 32
+    assert hit.checkpoint_policy is updated
+    assert original.saved_tensor_bytes == 64
+    shorter = cache.build(
+        [_static_record(cache, 0)], saved_tensor_bytes=16, checkpoint_policy=updated
+    )
+    assert shorter.identity != original.identity
+    assert shorter.records[0].reverse_sequence == 0
+    longer = cache.build(
+        [_static_record(cache, i) for i in range(2)],
+        saved_tensor_bytes=64,
+        checkpoint_policy=policy,
+    )
+    assert longer == original
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"kind": "canonicalize_left"},
+        {"qubits": (1, 0)},
+        {"compute_owner": 1},
+        {"owner_ranks": (0,)},
+        {"input_shapes": ((1, 1, 2, 2), (1, 2, 2, 1))},
+        {"output_shapes": ((1, 1, 2, 1), (1, 1, 2, 1))},
+        {"parameter_indices": (1,)},
+        *[
+            {"split_info": {"rank": 2, "original_rank": 2, "method": "qr", **field}}
+            for field in (
+                {"method": "svd"},
+                {"rank": 1},
+                {"original_rank": 3},
+                {"discarded_weight": 1e-12},
+                {"singular_value_gap": 0.125},
+            )
+        ],
+    ],
+)
+def test_static_tape_rebuilds_changed_record_and_digest(change: dict[str, Any]) -> None:
+    cache = _StaticTapeCache()
+    policy = MPSReverseCheckpointPolicy()
+    first = cache.build(
+        [_static_record(cache, i) for i in range(2)],
+        saved_tensor_bytes=64,
+        checkpoint_policy=policy,
+    )
+    records = [_static_record(cache, 0), _static_record(cache, 1, **change)]
+    assert records[0] is first.records[0]
+    assert records[1] is not first.records[1]
+    current = cache.build(records, saved_tensor_bytes=64, checkpoint_policy=policy)
+    fresh = _StaticTapeCache()
+    expected = MPSReverseTape.build(
+        [_static_record(fresh, 0), _static_record(fresh, 1, **change)],
+        saved_tensor_bytes=64,
+        checkpoint_policy=policy,
+    )
+    assert current == expected
+    assert current.identity != first.identity
 
 
 def test_checkpoint_policy_is_bounded_and_versioned():
@@ -414,3 +535,233 @@ def test_layer_halo_prefetch_reports_inter_node_payload_and_wait(monkeypatch):
     assert prefetch.intra_node_payload_bytes == 0
     assert prefetch.inter_node_payload_bytes == prefetch.payload_bytes
     assert finish_reverse_layer_halo_prefetch(prefetch) >= 0.0
+
+
+def test_one_site_run_checks_one_collective_and_first_overflow(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    budget = ReverseCheckpointBudget(
+        MPSReverseCheckpointPolicy(max_saved_bytes=100), torch.device("cpu")
+    )
+    calls: list[int] = []
+
+    def maximum(candidate: int) -> int:
+        calls.append(candidate)
+        return candidate
+
+    monkeypatch.setattr(budget, "_collective_max", maximum)
+    budget.reserve_run((0, 20, 30, 0))
+    assert calls == [50]
+    assert budget.saved_bytes == 50
+    with pytest.raises(
+        MPSReverseContractError, match="require 110 bytes, limit is 100"
+    ):
+        budget.reserve_run((30, 30, 40))
+    assert calls == [50, 150, 80, 110]
+    assert budget.saved_bytes == 80
+
+
+@pytest.mark.parametrize("bond", [1, 2, 3, 6, 9])
+def test_canonical_qr_plan_matches_actual_thin_qr(bond: int) -> None:
+    generator = torch.Generator().manual_seed(922)
+    left = torch.randn(2, 3, 2, bond, dtype=torch.complex128, generator=generator)
+    right = torch.randn(2, bond, 2, 4, dtype=torch.complex128, generator=generator)
+    predicted = _canonical_qr_shapes((2, 3, 2, bond), (2, bond, 2, 4))
+    assert predicted == tuple(t.shape for t in mps_qr_forward(left, right))
+
+
+def test_pair_segments_respect_dependencies_direction_budget_and_cache():
+    records = []
+    for index, wires in enumerate(
+        ((0, 1), (2, 3), (4, 5), (5, 6), (8, 7), (9, 10), (11, 12))
+    ):
+        records.append(
+            MPSReverseTapeRecord(
+                **{
+                    **_record(index).summary(),
+                    "wires": wires,
+                    "owner_ranks": (0,),
+                    "communication_peer": None,
+                    "factorization_method": "svd" if index == 5 else "qr",
+                }
+            )
+        )
+    tape = MPSReverseTape.build(
+        records, saved_tensor_bytes=1, checkpoint_policy=MPSReverseCheckpointPolicy()
+    )
+    clear_mps_reverse_segment_cache()
+
+    def sizes(limit):
+        segments, hit = cached_mps_reverse_segments(
+            tape, fuse_owner_local=True, pair_element_limit=limit
+        )
+        return [len(segment) for segment in segments], hit
+
+    # 32 elements per pair, including the gate and both pair matrices.
+    assert sizes(0) == ([1] * 7, False)
+    assert sizes(64) == ([1, 1, 1, 1, 2, 1], False)
+    assert sizes(96) == ([1, 1, 1, 1, 3], False)
+    assert sizes(64) == ([1, 1, 1, 1, 2, 1], True)
+
+
+@pytest.mark.parametrize("dims", [(2, 5), (5, 2), (3, 3)])
+def test_exact_view_adjoint_matches_autograd(dims):
+    from flagquantum.runtime.executors.mps.reverse_replay import _saved_pair_adjoint
+    from flagquantum.simulation.mps.models import MPSConfig
+    from flagquantum.simulation.mps.reverse import factor_mps_reverse_pair
+
+    left, right = dims
+    matrix = torch.randn(3, 2 * left, 2 * right, dtype=torch.complex128)
+    leaf, a, b, info = factor_mps_reverse_pair(
+        matrix, left_dim=left, right_dim=right, config=MPSConfig()
+    )
+    assert info["method"] == "exact_autograd"
+    incoming = tuple(torch.randn(*t.shape, 2, dtype=t.dtype)[..., 0] for t in (a, b))
+    idx = 1 if b.requires_grad else 0
+    ref = torch.autograd.grad((a, b)[idx], leaf, incoming[idx])[0]
+    payload = SimpleNamespace(exact_view_split=True, factorization_pair=leaf)
+    torch.testing.assert_close(
+        _saved_pair_adjoint(payload, incoming, "test"), ref, rtol=0, atol=0
+    )
+
+
+def test_segment_finiteness_bounds_packs_and_preserves_precision(monkeypatch):
+    from flagquantum.runtime.executors.mps import reverse_replay as replay
+
+    monkeypatch.setattr(replay, "_FINITE_PACK_BYTES", 64)
+    original = torch.stack
+    packed = []
+
+    def track(items):
+        result = original(items)
+        if result.dtype != torch.bool:
+            packed.append(result.numel() * result.element_size())
+        return result
+
+    monkeypatch.setattr(torch, "stack", track)
+    values = [torch.full((2, 2), 1e300, dtype=torch.float64).T for _ in range(5)]
+    values += [None, torch.ones(20), torch.ones(20), torch.zeros(0)]
+    assert replay._segment_is_finite(values)
+    assert packed == [64, 64]
+    assert replay._segment_is_finite([None, None])
+    values[-2][8] = float("inf")
+    assert not replay._segment_is_finite(values)
+
+
+@pytest.mark.parametrize(
+    ("count", "bad", "operation"),
+    [
+        (1, 0, "gate0"),
+        (1, 1, "gate0"),
+        (2, 0, "gate0"),
+        (2, 1, "gate1"),
+        (2, 2, "gate0"),
+    ],
+)
+def test_segment_nonfinite_error_keeps_operation(monkeypatch, count, bad, operation):
+    from flagquantum.runtime.executors.mps import reverse_replay as replay
+
+    site = torch.ones((1, 1, 2, 1), dtype=torch.complex64)
+    records = [
+        SimpleNamespace(
+            kind="one_site",
+            compute_owner=0,
+            forward_sequence=i,
+            reverse_sequence=count - 1 - i,
+            communication_peer=None,
+            operation_id=f"gate{i}",
+            wires=(i,),
+            parameter_indices=(0,),
+        )
+        for i in range(count)
+    ]
+    payloads = {
+        i: SimpleNamespace(
+            kind="one_site", inputs=(site,), instruction=None, factorization_pair=None
+        )
+        for i in range(count)
+    }
+    grads = [site.clone() for _ in records] + [torch.ones(())]
+    grads[bad].fill_(complex(0, float("nan")) if bad < count else float("inf"))
+    monkeypatch.setattr(
+        replay, "apply_mps_one_site_bucket", lambda *args, **kwargs: (site,) * count
+    )
+    monkeypatch.setattr(replay, "mps_vjp", lambda *args: tuple(grads))
+    backward = replay.build_mps_reverse_backward(
+        state=SimpleNamespace(),
+        payloads=payloads,
+        payload_factory=SimpleNamespace,
+        parameters=[torch.ones((), requires_grad=True)],
+        adjoints={0: site, 1: site},
+        local_tensors={},
+        reverse_segments=[records],
+        gradient_buckets=(),
+        rank=0,
+        batch_size=1,
+        device=torch.device("cpu"),
+        dtype=site.dtype,
+        compile_site_kernels=False,
+        reverse_delay_seconds=0,
+        gradient_owner_ranks=None,
+    )
+    with pytest.raises(
+        MPSReverseContractError, match=f"non-finite MPS reverse VJP at {operation}"
+    ):
+        backward(SimpleNamespace())
+
+
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+def test_single_vjp_checks_components_and_fallbacks(dtype, monkeypatch):
+    from flagquantum.runtime.executors.mps import reverse_replay as replay
+
+    check = replay._single_vjp_is_finite
+    site = torch.ones(2, 3, 4, dtype=dtype).transpose(0, 2)
+    maximum = torch.finfo(site.real.dtype).max
+    site.fill_(complex(maximum, maximum))
+    angle = site.real.new_ones(())
+    other = torch.zeros(3, 2, dtype=dtype)
+    values = [site, None, other, angle]
+    assert check(values)
+    assert check([None, None])
+    assert check([None, angle])
+    assert check([site.conj(), angle])
+    assert check([site, torch.tensor(1e300, dtype=torch.float64)])
+    for limit in (1 << 18, 8):
+        monkeypatch.setattr(replay, "_FINITE_PACK_BYTES", limit)
+        assert check(values)
+        other.imag[0, 1] = float("nan")
+        assert not check(values)
+        other.zero_()
+        angle.fill_(float("-inf"))
+        assert not check(values)
+        angle.fill_(1.0)
+
+
+def test_mirrored_sites_respect_budget_and_cache_identity() -> None:
+    clear_mps_reverse_segment_cache()
+    records = [
+        replace(
+            _record(i),
+            kind="one_site",
+            wires=(i,),
+            owner_ranks=(0,),
+            communication_peer=None,
+            input_shapes=(shape,),
+            output_shapes=(shape,),
+        )
+        for i, shape in enumerate(((1, 2, 2, 4), (1, 4, 2, 2), (1, 1, 2, 8)))
+    ]
+    tape = MPSReverseTape.build(
+        records, saved_tensor_bytes=64, checkpoint_policy=MPSReverseCheckpointPolicy()
+    )
+    for limit, sizes, expected_hit in (
+        (0, [1, 1, 1], False),
+        (64, [1, 2], False),
+        (63, [1, 1, 1], False),
+        (64, [1, 2], True),
+    ):
+        segments, hit = cached_mps_reverse_segments(
+            tape, fuse_owner_local=True, site_element_limit=limit
+        )
+        assert hit is expected_hit
+        assert list(map(len, segments)) == sizes
