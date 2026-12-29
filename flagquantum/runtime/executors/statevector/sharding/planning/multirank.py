@@ -975,7 +975,7 @@ def multi_layout(
     prefer_local = projection_enabled(model, bits)
     margin = model.launch + 2 * model.shard_bytes / model.memory
 
-    # Preserve logical wires until the winning route and rank slots are known.
+    # Preserve logical qubits until the winning route and rank slots are known.
     slots: tuple[int, ...]
     best_slots: tuple[int, ...] = ()
     baseline_signature = (
@@ -1134,7 +1134,7 @@ def _geometry(
 
 
 def _scheduled(ir: CircuitIR, path: list[_State]) -> CircuitIR:
-    """Reorder the source instructions without changing their wires."""
+    """Reorder the source instructions without changing their qubits."""
     gates: list[Instruction] = []
     pending = (1 << len(ir.instructions)) - 1
     for stage in path:

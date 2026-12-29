@@ -367,9 +367,9 @@ def place(
 def rank_placement(
     candidate: Candidate, model: ShardCost, links: tuple[float, ...], *, logical: bool
 ) -> tuple[tuple[int, float, int, int, int], tuple[int, ...]]:
-    """Price scheduled gates in logical or already remapped wire coordinates.
+    """Price scheduled gates in logical or already remapped qubit coordinates.
 
-    Compose the wire permutation with each segment's mapping for pricing.
+    Compose the qubit permutation with each segment's mapping for pricing.
     An empty slot tuple keeps the input placement.
     """
     ir, order, plan = candidate
