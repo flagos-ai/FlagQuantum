@@ -203,6 +203,47 @@ environment after the return pass. The final variance still uses an
 independent QR contraction. Check `r.state.max_bond` for the final bond.
 `r.maximum_bond_dimension` includes the initial state and intermediate peaks.
 
+## Refine a compressed state in double precision
+
+If complex64 sweeps stall above the requested residual, use a loose first
+sweep to compress the input and refine a higher precision copy with
+Davidson. Each call runs its own first-pass perturbation and stopping test.
+Promoting the tensors cannot recover discarded information. Check the
+final variance and compare against a double-precision run when possible.
+
+This example uses the source checkout's benchmark helper to make a
+reproducible initial state. The helper and MPS constructor are internal.
+Use an existing compatible complex64 MPS in place of the helper if available.
+
+```python
+import torch
+import flagquantum as fq
+from benchmarks.runners.tn.benchmark_dmrg import _initial_state
+from flagquantum.algorithms import transverse_field_ising
+from flagquantum.simulation.mps.state import MPSState
+
+n, bond, device = 12, 32, "cpu"
+h = transverse_field_ising(n, field=0.7)
+initial = _initial_state(n, bond, device, torch.complex64, 143)
+options = dict(n_qubits=n, max_bond=bond, device=device, krylov_dim=16,
+               max_iterations=96, svd_driver="auto")
+warm = fq.experimental.simulation.run_dmrg(
+    h, **options, initial_state=initial, solver="thick_restart",
+    dtype=torch.complex64, max_sweeps=1, cutoff=1e-6, local_tolerance=1e-5,
+)
+promoted = MPSState([site.cdouble() for site in warm.state.tensors])
+refined = fq.experimental.simulation.run_dmrg(
+    h, **options, initial_state=promoted, solver="davidson",
+    dtype=torch.complex128, max_sweeps=10, cutoff=1e-12, local_tolerance=1e-9,
+)
+print(refined.converged, refined.energy, refined.energy_variance)
+print(initial.max_bond, promoted.max_bond, refined.state.max_bond)
+```
+
+To repeat the large starting-state check on one 80 GB GPU, set
+`n, bond, device = 26, 4096, "cuda"`. Compare the bonds printed at all
+three stages. This experiment allows truncation throughout.
+
 ## Reproduce large-bond measurements
 
 Run the following commands in a source checkout on one CUDA device with
