@@ -16,7 +16,9 @@ from flagquantum.algorithms.primitives.hamiltonian import Hamiltonian, pauli_ter
 from flagquantum.simulation.mps import u1, u1_mpo
 from flagquantum.simulation.mps.dmrg import _coefficient, run_dmrg
 from flagquantum.simulation.mps.models import MPSConfig
-from flagquantum.simulation.mps.u1_sharded import Mesh, Shard
+from flagquantum.simulation.mps.u1_residual import residual_norm_squared
+from flagquantum.simulation.mps.u1_routes import route
+from flagquantum.simulation.mps.u1_sharded import Exchange, Mesh, Shard
 from flagquantum.simulation.mps.u1_storage import SweepStorage
 
 pytestmark = pytest.mark.integration
@@ -56,22 +58,61 @@ def _check_owners(
             assert x.untyped_storage().nbytes() == x.numel() * x.element_size()
 
 
+def _check_routing(group: dist.ProcessGroup) -> None:
+    like = torch.empty((), dtype=torch.complex128)
+    mesh = Mesh(group, like, "routing")
+    shapes = {0: (1, 1), 1: (2, 3), 2: (3, 1), 3: (1, 2)}
+    owners = {0: 0, 1: 0, 2: 1, 3: 1}
+    full = {k: like.new_full(shape, k + 1j) for k, shape in shapes.items()}
+    local = {k: x for k, x in full.items() if owners[k] == mesh.rank}
+    before = mesh.reduced
+    # One local read, one remote read, one shared block and one unused block.
+    readers = {0: {0}, 1: {1}, 2: {0, 1}}
+    result = route(mesh, local, shapes, owners, readers, "probe")
+    assert mesh.reduced == before
+    assert mesh.transfers["probe_sent_bytes"] == (6 if mesh.rank == 0 else 3) * 16
+    assert mesh.transfers["probe_received_bytes"] == (3 if mesh.rank == 0 else 6) * 16
+    torch.testing.assert_close(
+        result, {k: full[k] for k, v in readers.items() if mesh.rank in v}
+    )
+    for k in result.keys() & local.keys():
+        assert result[k] is local[k]
+    calls = mesh.calls
+    route(mesh, local, shapes, owners, {k: {v} for k, v in owners.items()}, "probe")
+    assert mesh.calls == calls
+
+
 def _check_storage(group: dist.ProcessGroup) -> None:
     like = torch.empty((), dtype=torch.complex128)
     mesh = Mesh(group, like, "storage")
     config = MPSConfig(max_bond=16)
     original = u1.random_state(8, 4, like, config, torch.Generator().manual_seed(19))
     state = original.copy_for_sweep(8, 4, like, config)
-    mesh.synchronize_start(state)
     h = heisenberg_chain_hamiltonian(8)
     cores, _ = u1_mpo.compile_mpo(
         [(_coefficient(t.coefficient), t.ops) for t in h.terms], 8
     )
     expected = u1_mpo.Environments(original, cores)
-    storage = SweepStorage(state, cores, mesh)
+    storage = SweepStorage(state, cores, mesh, warm=True)
     assert 0 < state.stored_elements < original.stored_elements
     for i in (3, 0, 6, 2):
         reference = expected.outside(i)
+        window = u1.Window(original.bonds[i], original.bonds[i + 2])
+        shard = Shard(mesh, window)
+        reductions = mesh.reduced
+        theta = storage.join(i, shard.local, shard.owner)
+        full = window.join(original.blocks[i], original.blocks[i + 1])
+        action = Exchange(shard, storage, i)
+        local = action(theta)
+        target = u1_mpo.Action(window, expected, i)(full)
+        assert mesh.reduced == reductions
+        for key in shard.local.parts:
+            torch.testing.assert_close(
+                shard.local.view(theta, key), window.view(full, key)
+            )
+            torch.testing.assert_close(
+                shard.local.view(local, key), window.view(target, key)
+            )
         actual = storage.outside(i)
         torch.testing.assert_close(actual, reference)
         # Unique ownership must hold for every block, not just the byte total.
@@ -80,7 +121,12 @@ def _check_storage(group: dist.ProcessGroup) -> None:
         _check_owners(mesh, expected.right[1:], storage.right[1:])
         storage.invalidate(i)
         expected.invalidate(i)
-    storage.finish()
+    storage.release()
+    # A non-eigenstate catches dropped channels even when converged residuals vanish.
+    observed = residual_norm_squared(storage, 0.7)
+    reference_variance = u1_mpo.variance(original, cores, 0.7)
+    assert observed == pytest.approx(reference_variance, rel=1e-12)
+    storage.restore()
     assert not storage.left and not storage.right
     torch.testing.assert_close(state.blocks, original.blocks)
 
@@ -93,6 +139,7 @@ def _worker(rank: int, url: str) -> None:
     try:
         group = dist.group.WORLD
         assert group is not None
+        _check_routing(group)
         _check_split(group)
         _check_storage(group)
         h = heisenberg_chain_hamiltonian(6)
@@ -133,6 +180,12 @@ def _worker(rank: int, url: str) -> None:
             comm = data["communication"]
             assert isinstance(comm, dict)
             assert (comm["halo_sent_bytes"] > 0) == (k == 3)
+            balance = torch.tensor(
+                sum(v for key, v in comm.items() if key.endswith("_sent_bytes"))
+                - sum(v for key, v in comm.items() if key.endswith("_received_bytes"))
+            )
+            dist.all_reduce(balance)
+            assert int(balance) == 0
         # Both ranks begin with the same valid layout but different gauges.
         # Rank zero supplies a single shared warm start.
         chiral = Hamiltonian(

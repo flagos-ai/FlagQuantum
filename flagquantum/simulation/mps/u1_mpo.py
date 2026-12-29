@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import math
 from collections import defaultdict
+from collections.abc import Collection, Iterator
 from typing import NamedTuple
 
 import torch
 
 from .mpo import LocalTerm
-from .u1 import Site, U1State, Window
+from .u1 import Pair, Site, U1State, Window
 from .u1_batch import Batch, FactoredAction, Path
 
 # Charge of a bra prefix minus charge of the corresponding ket prefix.
@@ -81,30 +82,47 @@ def compile_mpo(terms: list[LocalTerm], n: int) -> tuple[list[Core], float]:
     return cores, offset
 
 
-def advance(env: Environment, site: Site, core: Core, *, reverse: bool) -> Environment:
-    """Store one matrix per MPO channel and ket charge."""
-    result: Environment = {}
-    blocks = {key: x.to(torch.complex128) for key, x in site.items()}
-    for (q, p), ket in blocks.items():
+Channel = tuple[str, int]
+Bit = tuple[int, int]
+
+
+def steps(
+    env: Collection[Channel], site: Collection[Bit], core: Core, reverse: bool
+) -> Iterator[tuple[Channel, Channel, Bit, Bit, complex]]:
+    """Describe the exact inputs of each output boundary matrix."""
+    for q, p in site:
         for edge in core:
             if edge.ket != p:
                 continue
-            bra = blocks.get((q + _FLOW[edge.left], edge.bra))
-            if bra is None:
+            bra = (q + _FLOW[edge.left], edge.bra)
+            if bra not in site:
                 continue
             left, right = (edge.left, q), (edge.right, q + p)
             source, target = (right, left) if reverse else (left, right)
-            if source not in env:
-                continue
-            x = (
-                bra.conj() @ env[source] @ ket.T
-                if reverse
-                else bra.mH @ env[source] @ ket
-            )
-            if target in result:
-                result[target].add_(x, alpha=edge.weight)
-            else:
-                result[target] = x * edge.weight
+            if source in env:
+                yield source, target, bra, (q, p), edge.weight
+
+
+def advance(
+    env: Environment,
+    site: Site,
+    core: Core,
+    *,
+    reverse: bool,
+    targets: Collection[Channel] | None = None,
+) -> Environment:
+    """Store one matrix per MPO channel and ket charge."""
+    result: Environment = {}
+    blocks = {key: x.to(torch.complex128) for key, x in site.items()}
+    for source, target, bra_key, ket_key, weight in steps(env, blocks, core, reverse):
+        if targets is not None and target not in targets:
+            continue
+        bra, ket = blocks[bra_key], blocks[ket_key]
+        x = bra.conj() @ env[source] @ ket.T if reverse else bra.mH @ env[source] @ ket
+        if target in result:
+            result[target].add_(x, alpha=weight)
+        else:
+            result[target] = x * weight
     return result
 
 
@@ -121,7 +139,7 @@ class Environments:
     def site(self, i: int) -> Site:
         return self.state.blocks[i]
 
-    def finish(self) -> None:
+    def release(self) -> None:
         """Release the sweep stacks before the final residual contraction."""
         self.left.clear()
         self.right.clear()
@@ -270,7 +288,20 @@ def paths(
     window: Window, env: Environments, i: int, left: Environment, right: Environment
 ) -> list[Path]:
     """Enumerate transitions before selecting an execution layout."""
-    result: list[Path] = []
+    return [
+        (key, out, left[lk], right[rk], weight)
+        for key, out, lk, rk, weight in transitions(window, env, i, left, right)
+    ]
+
+
+def transitions(
+    window: Window,
+    env: Environments,
+    i: int,
+    left: Collection[Channel],
+    right: Collection[Channel],
+) -> Iterator[tuple[Pair, Pair, Channel, Channel, complex]]:
+    """Map each MPO transition to its two boundary keys before transfer."""
     for key in window.parts:
         q, p, r = key
         for a in env.cores[i]:
@@ -280,13 +311,4 @@ def paths(
                 if b.left != a.right or b.ket != r or (b.right, q + p + r) not in right:
                     continue
                 out = (q + _FLOW[a.left], a.bra, b.bra)
-                result.append(
-                    (
-                        key,
-                        out,
-                        left[a.left, q],
-                        right[b.right, q + p + r],
-                        a.weight * b.weight,
-                    )
-                )
-    return result
+                yield key, out, (a.left, q), (b.right, q + p + r), a.weight * b.weight

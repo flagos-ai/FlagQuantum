@@ -1,104 +1,187 @@
-"""Charge-sharded site factors and cached MPO boundaries during a sweep."""
+"""Charge-owned site factors and cached MPO boundaries during a sweep."""
 
 from __future__ import annotations
 
-from typing import TypeVar
+from collections import defaultdict
 
 import torch
 
-from .u1 import Site, U1State
-from .u1_mpo import Core, Environment, Environments, advance
+from .u1 import Pair, Site, U1State, Window
+from .u1_batch import Path
+from .u1_mpo import (
+    Bit,
+    Channel,
+    Core,
+    Environment,
+    Environments,
+    advance,
+    steps,
+    transitions,
+)
+from .u1_routes import Shape, balance, route
 from .u1_sharded import Mesh
 
-_Key = TypeVar("_Key")
-_Shape = tuple[int, int]
-
-
-def _collect(
-    mesh: Mesh, local: dict[_Key, torch.Tensor], shapes: dict[_Key, _Shape]
-) -> dict[_Key, torch.Tensor]:
-    """Stage one tensor from unique owners, including ranks with no blocks."""
-    if not shapes:
-        return {}
-    buffer = mesh.like.new_zeros(sum(a * b for a, b in shapes.values()))
-    result = {}
-    offset = 0
-    for key, (rows, cols) in shapes.items():
-        end = offset + rows * cols
-        view = buffer[offset:end].view(rows, cols)
-        if key in local:
-            view.copy_(local[key])
-        result[key] = view
-        offset = end
-    mesh.sum(buffer)
-    return result
-
-
-def _partition(
-    mesh: Mesh, blocks: dict[_Key, torch.Tensor]
-) -> dict[_Key, torch.Tensor]:
-    """Balance the largest blocks first. Clone to release packed input storage."""
-    loads = [0] * mesh.size
-    local = {}
-    for key in sorted(blocks, key=lambda k: -blocks[k].numel()):
-        owner = loads.index(min(loads))
-        loads[owner] += blocks[key].numel()
-        if owner == mesh.rank:
-            local[key] = blocks[key].clone(memory_format=torch.contiguous_format)
-    return local
+Layout = dict[Channel, Shape]
+Routes = dict[tuple[int, int], set[Pair]]
 
 
 class SweepStorage(Environments):
-    """Keep disjoint persistent blocks and reconstruct only active boundaries."""
+    """Route only the inputs that contribute to each rank's outputs."""
 
-    def __init__(self, state: U1State, cores: list[Core], mesh: Mesh):
+    def __init__(
+        self, state: U1State, cores: list[Core], mesh: Mesh, *, warm: bool = False
+    ):
         super().__init__(state, cores)
         self.mesh = mesh
-        self.sites: list[dict[tuple[int, int], _Shape]] = []
+        self.sites: list[dict[Bit, Shape]] = []
+        self.owners: list[dict[Bit, int]] = []
+        if warm:
+            mesh.agree((state.bonds, [sorted(site) for site in state.blocks]))
         for i, site in enumerate(state.blocks):
-            self.sites.append(
-                {key: (x.size(0), x.size(1)) for key, x in sorted(site.items())}
-            )
-            state.blocks[i] = _partition(mesh, site)
-        self.prefix: list[dict[tuple[str, int], _Shape]] = []
-        self.suffix: list[dict[tuple[str, int], _Shape]] = []
-        # Keep the two scalar identity boundaries on every rank.
+            shapes = {k: (x.size(0), x.size(1)) for k, x in sorted(site.items())}
+            owners = balance(shapes, mesh.size)
+            self.sites.append(shapes)
+            self.owners.append(owners)
+            if warm:
+                state.blocks[i] = route(
+                    mesh,
+                    site,
+                    shapes,
+                    dict.fromkeys(shapes, 0),
+                    {k: {v} for k, v in owners.items()},
+                    "warm",
+                )
+            else:
+                state.blocks[i] = {
+                    k: site[k] for k, v in owners.items() if v == mesh.rank
+                }
+        self.prefix: list[Layout] = []
+        self.suffix: list[Layout] = []
         self._record()
 
-    def site(self, i: int) -> Site:
-        return _collect(self.mesh, self.state.blocks[i], self.sites[i])
+    def _read(self, i: int, readers: dict[Bit, set[int]], stage: str) -> Site:
+        return route(
+            self.mesh,
+            self.state.blocks[i],
+            self.sites[i],
+            self.owners[i],
+            readers,
+            stage,
+        )
 
-    def _boundary(self, reverse: bool, depth: int) -> Environment:
+    def site(self, i: int) -> Site:
+        return self._read(
+            i, {k: set(range(self.mesh.size)) for k in self.sites[i]}, "restore"
+        )
+
+    def join(self, i: int, local: Window, owner: dict[int, int]) -> torch.Tensor:
+        first = self._read(
+            i,
+            {(q, p): {owner[q + p]} for q, p in self.sites[i] if q + p in owner},
+            "join",
+        )
+        second = self._read(
+            i + 1,
+            {(m, p): {owner[m]} for m, p in self.sites[i + 1] if m in owner},
+            "join",
+        )
+        return (
+            local.join(first, second) if first else self.mesh.like.new_zeros(local.size)
+        )
+
+    def _extend(self, reverse: bool, depth: int) -> tuple[Environment, Layout]:
         stack, layouts = (
             (self.right, self.suffix) if reverse else (self.left, self.prefix)
         )
-        # Reuse each freshly computed boundary while extending a stack.
-        # Cached layers are gathered only when traversing them again.
-        start = min(depth, len(stack) - 1)
-        current = (
-            stack[0]
-            if start == 0
-            else _collect(self.mesh, stack[start], layouts[start - 1])
+        identity = dict.fromkeys(stack[0], (1, 1))
+        while len(stack) <= depth:
+            i = self.state.n_qubits - len(stack) if reverse else len(stack) - 1
+            previous = layouts[-1] if layouts else identity
+            plan = list(steps(previous, self.sites[i], self.cores[i], reverse))
+            axis = 0 if reverse else 1
+            shapes = {
+                dst: (self.sites[i][bra][axis], self.sites[i][ket][axis])
+                for _, dst, bra, ket, _ in plan
+            }
+            owners = balance(shapes, self.mesh.size)
+            channels: dict[Channel, set[int]] = defaultdict(set)
+            bits: dict[Bit, set[int]] = defaultdict(set)
+            for src, dst, bra, ket, _ in plan:
+                rank = owners[dst]
+                channels[src].add(rank)
+                bits[bra].add(rank)
+                bits[ket].add(rank)
+            source = self._inputs(
+                stack[-1], previous, channels, not layouts, "advance_env"
+            )
+            site = self._read(i, bits, "advance_site")
+            targets = {k for k, v in owners.items() if v == self.mesh.rank}
+            stack.append(
+                advance(source, site, self.cores[i], reverse=reverse, targets=targets)
+            )
+            layouts.append(shapes)
+            del source, site
+        return stack[depth], layouts[depth - 1] if depth else identity
+
+    def _inputs(
+        self,
+        local: Environment,
+        layout: Layout,
+        readers: dict[Channel, set[int]],
+        identity: bool,
+        stage: str,
+    ) -> Environment:
+        if identity:
+            return local
+        return route(
+            self.mesh, local, layout, balance(layout, self.mesh.size), readers, stage
         )
-        for level in range(start, depth):
-            i = self.state.n_qubits - level - 1 if reverse else level
-            current = advance(current, self.site(i), self.cores[i], reverse=reverse)
-            layouts.append({key: (x.size(0), x.size(1)) for key, x in current.items()})
-            stack.append(_partition(self.mesh, current))
-        return current
+
+    def _layers(self, i: int) -> tuple[Environment, Layout, Environment, Layout]:
+        left, a = self._extend(False, i)
+        right, b = self._extend(True, self.state.n_qubits - i - 2)
+        self._record()
+        return left, a, right, b
 
     def outside(self, i: int) -> tuple[Environment, Environment]:
-        left = self._boundary(False, i)
-        right = self._boundary(True, self.state.n_qubits - i - 2)
-        self._record()
-        return left, right
+        """Materialize both sides for measurements and diagnostics."""
+        left, a, right, b = self._layers(i)
+        ranks = set(range(self.mesh.size))
+        return self._inputs(
+            left, a, dict.fromkeys(a, ranks), i == 0, "measure"
+        ), self._inputs(
+            right, b, dict.fromkeys(b, ranks), i == self.state.n_qubits - 2, "measure"
+        )
+
+    def bind(
+        self, i: int, window: Window, owner: dict[int, int]
+    ) -> tuple[Environment, Environment, list[Path], Routes]:
+        left, a, right, b = self._layers(i)
+        lhs: dict[Channel, set[int]] = defaultdict(set)
+        rhs: dict[Channel, set[int]] = defaultdict(set)
+        routes: Routes = defaultdict(set)
+        targets = []
+        for src, dst, lkey, rkey, weight in transitions(window, self, i, a, b):
+            sender = owner[src[0] + src[1]]
+            rank = owner[dst[0] + dst[1]]
+            if sender != rank:
+                routes[sender, rank].add(src)
+            lhs[lkey].add(rank)
+            rhs[rkey].add(rank)
+            if rank == self.mesh.rank:
+                targets.append((src, dst, lkey, rkey, weight))
+        left = self._inputs(left, a, lhs, i == 0, "action")
+        right = self._inputs(right, b, rhs, i == self.state.n_qubits - 2, "action")
+        paths = [(src, dst, left[lk], right[rk], w) for src, dst, lk, rk, w in targets]
+        return left, right, paths, routes
 
     def invalidate(self, i: int) -> None:
         super().invalidate(i)
         del self.prefix[i:]
         del self.suffix[self.state.n_qubits - i - 2 :]
-        # Both factors were produced by the same middle-charge owner.
-        # Only split sites have every compatible physical transition.
+
+    def assign(self, i: int, owner: dict[int, int]) -> None:
+        """Record both factors on their SVD owner without redistributing."""
         for j in (i, i + 1):
             left, right = self.state.bonds[j : j + 2]
             self.sites[j] = {
@@ -106,6 +189,9 @@ class SweepStorage(Environments):
                 for q in sorted(left)
                 for p in (0, 1)
                 if q + p in right
+            }
+            self.owners[j] = {
+                (q, p): owner[q + p if j == i else q] for q, p in self.sites[j]
             }
         self._record()
 
@@ -139,7 +225,6 @@ class SweepStorage(Environments):
             local_key = f"peak_local_{name}_bytes"
             memory[local_key] = max(memory.get(local_key, 0), local_count * width)
 
-    def finish(self) -> None:
-        super().finish()
+    def restore(self) -> None:
         for i in range(self.state.n_qubits):
             self.state.blocks[i] = self.site(i)

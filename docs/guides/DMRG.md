@@ -175,13 +175,23 @@ Each window assigns the largest middle-charge blocks first to the ranks
 holding the fewest elements. The action exchanges only source blocks needed
 for remote outputs. Lanczos reduces inner products, projections and norms.
 All ranks use one global singular-value budget. Each retained pair of
-site factors stays on the rank that performed its split. The two environment
-stacks distribute cached matrices by MPO channel and charge. To move the
-window, ranks reconstruct only the required sites and active boundaries by
-summing disjoint contributions. Each rank computes the active boundary
-contraction and retains only its own cache blocks. The two scalar identity
-boundaries remain local. This trades extra communication for reduced
-persistent storage.
+site factors stays on the rank that performed its split. For the next
+join, ranks send each factor directly to the owner of the new middle
+charge. A missing physical transition contributes zero.
+
+For each new environment layer the ranks first enumerate allowed MPO
+transitions using charge labels and matrix shapes. Each output matrix
+has one owner. That owner requests the source channels and site blocks
+it needs, then contracts its assigned matrices. The action uses the same
+approach to read only the boundary matrices required by local outputs.
+A block used by several paths on a remote rank travels once per exchange.
+Local reads reuse storage. The two scalar identity boundaries remain local.
+
+After the last sweep, the solver releases the environment caches. It
+applies the shifted Hamiltonian to the sharded MPS, groups residual terms
+by output charge, and assigns each QR to a single rank. The squared norm
+of the final residual is reduced across ranks. The solver then restores the
+complete MPS on each rank for the return value.
 
 Rank zero supplies warm-start values. First-pass perturbations use
 rank-specific streams, so changing the group size can change the trajectory.
@@ -207,15 +217,43 @@ ranks recovers that total. The independent `peak_local_mps_bytes` maxima
 can occur at different windows. These counts exclude staging buffers,
 scalar boundaries, caller inputs and the final result.
 
-Communication counts solver collective inputs and explicit halo sends and
-receives in bytes. They exclude launcher barriers and transport overhead.
-Inspect `all_reduce_input_bytes` alongside peak allocations when comparing
-group sizes. A narrow sector can leave ranks empty. Warm-start validation
-still needs a complete input on each rank. After the last sweep, the solver
-releases both environment stacks and reconstructs the complete MPS on each
-rank for the variance calculation and return value. An active boundary or
-this final contraction can limit capacity. These diagnostics do not certify
-a speedup or a larger maximum solvable chain.
+### Interpret distributed communication
+
+Read `result.to_dict()["communication"]` on every rank. The fields count
+logical solver payloads in bytes. They exclude launcher barriers, protocol
+overhead and any internal copies made by the transport.
+
+| Field or prefix | Payload |
+| --- | --- |
+| `all_reduce_input_bytes` | Local inputs to reductions, including checks, inner products, projections, spectra and norms |
+| `warm` | Rank zero distributing the initial site factors |
+| `join` | Inputs to two-site seeds |
+| `advance_env`, `advance_site` | Boundary matrices and MPS factors needed to extend a stack |
+| `action` | Exterior matrices used by the local operator |
+| `halo` | Remote Krylov blocks exchanged on each operator application |
+| `measure` | Reconstructed boundaries for energy measurements |
+| `residual` | Residual propagation and charge-resolved QR |
+| `restore` | Complete sites for measurements and the returned state |
+
+Each exchange prefix has `_sent_bytes` and `_received_bytes` suffixes.
+Treat absent counters as zero. Sum sends across ranks and compare with
+aggregate receives. Adding both would count each transfer twice. Report
+reduction input separately because the backend chooses its communication
+algorithm. A smaller reduction input alone does not establish a decrease
+in network traffic.
+
+For a four-rank capacity check on a single node, use a short restart cycle
+and inspect the measured bond dimensions, convergence and variance.
+
+```bash
+torchrun --standalone --nproc-per-node=4 -m benchmarks.runners.tn.dmrg_u1_sharded \
+  --bond 32768 --krylov-dim 4 --iterations 24 --sweeps 5 --output /tmp/dmrg-four
+```
+
+A narrow sector can leave ranks empty. Warm-start validation and the final
+return value still require a complete state on every rank. A single large
+charge, QR workspace or temporary message buffer can limit capacity. The
+diagnostics do not certify a speedup or a larger maximum solvable chain.
 
 ### Measure a full U(1) window
 

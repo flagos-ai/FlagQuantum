@@ -1,0 +1,84 @@
+"""Transfer charge blocks from their sole owner to the ranks that read them."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Set
+from typing import TYPE_CHECKING, TypeVar
+
+import torch
+import torch.distributed as dist
+
+if TYPE_CHECKING:
+    from .u1_sharded import Mesh
+
+Key = TypeVar("Key")
+Shape = tuple[int, int]
+
+
+def balance(shapes: Mapping[Key, Shape], size: int) -> dict[Key, int]:
+    """Place large matrices first. Layout order breaks ties on all ranks."""
+    loads = [0] * size
+    owners = {}
+    for key in sorted(shapes, key=lambda k: -shapes[k][0] * shapes[k][1]):
+        owner = loads.index(min(loads))
+        owners[key] = owner
+        a, b = shapes[key]
+        loads[owner] += a * b
+    return owners
+
+
+def route(
+    mesh: Mesh,
+    local: Mapping[Key, torch.Tensor],
+    shapes: Mapping[Key, Shape],
+    owners: Mapping[Key, int],
+    readers: Mapping[Key, Set[int]],
+    stage: str,
+) -> dict[Key, torch.Tensor]:
+    """Pack peer messages in layout order, reusing local blocks without copies."""
+    send: list[list[torch.Tensor]] = [[] for _ in range(mesh.size)]
+    receive: list[list[Key]] = [[] for _ in range(mesh.size)]
+    result = {}
+    active = False
+    inputs = [0] * mesh.size
+    outputs = [0] * mesh.size
+    for key, (a, b) in shapes.items():
+        src = owners[key]
+        for dst in readers.get(key, ()):
+            if src == dst:
+                if dst == mesh.rank:
+                    result[key] = local[key]
+                continue
+            active = True
+            if src == mesh.rank:
+                send[dst].append(local[key].reshape(-1))
+                inputs[dst] += 2 * a * b
+            if dst == mesh.rank:
+                receive[src].append(key)
+                outputs[src] += 2 * a * b
+    if active:
+        parts = [x for group in send for x in group]
+        outgoing = torch.cat(parts) if parts else mesh.like.new_empty(0)
+        incoming = mesh.like.new_empty(sum(outputs) // 2)
+        dist.all_to_all_single(
+            torch.view_as_real(incoming).flatten(),
+            torch.view_as_real(outgoing).flatten(),
+            outputs,
+            inputs,
+            group=mesh.group,
+        )
+        mesh.calls += 1
+        mesh.transfers[stage + "_sent_bytes"] += (
+            outgoing.numel() * outgoing.element_size()
+        )
+        mesh.transfers[stage + "_received_bytes"] += (
+            incoming.numel() * incoming.element_size()
+        )
+        start = 0
+        for keys in receive:
+            for key in keys:
+                a, b = shapes[key]
+                block = incoming[start : start + a * b].view(a, b)
+                result[key] = block.clone() if stage == "warm" else block
+                start += a * b
+    return {k: result[k] for k in shapes if k in result}
