@@ -375,6 +375,16 @@ def execute_torch_distributed_mps_forward(
         local_tensors = _zero_product_sites(
             ownership[rank], bsz, resolved_dtype, resolved_device
         )
+        share_splits = (
+            world_size == 2
+            and bsz in (2, 4, 8)
+            and max_bond in (128, 256, 512)
+            and canonical_truncation
+            and rebalance_threshold == 1.5
+            and global_error_budget is None
+            and factorization_workspace_policy is None
+            and backend in ("nccl", "gloo")
+        )
         paired_eigh = False
         if factorization_workspace_policy is None:
             driver, paired_eigh = _forward_svd_policy(
@@ -518,6 +528,8 @@ def execute_torch_distributed_mps_forward(
             and type(p2p_transport) is TorchDistributedMPSTensorTransport
             else None
         )
+        if capped_transport is not None:
+            capped_transport.share_splits = share_splits
         pair_rotations: dict[int, torch.Tensor] = {}
         sweep = None
         if canonical_truncation and not exact_plan:
@@ -811,8 +823,7 @@ def execute_torch_distributed_mps_forward(
                     state,
                     min(wires),
                     product,
-                    local_exact=full_sweeps and len(owners) == 1,
-                    boundary=full_sweeps and len(owners) == 2,
+                    local_exact=full_sweeps,
                 )
             if capped_transport is not None and len(wires) == 2:
                 left_site = min(wires)
@@ -950,7 +961,9 @@ def execute_torch_distributed_mps_forward(
             else:
                 matrix = pair_rotations.pop(instruction_index, None)
                 if matrix is None and (
-                    capped_transport is None or rank == owner_by_wire[min(wires)]
+                    capped_transport is None
+                    or rank == owner_by_wire[min(wires)]
+                    or (share_splits and sweep is not None and sweep.projecting)
                 ):
                     matrix = instruction_matrix_for_mps(
                         instruction,
@@ -963,7 +976,7 @@ def execute_torch_distributed_mps_forward(
                     instruction,
                     matrix,
                     transport=capped_transport or p2p_transport,
-                    right_identity=sweep is not None and sweep.identity,
+                    identity=sweep is not None and sweep.identity,
                     right_work=(
                         partial(
                             _advance_right_tail,

@@ -18,7 +18,8 @@ from flagquantum.core.ir.circuit import Instruction
 from ....simulation import matrices
 from ....simulation.mps.rank_local import (
     apply_rank_local_mps_instruction,
-    right_identity_site,
+    identity_gauge_site,
+    identity_gauge_weight,
 )
 from ....simulation.mps.rank_local import (
     apply_two_mps_tensors_with_info as _apply_two_mps_tensors_with_info,
@@ -33,7 +34,7 @@ from .p2p_transport import (
     _CappedGateTransport,
 )
 from .state import RankOwnedMPSState, _owner, _weighted_ownership, initial_mps_ownership
-from .transport import _known_shape_p2p
+from .transport import _exchange_split_batch, _known_shape_p2p
 
 
 @dataclass(frozen=True, slots=True)
@@ -62,6 +63,7 @@ def _prefetch_context(
     site = state.ownership[state.rank][-1] + 1
     if (
         transport is not None
+        and not transport.share_splits
         and site < state.n_qubits
         and (
             sweep is None
@@ -71,6 +73,14 @@ def _prefetch_context(
         and instructions[index + 1].wires in ((site - 1, site), (site, site - 1))
         and (migration is None or migration[0] != pair_index + 1)
     ):
+        # Exact left gauges reverse the usual transfer direction.
+        if (
+            sweep is not None
+            and sweep.cap >= 64
+            and sweep.bonds[site - 1] <= sweep.bonds[site + 1]
+            and 2 * sweep.bonds[site - 1] <= sweep.cap
+        ):
+            return nullcontext()
         return transport.prefetch(state.owner(site), site, state.local_tensors[left])
     return nullcontext()
 
@@ -120,16 +130,149 @@ def _advance_right_tail(
         completed[pos] = info
 
 
+def _one_way_split(
+    state: RankOwnedMPSState,
+    instruction: Instruction,
+    matrix: torch.Tensor | None,
+    transport: _CappedGateTransport,
+) -> tuple[int, int, dict[str, Any] | None]:
+    """Send the site whose owner can reconstruct its own output locally."""
+    left, right = sorted(instruction.wires)
+    left_owner, right_owner = state.owner(left), state.owner(right)
+    if state.rank not in (left_owner, right_owner):
+        return 0, 0, None
+    send_left = transport.left_before[1] <= transport.before[3]
+    sender, receiver = (left, right) if send_left else (right, left)
+    local = state.local_tensors
+    if sender in local:
+        site = local[sender]
+        if send_left:
+            _known_shape_p2p(
+                site.contiguous(),
+                peer=right_owner,
+                sending=True,
+                process_group=state.process_group,
+            )
+        else:
+            transport.send(site, dst=left_owner)
+        local[sender] = identity_gauge_site(site, left=send_left)
+    else:
+        if send_left:
+            site = local[right].new_empty(transport.left_before)
+            _known_shape_p2p(
+                site, peer=left_owner, sending=False, process_group=state.process_group
+            )
+        else:
+            site = transport.receive(src=right_owner, reference=local[left])
+        local[receiver] = identity_gauge_weight(
+            instruction,
+            site if send_left else local[left],
+            local[right] if send_left else site,
+            matrix,
+        )
+    # Keep the original report owner and ordering in either direction.
+    record = None
+    if state.rank == left_owner:
+        rank = transport.after[1]
+        record = dict(
+            bond=left,
+            source="rank_boundary_gate",
+            rank=rank,
+            original_rank=rank,
+            discarded_weight=0.0,
+            method="identity_left_gauge" if send_left else "identity_right_gauge",
+        )
+    return 1, _tensor_nbytes(site), record
+
+
+def _shared_boundary_split(
+    state: RankOwnedMPSState,
+    instruction: Instruction,
+    matrix: torch.Tensor,
+    transport: _CappedGateTransport,
+) -> tuple[int, int, dict[str, Any] | None]:
+    """Factor half the samples on each owner, then restore site ownership."""
+    left, right = sorted(instruction.wires)
+    first = left in state.local_tensors
+    site = left if first else right
+    peer = state.owner(right if first else left)
+    local = state.local_tensors[site]
+    half = state.bsz // 2
+    keep = slice(0, half) if first else slice(half, None)
+    send = slice(half, None) if first else slice(0, half)
+    other = transport.before if first else transport.left_before
+    incoming = local.new_empty((half, *other[1:]))
+    outgoing = local[send].contiguous()
+    _exchange_split_batch(
+        outgoing, incoming, peer=peer, first=first, process_group=state.process_group
+    )
+    size = outgoing.nbytes + incoming.nbytes
+    a, b = (local[keep], incoming) if first else (incoming, local[keep])
+    if matrix.ndim == 3 and matrix.shape[0] == state.bsz:
+        matrix = matrix[keep]
+    u, v, info = _apply_two_mps_tensors_with_info(
+        a, b, matrix, state.config, reverse=instruction.wires[0] > instruction.wires[1]
+    )
+    # Zero cutoff and a fixed cap give both owners the same retained rank.
+    # Merge the batch extrema, including the actual driver after a fallback.
+    report = (
+        torch.tensor(
+            [
+                info["discarded_weight"],
+                info["singular_value_gap"],
+                _DRIVERS.index(info.get("svd_driver")),
+            ],
+            dtype=torch.float64,
+            device=local.device,
+        )
+        if not first
+        else torch.empty(3, dtype=torch.float64, device=local.device)
+    )
+    mine, outgoing = (u, v) if first else (v, u)
+    incoming = torch.empty_like(mine, memory_format=torch.contiguous_format)
+    _exchange_split_batch(
+        outgoing.contiguous(),
+        incoming,
+        peer=peer,
+        first=first,
+        process_group=state.process_group,
+        diagnostics=report,
+    )
+    state.local_tensors[site] = torch.cat(
+        (mine, incoming) if first else (incoming, mine)
+    )
+    size += outgoing.nbytes + incoming.nbytes + report.nbytes
+    if not first:
+        return 5, size, None
+    weight, gap, driver = report.tolist()
+    record: dict[str, Any] = {**info, "bond": left, "source": "rank_boundary_gate"}
+    record["discarded_weight"] = max(weight, info["discarded_weight"])
+    record["singular_value_gap"] = min(gap, info["singular_value_gap"])
+    if _DRIVERS[int(driver)] != info.get("svd_driver"):
+        record.pop("svd_driver", None)
+    return 5, size, record
+
+
 def apply_rank_boundary_gate(
     state: RankOwnedMPSState,
     instruction: Instruction,
     matrix: torch.Tensor | None,
     *,
     transport: MPSTensorTransport = TORCH_DISTRIBUTED_P2P,
-    right_identity: bool = False,
+    identity: bool = False,
     right_work: Callable[[], None] | None = None,
 ) -> tuple[int, int, dict[str, Any] | None]:
     """Execute one adjacent two-site gate whose tensors have different owners."""
+    if (
+        isinstance(transport, _CappedGateTransport)
+        and transport.share_splits
+        and 2 * min(transport.left_before[1], transport.before[3]) > transport.cap
+    ):
+        assert matrix is not None
+        return _shared_boundary_split(state, instruction, matrix, transport)
+    if identity:
+        assert isinstance(transport, _CappedGateTransport)
+        return _one_way_split(state, instruction, matrix, transport)
     first, second = (int(wire) for wire in instruction.wires)
     left_wire, right_wire = sorted((first, second))
     left_rank = state.owner(left_wire)
@@ -141,9 +284,6 @@ def apply_rank_boundary_gate(
         right = state.local_tensors[right_wire]
         sent_bytes += _tensor_nbytes(right)
         transport.send(right, dst=left_rank)
-        if right_identity:
-            state.local_tensors[right_wire] = right_identity_site(right)
-            return 1, sent_bytes, None
         if right_work is not None:
             right_work()
         updated = transport.receive(src=left_rank, reference=right)
@@ -155,24 +295,6 @@ def apply_rank_boundary_gate(
         left = state.local_tensors[left_wire]
         right = transport.receive(src=right_rank, reference=reference)
         received_bytes = _tensor_nbytes(right)
-        if right_identity:
-            pair, info = apply_rank_local_mps_instruction(
-                instruction,
-                (left, right),
-                state.config,
-                bsz=1,
-                device=left.device,
-                dtype=left.dtype,
-                matrix=matrix,
-                identity=True,
-            )
-            assert info is not None and info["method"] == "identity_right_gauge"
-            state.local_tensors[left_wire] = pair[0]
-            return (
-                1,
-                received_bytes,
-                {**info, "bond": left_wire, "source": "rank_boundary_gate"},
-            )
         left, right, split_info = _apply_two_mps_tensors_with_info(
             left,
             right,

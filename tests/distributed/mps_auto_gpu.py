@@ -32,40 +32,59 @@ def inner(x, y):
 @torch.no_grad()
 def compare(device):
     rank, world = dist.get_rank(), dist.get_world_size()
-    single = dist.new_group([0])
+
     gpu = device.type == "cuda"
-    original = forward._advance_right_tail
-    for n, depth, cap in [
-        (14, 10, 64),
-        (16, 11, 128),
-        (18, 12, 256),
-        (20, 13, 512),
-        (20, 13, 256),
-    ]:
-        circuit = Circuit(n, device=device, dtype=torch.complex64)
+    original = forward._forward_svd_policy
+    for n, depth, cap, batch in (
+        [
+            (16, 9, 128, 2),
+            (18, 10, 256, 2),
+            (18, 10, 256, 4),
+            (20, 11, 512, 2),
+            (20, 11, 512, 4),
+        ]
+        if gpu
+        else [(16, 9, 128, 2), (16, 9, 128, 4)]
+    ):
+        circuit = Circuit(n, bsz=batch, device=device, dtype=torch.complex64)
         rng = random.Random(407)
         for _ in range(depth):
             for q in range(n):
-                circuit.rx(q, torch.tensor(rng.uniform(-1.5, 1.5), device=device))
+                circuit.rx(
+                    q,
+                    torch.tensor(
+                        [rng.uniform(-1.5, 1.5) for _ in range(batch)], device=device
+                    ),
+                )
                 circuit.ry(q, torch.tensor(rng.uniform(-3, 3), device=device))
             for q in range(n - 1):
                 circuit.rzz(
-                    q, q + 1, torch.tensor(rng.uniform(1.1, 2.0), device=device)
+                    q,
+                    q + 1,
+                    torch.tensor(
+                        [rng.uniform(1.1, 2.0) for _ in range(batch)], device=device
+                    ),
                 )
         ir = circuit.to_ir()
-        samples = {m: [] for m in ("ordered", "parallel", "single")}
+        modes = (
+            ("direct", "shared_direct", "ordered", "parallel")
+            if gpu
+            else ("direct", "shared_direct")
+        )
+        samples = {m: [] for m in modes}
         states = {}
         stats = {}
-        for i in range(8):
-            modes = ("ordered", "parallel", "single")
+        w = world
+        group = None
+        for i in range(6 if gpu else 2):
             for m in (modes if i % 2 == 0 else modes[::-1]):
-                w = 1 if m == "single" else world
                 dist.barrier()
-                if rank >= w:
-                    continue
-                group = single if w == 1 else None
-                forward._advance_right_tail = (
-                    (lambda *_: None) if m == "ordered" else original
+                driver = "auto" if m in ("ordered", "parallel") else "gesvd"
+                forward._forward_svd_policy = lambda *a, **kw: (driver, False)
+                policy = (
+                    forward.FactorizationWorkspacePolicy(svd_driver=driver)
+                    if m in ("direct", "ordered")
+                    else None
                 )
                 reset_mps_gram_eigh_stats()
                 if gpu:
@@ -79,6 +98,7 @@ def compare(device):
                     max_bond=cap,
                     canonical_truncation=True,
                     process_group=group,
+                    factorization_workspace_policy=policy,
                 )
                 if gpu:
                     torch.cuda.synchronize(device)
@@ -86,9 +106,9 @@ def compare(device):
                 peak = torch.cuda.max_memory_allocated(device) if gpu else 0
                 latency = torch.tensor(ms, device=device, dtype=torch.float64)
                 dist.all_reduce(latency, op=dist.ReduceOp.MAX, group=group)
-                if i >= 2:
+                if i >= (2 if gpu else 0):
                     samples[m].append(latency.item())
-                if i == 7:
+                if i == (5 if gpu else 1):
                     s = r.summary()
                     counts = mps_gram_eigh_stats()
                     row = torch.tensor(
@@ -106,7 +126,7 @@ def compare(device):
                     state = gather_mps_for_validation(r)
                     if not rank:
                         states[m] = [
-                            a[0].cpu().to(torch.complex128) for a in state.tensors
+                            a.cpu().to(torch.complex128) for a in state.tensors
                         ]
                         stats[m] = dict(
                             world_size=w,
@@ -121,6 +141,16 @@ def compare(device):
                             median_ms=statistics.median(samples[m]),
                             samples_ms=samples[m],
                             alignment_steps=r.alignment_steps,
+                            gaps=[
+                                rec.get("singular_value_gap")
+                                for rec in r.truncation_records
+                                if rec["method"] == "svd"
+                            ],
+                            losses=[
+                                rec["discarded_weight"]
+                                for rec in r.truncation_records
+                                if rec["method"] == "svd"
+                            ],
                             methods=dict(
                                 Counter(rec["method"] for rec in r.truncation_records)
                             ),
@@ -136,14 +166,20 @@ def compare(device):
                     del state
                 del r
         if not rank:
-            a, b = states["ordered"], states["parallel"]
-            c = states["single"]
-            single_loss = 1 - abs(inner(c, b)) ** 2 / (
-                inner(c, c).real * inner(b, b).real
-            )
-            loss = 1 - abs(inner(a, b)) ** 2 / (inner(a, a).real * inner(b, b).real)
+
+            def loss(first, second):
+                vals = []
+                for index in range(batch):
+                    a = [t[index] for t in states[first]]
+                    b = [t[index] for t in states[second]]
+                    vals.append(
+                        1
+                        - abs(inner(a, b)) ** 2 / (inner(a, a).real * inner(b, b).real)
+                    )
+                return vals
+
             print(
-                "MPS_TAIL "
+                "MPS_BATCH_SPLIT "
                 + json.dumps(
                     dict(
                         device=torch.cuda.get_device_name(device) if gpu else "cpu",
@@ -151,17 +187,14 @@ def compare(device):
                         n=n,
                         depth=depth,
                         cap=cap,
+                        batch=batch,
                         stats=stats,
-                        infidelity=loss,
-                        speedup=stats["ordered"]["median_ms"]
-                        / stats["parallel"]["median_ms"],
-                        single_loss=single_loss,
+                        infidelity={m: loss("direct", m) for m in modes[1:]},
+                        same_solver=loss("ordered", "parallel") if gpu else [],
                     ),
                     allow_nan=False,
                 ),
                 flush=True,
             )
         dist.barrier()
-    forward._advance_right_tail = original
-    if not rank:
-        dist.destroy_process_group(single)
+    forward._forward_svd_policy = original
