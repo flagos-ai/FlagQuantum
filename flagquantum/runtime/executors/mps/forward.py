@@ -1019,6 +1019,25 @@ def execute_torch_distributed_mps_forward(
             sweep_transport = _SquareTransferTransport(
                 rank, p2p_transport.process_group
             )
+        # Choose the collective from shared plan data only. A final partition
+        # cut untouched by any two-site gate still has bond dimension one.
+        if (
+            world_size >= 4
+            and 0 < bsz * world_size <= 4096
+            and backend in ("gloo", "nccl")
+            and resolved_dtype in (torch.complex64, torch.complex128)
+            and canonical_center in (None, state.n_qubits - 1)
+            and type(sweep_transport) is _SquareTransferTransport
+            and pack_rotations
+            and rotation_bonds is not None
+            and len(product_splits) == two_site_count
+        ):
+            cuts = {sites[-1] for sites in state.ownership[:-1]}
+            if not any(bond in cuts for _, bond in rotation_bonds):
+                # The endpoint has one outer dimension of one, so any
+                # exact product split there leaves its inner dimension two.
+                paired = any(bond == state.n_qubits - 2 for _, bond in rotation_bonds)
+                options["scale_row_elements"] = bsz * (4 if paired else 2)
         canonicalization = canonicalize_rank_owned_mps(
             state, center=canonical_center, transport=sweep_transport, **options
         )

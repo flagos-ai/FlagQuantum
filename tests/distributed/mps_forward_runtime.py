@@ -123,6 +123,45 @@ def check_forward_report_fallback(device: torch.device) -> None:
     assert packed.truncation_records == fallback.truncation_records
 
 
+def check_scalar_report(device: torch.device) -> None:
+    """Exercise the collective on small test groups with non-unit shard norms."""
+    from flagquantum.runtime.executors.mps.canonicalization import (
+        canonicalize_rank_owned_mps,
+    )
+    from flagquantum.runtime.executors.mps.state import RankOwnedMPSState
+    from flagquantum.simulation.mps.models import MPSConfig
+
+    rank, world = dist.get_rank(), dist.get_world_size()
+    ownership = tuple((i,) for i in range(world))
+    for dtype in (torch.complex64, torch.complex128):
+        # Each site contributes a different scale for each of three samples.
+        values = torch.tensor([0.75, 1.0, 1.25], dtype=dtype, device=device)
+        local = values * (1 + rank / 8)
+        site = torch.stack((1j * local, local), dim=1).reshape(3, 1, 2, 1)
+        site.requires_grad_()
+        state = RankOwnedMPSState(
+            world, 3, rank, world, MPSConfig(), {rank: site}, ownership
+        )
+        metrics = canonicalize_rank_owned_mps(state, scale_row_elements=6)
+        assert metrics.messages_by_rank == (1,) * world
+        assert metrics.bytes_by_rank == (32 + 6 * dtype.itemsize,) * world
+        expected = torch.ones_like(values.real)
+        for i in range(world):
+            expected = expected * (2 * (values.real * (1 + i / 8)).square())
+        actual = torch.tensor(metrics.state_norms, dtype=expected.dtype, device=device)
+        torch.testing.assert_close(actual, expected)
+        if rank == world - 1:
+            center = state.local_tensors[rank]
+            torch.testing.assert_close(
+                actual, center.detach().abs().square().sum((1, 2, 3)), rtol=0, atol=0
+            )
+            grad = torch.autograd.grad(center.real.sum(), site)[0]
+            scale = (expected / (2 * local.real.square())).sqrt()
+            torch.testing.assert_close(
+                grad, scale.to(dtype).view(3, 1, 1, 1).expand_as(site)
+            )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--backend", choices=("gloo", "nccl"), default="gloo")
@@ -145,6 +184,7 @@ def main() -> None:
     dist.all_gather_object = forbidden_object_collective
     dist.gather_object = forbidden_object_collective
     try:
+        check_scalar_report(device)
         check_pauli_product_boundaries(device)
         check_forward_report_fallback(device)
         circuit = circuit_for_world(world, device=device)

@@ -236,11 +236,31 @@ def _independent_prefix(
     return end, scale, peak
 
 
+def _finish_scalar_rows(
+    state: RankOwnedMPSState, rows: torch.Tensor, target: int
+) -> torch.Tensor:
+    """Apply disconnected shard factors and measure the actual scaled center."""
+    ref = _reference(state)
+    words = state.bsz * ref.element_size() // 8
+    factors = rows[:-1, :words].reshape(-1).view(ref.dtype).reshape(-1, state.bsz)
+    scale = factors.prod(dim=0).reshape(state.bsz, 1, 1, 1)
+    if state.rank == state.world_size - 1:
+        # Keep the local autograd graph. Remote factors are detached just
+        # as they are for an ordinary point-to-point boundary transfer.
+        center = scale * state.local_tensors[target]
+        state.local_tensors[target] = center
+    else:
+        # An odd metadata width may leave a complex128 row misaligned.
+        center = scale * rows[-1].clone().view(ref.dtype).reshape(state.bsz, -1, 2, 1)
+    return mps_center_norms(center.detach()).double()
+
+
 def canonicalize_rank_owned_mps(
     state: Any,
     *,
     center: int | None = None,
     independent_components: bool = False,
+    scale_row_elements: int = 0,
     report: _ForwardReport | None = None,
     transport: MPSTensorTransport = TORCH_DISTRIBUTED_P2P,
 ) -> MPSCanonicalizationMetrics:
@@ -255,8 +275,9 @@ def canonicalize_rank_owned_mps(
     # Only a scalar incoming transfer may be deferred past independent sites.
     owned = state.ownership[state.rank]
     first, last = owned[0], owned[-1]
-    start = max(0, first - 1)
-    stop = min(last + 1, state.n_qubits - 1)
+    outgoing = None
+    start = first if scale_row_elements else max(0, first - 1)
+    stop = last if scale_row_elements else min(last + 1, state.n_qubits - 1)
     limit = last + 1 if state.world_size > 1 else stop
     prefix = (
         _independent_prefix(state, first, limit) if independent_components else None
@@ -271,7 +292,7 @@ def canonicalize_rank_owned_mps(
             local_temporary = max(local_temporary, peak + tensor_nbytes(scale))
             scale = scale * factor
             del more, factor
-        if first:
+        if first and not scale_row_elements:
             incoming = transport.receive(
                 src=_owner(state, first - 1), reference=state.local_tensors[first]
             ).squeeze(-1)
@@ -279,7 +300,9 @@ def canonicalize_rank_owned_mps(
             local_bytes += tensor_nbytes(incoming)
             scale = incoming * scale
             del incoming
-        if start > last:
+        if start > last and scale_row_elements:
+            outgoing = scale
+        elif start > last:
             # A complete shard of independent components has scalar output.
             # No local QR needs to wait for the previous owner's scale.
             transport.send(scale.unsqueeze(-1), dst=_owner(state, start))
@@ -326,17 +349,74 @@ def canonicalize_rank_owned_mps(
         local_bytes += byte_count
         local_temporary = max(local_temporary, temporary + extra)
 
+    if scale_row_elements and last != target and outgoing is None:
+        # A short or irregular shard may not have a complete packed prefix.
+        canonical, outgoing = factor_left_canonical_site(state.local_tensors[last])
+        state.local_tensors[last] = canonical
+        local_temporary = max(
+            local_temporary, tensor_nbytes(canonical) + tensor_nbytes(outgoing)
+        )
+
+    return _collect_metrics(
+        state,
+        target,
+        report,
+        scale_row_elements,
+        outgoing,
+        local_messages,
+        local_bytes,
+        local_temporary,
+    )
+
+
+def _collect_metrics(
+    state: RankOwnedMPSState,
+    target: int,
+    report: _ForwardReport | None,
+    scale_row_elements: int,
+    outgoing: torch.Tensor | None,
+    local_messages: int,
+    local_bytes: int,
+    local_temporary: int,
+) -> MPSCanonicalizationMetrics:
     # All-gather one fixed-width metrics row per rank. A large vector of
     # norms uses its own broadcast to avoid replicating it on every row.
     pack_norms = state.bsz * state.world_size <= 4096
     local_messages += 1 if pack_norms else 2
-    local_bytes += (4 + state.bsz) * 8
+    payload_words = state.bsz if pack_norms else 0
     device = _reference(state).device
     center_owner = _owner(state, target)
-    if state.rank == center_owner:
-        norms = mps_center_norms(state.local_tensors[target]).detach().double()
+    if scale_row_elements:
+        source = state.local_tensors[target] if outgoing is None else outgoing
+        payload_words = scale_row_elements * source.element_size() // 8
+        raw = (
+            torch.view_as_real(source.detach().resolve_conj())
+            .reshape(-1)
+            .view(torch.int64)
+        )
+        # All other owners contribute one complex scalar per sample. The
+        # final owner fills its row with the unscaled center instead, letting
+        # every rank recover identical norms including rounding in the MPS dtype.
+        if outgoing is None:
+            payload = raw
+        else:
+            payload = raw.new_zeros(payload_words)
+            payload[: raw.numel()].copy_(raw)
+        local_temporary = max(
+            local_temporary,
+            2 * tensor_nbytes(payload)
+            + state.world_size * state.bsz * source.element_size(),
+        )
+    elif state.rank == center_owner:
+        payload = (
+            mps_center_norms(state.local_tensors[target])
+            .detach()
+            .double()
+            .view(torch.int64)
+        )
     else:
-        norms = torch.zeros(state.bsz, dtype=torch.float64, device=device)
+        payload = torch.zeros(state.bsz, dtype=torch.int64, device=device)
+    local_bytes += (4 + (payload_words if pack_norms else state.bsz)) * 8
     residual = local_mixed_canonical_residual(state.local_tensors, target).detach()
     counts = (local_messages, local_bytes, local_temporary)
     if device.type == "cpu":
@@ -348,7 +428,7 @@ def canonicalize_rank_owned_mps(
     # Bit views preserve both int64 counters and float64 diagnostics exactly.
     fields = [counters, residual.reshape(1).view(torch.int64)]
     if pack_norms:
-        fields.append(norms.view(torch.int64))
+        fields.append(payload)
     if report is not None:
         # Layout and split bytes retain their own accounting scope. Only the
         # canonicalization fields above contribute to the canonical counters.
@@ -365,7 +445,14 @@ def canonicalize_rank_owned_mps(
         )
     else:
         dist.all_gather(list(gathered.unbind()), row, group=state.process_group)
-    if not pack_norms:
+    stop = 4 + payload_words
+    if scale_row_elements:
+        norms = _finish_scalar_rows(state, gathered[:, 4:stop], target)
+        if device.type != "cpu":
+            # Reuse the gathered buffer for a single host read.
+            gathered[center_owner, 4 : 4 + state.bsz].copy_(norms.view(torch.int64))
+    elif not pack_norms:
+        norms = payload.view(torch.float64)
         dist.broadcast(
             norms,
             src=_group_global_rank(state.process_group, center_owner),
@@ -373,12 +460,11 @@ def canonicalize_rank_owned_mps(
         )
     host = gathered.cpu()
     table = host[:, :3].tolist()
-    stop = 4 + (state.bsz if pack_norms else 0)
     if report is not None:
         report.unpack(state, host[:, stop:].tolist())
     values = host[:, 3:stop].view(torch.float64)
-    if pack_norms:
-        norms = values[center_owner, 1:]
+    if pack_norms and (not scale_row_elements or device.type != "cpu"):
+        norms = values[center_owner, 1 : 1 + state.bsz]
     return MPSCanonicalizationMetrics(
         center=target,
         residual=float(values[:, 0].max()),

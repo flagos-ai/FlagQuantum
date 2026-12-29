@@ -71,7 +71,9 @@ def check_report_rows(world: int) -> None:
                 metrics = result.canonicalization
                 assert len(metrics.state_norms) == batch
                 assert all(abs(value - 1) < 1e-6 for value in metrics.state_norms)
-        assert len(widths) == 2 and widths[0] == widths[1] + 3
+        # Four ranks use the shared report for the endpoint (four complex128
+        # numbers per sample). Smaller groups still pack three float64 norms.
+        assert len(widths) == 2 and widths[0] == widths[1] + (24 if world >= 4 else 3)
     finally:
         dist.destroy_process_group(group)
 
@@ -102,6 +104,11 @@ def check_independent_pairs(world: int) -> None:
         ]
         stats = mps_p2p_stats()
         endpoints = result.canonicalization.messages_by_rank[dist.get_rank()] - 1
+        if center == n - 1 and world >= 4:
+            assert result.canonicalization.messages_by_rank == (1,) * world
+            assert result.canonicalization.bytes_by_rank == (96,) * world
+        else:
+            assert endpoints > 0
         assert stats["descriptor_message_count"] == 0
         assert stats["static_payload_message_count"] == endpoints
         assert stats["physical_message_count"] == endpoints
