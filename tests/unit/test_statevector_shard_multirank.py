@@ -767,6 +767,31 @@ def test_rank_control_dependency_keeps_control_order_without_blocking_target(nam
         local_gate_axes(ir.instructions[1], (0, 7, 2, 3, 4, 5, 6, 1), 4)
 
 
+def test_local_slot_tie_keeps_next_host_replacement(monkeypatch):
+    """Using the first tied local slot would require four host exchanges."""
+    import torch
+
+    from flagquantum.runtime.executors.statevector.sharding.communication.topology import (
+        place,
+    )
+
+    rng = Random(86)
+    circuit = fq.Circuit(8, dtype=torch.complex64)
+    for wire in range(8):
+        circuit.ry(wire, rng.uniform(-2, 2))
+    for _ in range(32):
+        wires = list(range(8))
+        rng.shuffle(wires)
+        for target, control in zip(wires[::2], wires[1::2], strict=True):
+            circuit.gate("cry", (control, target), theta=rng.random())
+            circuit.cz(control, target).rx(target, rng.random())
+
+    route = _replay_two_hosts(monkeypatch, circuit, 8, 4, torch.complex64, 2e-6)
+    model = ShardCost.for_topology(6, world_size=4, local_world_size=2)
+    key, _ = place(route, model, link_times(model, 2))
+    assert key[0] == 3 * (model.shard_bytes // 2)
+
+
 @pytest.mark.parametrize("name", ["cry", "cy"])
 def test_two_host_control_schedule_matches_dense_state(monkeypatch, name):
     """Replay all 16 rank-local intervals with exact CPU permutations between them."""

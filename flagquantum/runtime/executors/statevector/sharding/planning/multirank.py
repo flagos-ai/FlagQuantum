@@ -273,6 +273,18 @@ def _host_routes(
             allow_replacement,
             transfers_left=crossings - 1 if lookahead else None,
         )
+        if path is None and lookahead and allow_replacement:
+            # A local tie can consume the only viable next host wire.
+            # Retry once, preserving long free prefixes for host swaps.
+            path = _extend_host_route(
+                graph,
+                budget,
+                _State(ranks, mask),
+                anchor,
+                allow_replacement,
+                transfers_left=crossings - 1,
+                reserve_host=True,
+            )
         if path:
             # Preserve the original preference among shorter routes.
             if (
@@ -316,6 +328,7 @@ def _extend_host_route(
     allow_replacement: bool,
     *,
     transfers_left: int | None = None,
+    reserve_host: bool = False,
 ) -> list[_State] | None:
     n = graph.ir.n_wires
     for step in range(12):
@@ -365,13 +378,17 @@ def _extend_host_route(
             if w not in incoming:
                 base |= heads[w]
         candidates = [w for w in available if heads[w] and w not in outgoing]
+        if reserve_host:
+            candidates.sort(key=lambda w: heads[w].bit_count(), reverse=True)
         best: tuple[int, int, tuple[int, ...]] | None = None
         for extra in combinations(candidates, len(incoming) - len(outgoing)):
             remaining = base
             for w in extra:
                 remaining |= heads[w]
             key = (remaining.bit_count(), remaining, extra)
-            if best is None or key < best:
+            # Keep the first combination on a tie. The default candidate
+            # order is lexicographic, as in the original route search.
+            if best is None or key[:2] < best[:2]:
                 best = key
         if best is None or best[1] == todo:
             return None
