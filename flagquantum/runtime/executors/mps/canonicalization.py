@@ -169,26 +169,26 @@ def _local_steps(
 
 
 def _independent_prefix(
-    state: RankOwnedMPSState, first: int, last: int
+    state: RankOwnedMPSState, first: int, stop: int
 ) -> tuple[int, torch.Tensor, int] | None:
     """Factor repeated, disjoint components before receiving a scalar transfer.
 
     Both external bonds of each component have dimension one. Its outgoing
     factor is therefore a scalar per sample, which commutes with every other
-    component. Keep at least the last site for the combined scale and the
-    usual outgoing transfer. Never form a dense component state.
+    component. The exclusive stop bounds the local chunk. At the global
+    endpoint keep the updated center outside the final QR.
     """
     local = state.local_tensors
-    if not state.bsz or last - first < 4 or local[first].shape[1] != 1:
+    if not state.bsz or stop - first < 4 or local[first].shape[1] != 1:
         return None
     width = 1
     while local[first + width - 1].shape[-1] != 1:
         width += 1
-        if width > 8 or width * 4 > last - first:
+        if width > 8 or width * 4 > stop - first:
             return None
     pattern = tuple(local[first + i].shape for i in range(width))
     size = sum(tensor_nbytes(local[first + i]) for i in range(width))
-    capacity = min(256, (8 * 1024 * 1024) // max(1, size), (last - first) // width)
+    capacity = min(256, (8 * 1024 * 1024) // max(1, size), (stop - first) // width)
     if capacity < 4:
         return None
     count = 1
@@ -215,10 +215,19 @@ def _independent_prefix(
             )
             packed = updated
             del updated, transfer
+        packed_bytes = tensor_nbytes(packed)
+        if end == state.n_qubits and j == width - 1:
+            # The final component can share all preceding factorizations.
+            # Keep its center unnormalized for the combined scalar transfer.
+            end -= 1
+            count -= 1
+            local[end] = packed[-state.bsz :]
+            packed = packed[: -state.bsz]
+            wires = wires[:-1]
         canonical, transfer = factor_left_canonical_site(packed)
         peak = max(
             peak,
-            tensor_nbytes(packed) + tensor_nbytes(canonical) + tensor_nbytes(transfer),
+            packed_bytes + tensor_nbytes(canonical) + tensor_nbytes(transfer),
         )
         local.update(zip(wires, torch.split(canonical, state.bsz), strict=True))
         del packed, canonical
@@ -247,11 +256,15 @@ def canonicalize_rank_owned_mps(
     owned = state.ownership[state.rank]
     first, last = owned[0], owned[-1]
     start = max(0, first - 1)
-    prefix = _independent_prefix(state, first, last) if independent_components else None
+    stop = min(last + 1, state.n_qubits - 1)
+    limit = last + 1 if state.world_size > 1 else stop
+    prefix = (
+        _independent_prefix(state, first, limit) if independent_components else None
+    )
     if prefix is not None:
         start, scale, local_temporary = prefix
-        while last - start >= 4:
-            more = _independent_prefix(state, start, last)
+        while limit - start >= 4:
+            more = _independent_prefix(state, start, limit)
             if more is None:
                 break
             start, factor, peak = more
@@ -266,15 +279,25 @@ def canonicalize_rank_owned_mps(
             local_bytes += tensor_nbytes(incoming)
             scale = incoming * scale
             del incoming
-        updated = absorb_left_canonical_transfer(scale, state.local_tensors[start])
-        state.local_tensors[start] = updated
-        local_temporary = max(
-            local_temporary, tensor_nbytes(scale) + tensor_nbytes(updated)
-        )
-        del updated, scale, prefix
+        if start > last:
+            # A complete shard of independent components has scalar output.
+            # No local QR needs to wait for the previous owner's scale.
+            transport.send(scale.unsqueeze(-1), dst=_owner(state, start))
+            local_messages += 1
+            local_bytes += tensor_nbytes(scale)
+        else:
+            # The center may still have a nontrivial left bond. Apply the
+            # independent scale to every entry in its sample.
+            updated = scale.unsqueeze(-1) * state.local_tensors[start]
+            state.local_tensors[start] = updated
+            local_temporary = max(
+                local_temporary, tensor_nbytes(scale) + tensor_nbytes(updated)
+            )
+            del updated
+        del scale, prefix
     for wire, ready, extra in _local_steps(
         state,
-        range(start, min(last + 1, state.n_qubits - 1)),
+        range(start, stop),
         right=False,
         grouped=grouped,
     ):

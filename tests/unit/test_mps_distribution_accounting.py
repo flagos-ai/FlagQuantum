@@ -365,6 +365,61 @@ def test_independent_canonical_prefix_preserves_state_and_vjp(
         torch.testing.assert_close(a, b, rtol=tol, atol=tol)
 
 
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+@pytest.mark.parametrize("width", [1, 2, 3])
+@pytest.mark.parametrize("terminal", [False, True])
+def test_independent_shard_scale_and_gradient(
+    dtype: torch.dtype, width: int, terminal: bool
+) -> None:
+    from flagquantum.runtime.executors.mps.canonicalization import _independent_prefix
+
+    gen = torch.Generator().manual_seed(160)
+    batch, size = 3, 4 * width
+    first = int(terminal)
+    stop = first + size
+    sites = {
+        first
+        + i: torch.randn(
+            batch,
+            2 if i % width else 1,
+            2,
+            2 if (i + 1) % width else 1,
+            dtype=dtype,
+            generator=gen,
+            requires_grad=True,
+        )
+        for i in range(size)
+    }
+    owned = tuple(sites)
+    ownership = ((0,), owned) if terminal else (owned, (stop,))
+    state = RankOwnedMPSState(
+        size + 1, batch, first, 2, MPSConfig(), dict(sites), ownership
+    )
+    result = _independent_prefix(state, first, stop)
+    assert result is not None
+    end, scale, peak = result
+    assert end == stop - int(terminal) and peak > 0
+    incoming = torch.randn(batch, 1, 1, generator=gen, dtype=dtype)
+
+    def contract(values: dict[int, torch.Tensor], factor: torch.Tensor) -> torch.Tensor:
+        for q in owned:
+            factor = factor @ values[q][:, :, q % 2, :]
+        return factor.flatten()
+
+    actual = contract(state.local_tensors, incoming * scale)
+    expected = contract(sites, incoming)
+    tol = 5e-5 if dtype == torch.complex64 else 1e-11
+    torch.testing.assert_close(actual, expected, rtol=tol, atol=tol)
+    inputs = tuple(sites.values())
+    grad = torch.randn(batch, generator=gen, dtype=dtype)
+    torch.testing.assert_close(
+        torch.autograd.grad(actual, inputs, grad),
+        torch.autograd.grad(expected, inputs, grad),
+        rtol=tol,
+        atol=tol,
+    )
+
+
 def test_independent_prefix_repeats_bounded_chunks(process_group, monkeypatch):
     from flagquantum.runtime.executors.mps import canonicalization as canonical
 

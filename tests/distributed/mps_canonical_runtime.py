@@ -77,6 +77,8 @@ def check_report_rows(world: int) -> None:
 
 
 def check_independent_pairs(world: int) -> None:
+    from flagquantum.runtime.executors.mps import canonicalization
+
     # Ten sites per rank leave a scalar at every rank boundary. Check
     # amplitudes without materializing the exponentially large state.
     n = 10 * world
@@ -86,9 +88,18 @@ def check_independent_pairs(world: int) -> None:
         circuit.rxx(q, q + 1, theta[q // 2])
     for center in (n - 1, n // 2, 0):
         reset_mps_p2p_stats()
-        result = execute_torch_distributed_mps_forward(
-            circuit, dtype=torch.complex128, canonical_center=center
-        )
+        with patch.object(
+            canonicalization,
+            "factor_left_canonical_site",
+            wraps=canonicalization.factor_left_canonical_site,
+        ) as factor:
+            result = execute_torch_distributed_mps_forward(
+                circuit, dtype=torch.complex128, canonical_center=center
+            )
+        assert [call.args[0].shape[0] for call in factor.call_args_list] == [
+            5,
+            4 if dist.get_rank() == world - 1 else 5,
+        ]
         stats = mps_p2p_stats()
         endpoints = result.canonicalization.messages_by_rank[dist.get_rank()] - 1
         assert stats["descriptor_message_count"] == 0
