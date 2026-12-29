@@ -451,3 +451,60 @@ def test_single_batch_identity_sweep(
     actual_grads = torch.autograd.grad(actual.real.sum(), [seed, *sites])
     expected_grads = torch.autograd.grad(expected.real.sum(), [seed, *sites])
     torch.testing.assert_close(actual_grads, expected_grads)
+
+
+@pytest.mark.parametrize("from_right", [False, True])
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+@pytest.mark.parametrize(("batch", "bond"), [(1, 3), (1, 8), (2, 8)])
+def test_repeated_cpu_private_outputs(
+    monkeypatch: pytest.MonkeyPatch,
+    from_right: bool,
+    dtype: torch.dtype,
+    batch: int,
+    bond: int,
+) -> None:
+    from flagquantum.runtime.executors.mps import identity_replay as replay
+
+    generator = torch.Generator().manual_seed(119)
+    site = (
+        torch.randn(batch, bond, 2, bond, generator=generator, dtype=dtype)
+        / (2 * bond) ** 0.5
+    )
+    seed = torch.randn(batch, bond, bond, generator=generator, dtype=dtype).mT
+    inputs = seed.clone(), site.clone()
+    ref = replay._repeat_environment(seed, site, 17, from_right)
+    outputs: list[torch.Tensor] = []
+    name = "mm" if batch == 1 and bond >= 8 else "bmm"
+    product = getattr(torch, name)
+
+    def record(
+        left: torch.Tensor, right: torch.Tensor, *, out: torch.Tensor
+    ) -> torch.Tensor:
+        outputs.append(out)
+        product(left, right, out=out)
+        return out
+
+    monkeypatch.setattr(torch, name, record)
+    actual = replay.transfer_identity_run(seed, [site] * 17, from_right=from_right)
+    assert len(outputs) == 34
+    assert all(output is outputs[i % 2] for i, output in enumerate(outputs))
+    assert len({t.data_ptr() for t in (seed, site, *outputs)}) == 4
+    torch.testing.assert_close((seed, site), inputs, rtol=0, atol=0)
+    torch.testing.assert_close(actual, ref, rtol=0, atol=0)
+
+
+@pytest.mark.parametrize("from_right", [False, True])
+def test_repeated_cpu_preserves_forward_derivatives(from_right: bool) -> None:
+    from flagquantum.runtime.executors.mps import identity_replay as replay
+
+    generator = torch.Generator().manual_seed(120)
+    site = torch.randn(1, 8, 2, 8, generator=generator, dtype=torch.complex128) / 4
+    seed = torch.eye(8, dtype=site.dtype).unsqueeze(0)
+    with torch.autograd.forward_ad.dual_level():
+        dual = torch.autograd.forward_ad.make_dual(site, torch.ones_like(site))
+        ref = replay._repeat_environment(seed, dual, 8, from_right)
+        actual = replay.transfer_identity_run(seed, [dual] * 8, from_right=from_right)
+        torch.testing.assert_close(
+            torch.autograd.forward_ad.unpack_dual(actual),
+            torch.autograd.forward_ad.unpack_dual(ref),
+        )

@@ -47,6 +47,39 @@ def _repeat_environment(
     return environment
 
 
+def _repeat_cpu(
+    environment: torch.Tensor, site: torch.Tensor, count: int, from_right: bool
+) -> torch.Tensor:
+    """Reuse two private outputs across a run, never overwriting the seed."""
+    batch, left, physical, right = site.shape
+    # Keep the batched accumulation order at small bonds.
+    single = batch == 1 and left >= 8
+    product = torch.mm if single else torch.bmm
+    leading = () if single else (batch,)
+    columns = site.view(*leading, left, physical * right)
+    rows = site.view(*leading, left * physical, right)
+    current = environment.squeeze(0) if single else environment
+    result = site.new_empty(current.shape)
+    if from_right:
+        bra = rows.conj().resolve_conj()
+        ket = columns.mT
+        carried = torch.empty_like(rows)
+        view = carried.view_as(columns)
+        for _ in range(count):
+            product(bra, current, out=carried)
+            product(view, ket, out=result)
+            current = result
+    else:
+        adjoint = rows.mH.resolve_conj()
+        carried = torch.empty_like(columns)
+        view = carried.view_as(rows)
+        for _ in range(count):
+            product(current, columns, out=carried)
+            product(adjoint, view, out=result)
+            current = result
+    return result.unsqueeze(0) if single else result
+
+
 def _capture(
     device: torch.device,
     dtype: torch.dtype,
@@ -140,6 +173,12 @@ def transfer_identity_run(
             and first.numel() * first.element_size() <= 2 << 20
             and all(site is first for site in sites)
         ):
+            if not torch._C._are_functorch_transforms_active() and all(
+                type(t) is torch.Tensor
+                and torch.autograd.forward_ad.unpack_dual(t).tangent is None  # type: ignore[no-untyped-call]
+                for t in (first, environment)
+            ):
+                return _repeat_cpu(environment, first, len(sites), from_right)
             return _repeat_environment(environment, first, len(sites), from_right)
         shape = first.shape
         _, left, physical, right = shape
