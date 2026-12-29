@@ -2,7 +2,7 @@
   "status": "implementation_authorized",
   "approval_record": "docs/api-changes/FQ-MIXED-CIRCUITS-20261228.md",
   "ir": {
-    "kind": "flagquantum.circuit_ir",
+    "payload_kind": "flagquantum.circuit_ir",
     "version": "2.0",
     "fields": [
       "kind",
