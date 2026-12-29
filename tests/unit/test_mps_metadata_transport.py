@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 
 import pytest
 import torch
@@ -101,3 +102,46 @@ def test_collective_device_resolves_nccl_device_through_platform(monkeypatch):
     )
 
     assert metadata_transport._collective_device() == torch.device("cuda", 3)
+
+
+@pytest.mark.parametrize(
+    "world,width,backend,direct",
+    [
+        (3, 33, "gloo", False),
+        (4, 33, "gloo", True),
+        (5, 256, "gloo", True),
+        (8, 65536, "gloo", True),
+        (8, 65537, "gloo", False),
+        (9, 256, "gloo", False),
+        (4, 256, "flagos", False),
+    ],
+)
+def test_bounded_cpu_byte_exchange(
+    monkeypatch: pytest.MonkeyPatch, world: int, width: int, backend: str, direct: bool
+) -> None:
+    group = torch.distributed.ProcessGroup(1, world)
+    local = bytearray(i % 256 for i in range(width))
+    expected = b"".join(bytes([r]) * width for r in range(world))
+    calls: list[bool] = []
+
+    def exchange(is_direct: bool) -> Callable[..., None]:
+        def run(output: torch.Tensor, value: torch.Tensor, **kwargs: object) -> None:
+            calls.append(is_direct)
+            assert kwargs == {"group": group}
+            assert output.dtype == value.dtype == torch.uint8
+            assert value.is_contiguous()
+            assert bytes(value.tolist()) == local * (world if is_direct else 1)
+            output.copy_(torch.frombuffer(bytearray(expected), dtype=torch.uint8))
+
+        return run
+
+    monkeypatch.setattr(metadata_transport.dist, "get_backend", lambda g: backend)
+    monkeypatch.setattr(metadata_transport.dist, "all_to_all_single", exchange(True))
+    monkeypatch.setattr(
+        metadata_transport.dist, "all_gather_single", exchange(False), raising=False
+    )
+    rows = metadata_transport._gather_byte_rows(
+        local, device=torch.device("cpu"), group=group, world_size=world
+    )
+    assert rows == expected
+    assert calls == [direct]

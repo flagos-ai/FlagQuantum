@@ -40,8 +40,19 @@ def _gather_byte_rows(
     received = bytearray(len(payload) * world_size)
     host = torch.frombuffer(received, dtype=torch.uint8)
     rows = host if device.type == "cpu" else torch.empty_like(host, device=device)
-    gather = getattr(dist, "all_gather_single", dist.all_gather_into_tensor)
-    gather(rows, value, group=group)
+    # Small Gloo gathers spend more time progressing through peers than
+    # copying the row. Send one identical slice directly to each peer.
+    # Equal row widths give every rank the same bounded scratch size.
+    if (
+        device.type == "cpu"
+        and 4 <= world_size <= 8
+        and len(received) <= 512 * 1024
+        and dist.get_backend(group) == "gloo"
+    ):
+        dist.all_to_all_single(rows, value.repeat(world_size), group=group)
+    else:
+        gather = getattr(dist, "all_gather_single", dist.all_gather_into_tensor)
+        gather(rows, value, group=group)
     if rows is not host:
         host.copy_(rows)
     return received
