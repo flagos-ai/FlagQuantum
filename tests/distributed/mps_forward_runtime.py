@@ -396,6 +396,41 @@ def check_canonical_truncation(device: torch.device) -> None:
                 )
 
 
+@torch.no_grad()
+def check_initial_sweep_placement(device: torch.device) -> None:
+    """Compare direct placement with an explicit migration on the same circuit."""
+    import random
+
+    if dist.get_world_size() not in (3, 4):
+        return
+    rng = random.Random(407)
+    circuit = Circuit(16, device=device, dtype=torch.complex128)
+    for _ in range(8):
+        for q in range(16):
+            circuit.rx(q, rng.uniform(-1.5, 1.5))
+        for q in range(15):
+            circuit.rzz(q, q + 1, rng.uniform(-1.5, 1.5))
+    opts = dict(
+        device=device, dtype=torch.complex128, max_bond=64, canonical_truncation=True
+    )
+    placed = execute_torch_distributed_mps_forward(circuit, **opts)
+    migrated = execute_torch_distributed_mps_forward(
+        circuit, rebalance_threshold=1.500001, **opts
+    )
+    assert migrated.rebalance_count == 1
+    assert placed.instruction_schedule_policy == "stationary_canonical_sweeps"
+    assert placed.partition_history == (migrated.partition_history[-1],)
+    assert placed.rebalance_count == placed.rebalance_bytes == 0
+    assert placed.canonicalization.residual < 1e-9
+    actual = gather_mps_for_validation(placed)
+    reference = gather_mps_for_validation(migrated)
+    if dist.get_rank() == 0:
+        assert actual is not None and reference is not None
+        torch.testing.assert_close(
+            actual.to_statevector(), reference.to_statevector(), atol=1e-9, rtol=1e-9
+        )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--backend", choices=("gloo", "nccl"), default="gloo")
@@ -419,6 +454,7 @@ def main() -> None:
     dist.gather_object = forbidden_object_collective
     try:
         check_canonical_truncation(device)
+        check_initial_sweep_placement(device)
         check_tiled_boundary_statistics(device)
         check_ordered_prefetch(device)
         check_scalar_report(device)

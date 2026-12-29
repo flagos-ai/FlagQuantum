@@ -350,14 +350,10 @@ def execute_torch_distributed_mps_forward(
         product_splits: Mapping[int, int] = {}
         planned_rebalance = None
         migration_batches: tuple[_MigrationBatch, ...] = ()
-        # Small complete sweeps already visit every cut evenly. Migrating
-        # mid-sweep adds traffic and invalidates rank-local rotation batches.
-        stationary = (
+        full_sweeps = (
             canonical_truncation
             and not exact_plan
             and bsz == 1
-            and max_bond is not None
-            and max_bond <= 32
             and rebalance_threshold == 1.5
             and (
                 factorization_workspace_policy is None
@@ -365,6 +361,7 @@ def execute_torch_distributed_mps_forward(
             )
             and _full_rotation_sweeps(rotation_bonds, ir.n_wires)
         )
+        stationary = full_sweeps and max_bond is not None and max_bond <= 32
         if plan_rebalances and not stationary:
             product_splits, planned_rebalance, migration_batches = _ordered_plan(
                 ir.instructions,
@@ -376,6 +373,12 @@ def execute_torch_distributed_mps_forward(
                 threshold=rebalance_threshold,
                 rotation_bonds=rotation_bonds,
             )
+            if full_sweeps and planned_rebalance is not None:
+                # Allocate the zero state on its eventual owners so rotation
+                # batches stay valid across every sweep.
+                ownership = planned_rebalance[1]
+                planned_rebalance = None
+                stationary = True
         local_tensors = _zero_product_sites(
             ownership[rank], bsz, resolved_dtype, resolved_device
         )

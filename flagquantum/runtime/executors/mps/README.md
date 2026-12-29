@@ -103,10 +103,14 @@ is already at that boundary and no transfer or migration can intervene.
 
 ### Automatic choices inside canonical inference
 
-For a single sample, at least two complete adjacent sweeps and a potentially
-truncating cap up to 32, the default rebalance threshold keeps the initial
-partition. Each sweep may run in either direction. One-site rotations between
-cuts are allowed. The reported schedule is `stationary_canonical_sweeps`.
+For a single sample with at least two complete adjacent sweeps and a
+potentially truncating cap, the default rebalance threshold keeps the initial
+partition through cap 32. For larger caps, if the planner predicts a migration,
+the executor creates the zero state directly on the proposed destination
+ranks. This avoids transferring live tensors and allows rotation batching
+from the first sweep. The partition history records only the actual placement.
+Both shortcuts report `stationary_canonical_sweeps`. Each sweep may run in
+either direction. One-site rotations between cuts are allowed.
 Other patterns, nondefault thresholds and explicit workspace budgets retain
 the existing planner. No cap is raised or chosen for the caller.
 
