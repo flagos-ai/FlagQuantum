@@ -478,7 +478,7 @@ def train_distributed_tensor_network(
         and not y
         and z == tuple(range(cone.program.n_wires))
         and node_count == 1
-        and world_size in (4, 8)
+        and world_size in (2, 4, 8)
         and 64 <= cone.program.n_wires <= 256
         and cone.program.n_wires % (2 * world_size) == 0
         and step_count >= 4
@@ -521,6 +521,8 @@ def train_distributed_tensor_network(
             process_group,
         )
     if chain is not None:
+        if updates is not None:
+            updates.chain_parameters = parameters
         # The interval plan owns placement. Avoid searching for cuts
         # and constructing a slice DAG that will never be executed.
         tasks_by_rank = dict.fromkeys(range(world_size), 1)
@@ -652,9 +654,17 @@ def train_distributed_tensor_network(
             angle_batch = None
             if step > 0 or resume or replay is not None or chain is not None:
                 if batch is not None and cone is not None:
-                    angles = batch.angles(
-                        cone, None if updates is None else updates.values
-                    )
+                    angles: torch.Tensor | None
+                    values = None if updates is None else updates.values
+                    if chain is not None and values is not None:
+                        # The captured interval only sees packed inputs. The
+                        # first step checked the leaves and no caller hooks
+                        # run between owner gathers. Omitted parameters can
+                        # still be outside the optimizer tuple.
+                        cone._check_omitted()
+                        angles = values.index_select(0, batch.indices).requires_grad_()
+                    else:
+                        angles = batch.angles(cone, values)
                     if angles is not None:
                         angle_batch = (angles, batch.indices)
                         if replay is None and chain is None:

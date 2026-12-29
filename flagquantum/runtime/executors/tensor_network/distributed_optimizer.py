@@ -193,6 +193,10 @@ class _ScalarUpdates:
 
     values: torch.Tensor | None = None
 
+    # Only an admitted chain keeps a fixed, validated scalar tuple throughout
+    # the call. After the first gather the vector is the optimizer state.
+    chain_parameters: tuple[torch.Tensor, ...] | None = None
+
     def publish(self, parameters: Sequence[torch.Tensor]) -> None:
         if self.values is not None:
             with torch.no_grad():
@@ -252,13 +256,25 @@ def execute_rank_owned_tn_sgd_step(
     reference = parameters[0]
     if isinstance(gradients, torch.Tensor) and gradients.ndim == 1:
         device, dtype = gradients.device, gradients.dtype
-        for index, parameter in enumerate(parameters):
-            if parameter.ndim != 0:
-                raise ValueError(f"gradient shape mismatch for parameter {index}")
-            if parameter.device != device:
-                raise ValueError(f"gradient device mismatch for parameter {index}")
-            if parameter.dtype != dtype:
-                raise ValueError(f"gradient dtype mismatch for parameter {index}")
+        if (
+            _updates is not None
+            and _updates.chain_parameters is parameters
+            and _updates.values is not None
+        ):
+            if _updates.values.device != device:
+                raise ValueError("gradient device mismatch for packed parameters")
+            if _updates.values.dtype != dtype:
+                raise ValueError("gradient dtype mismatch for packed parameters")
+            if _updates.values.shape != gradients.shape:
+                raise ValueError("gradient shape mismatch for packed parameters")
+        else:
+            for index, parameter in enumerate(parameters):
+                if parameter.ndim != 0:
+                    raise ValueError(f"gradient shape mismatch for parameter {index}")
+                if parameter.device != device:
+                    raise ValueError(f"gradient device mismatch for parameter {index}")
+                if parameter.dtype != dtype:
+                    raise ValueError(f"gradient dtype mismatch for parameter {index}")
         scalar_parameters = True
         scalar_gradients = gradients
     else:

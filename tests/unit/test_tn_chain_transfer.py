@@ -127,11 +127,12 @@ def test_interval_rejects_changed_placement(
     chain.run.assert_not_called()
 
 
+@pytest.mark.parametrize("world", [2, 4, 8])
 @pytest.mark.parametrize(
     "cached,admitted", [(True, True), (False, True), (True, False), (False, False)]
 )
 def test_interval_binds_only_on_miss_or_fallback(
-    monkeypatch: pytest.MonkeyPatch, cached: bool, admitted: bool
+    monkeypatch: pytest.MonkeyPatch, cached: bool, admitted: bool, world: int
 ) -> None:
     from unittest.mock import Mock
 
@@ -145,7 +146,7 @@ def test_interval_binds_only_on_miss_or_fallback(
 
     group = object()
     monkeypatch.setattr(dist, "is_initialized", lambda: True)
-    monkeypatch.setattr(dist, "get_world_size", lambda group: 4)
+    monkeypatch.setattr(dist, "get_world_size", lambda group: world)
     monkeypatch.setattr(dist, "get_rank", lambda group: 0)
     monkeypatch.setattr(placement, "resolve_local_world_size", lambda size: size)
     monkeypatch.setattr(training, "_resolve_process_group", lambda group: group)
@@ -159,7 +160,7 @@ def test_interval_binds_only_on_miss_or_fallback(
     monkeypatch.setattr(training, "training_cone", Mock(return_value=cone))
     chain = Mock()
     chain.interval.rank = 0
-    chain.interval.world = 4
+    chain.interval.world = world
     chain.group = group
     chain.run.side_effect = ReachedReverseError
     monkeypatch.setattr(
