@@ -328,3 +328,101 @@ def test_paired_identity_binds_rank_order_and_recovery(tmp_path: Path) -> None:
         with pytest.raises(ValueError, match="invalid paired"):
             read()
         point = original
+
+
+@pytest.mark.parametrize("field,value", [("memory_mib", "257"), ("utilization", "1")])
+def test_busy_pair_is_rechecked_before_launch(
+    monkeypatch: pytest.MonkeyPatch, field: str, value: str
+) -> None:
+    idle = [{"memory_mib": "256", "utilization": "0"} for _ in range(8)]
+    busy = [*idle[:-1], {**idle[-1], field: value}]
+    clock = [0.0]
+
+    def inventory(peer: str | None = None) -> list[dict[str, str]]:
+        return busy if peer and clock[0] < 60 else idle
+
+    def sleep(seconds: float) -> None:
+        clock[0] += seconds
+
+    monkeypatch.setattr(series, "_inventory", inventory)
+    monkeypatch.setattr(series.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(series.time, "sleep", sleep)
+    with pytest.raises(SystemExit, match="sixteen idle"):
+        series._idle_pair("peer", wait_seconds=0)
+    with pytest.raises(SystemExit, match="sixteen idle"):
+        series._idle_pair("peer", wait_seconds=5)
+    assert clock == [5.0]
+    assert series._idle_pair("peer", wait_seconds=300) == [idle, idle]
+    assert clock == [65.0]
+    monkeypatch.setattr(series, "_inventory", lambda peer=None: idle[:-1])
+    with pytest.raises(SystemExit, match="eight GPUs per host"):
+        series._idle_pair("peer", wait_seconds=300)
+    assert clock == [65.0]
+
+
+def test_staged_scan_imports_validation(tmp_path: Path) -> None:
+    import sys
+
+    root = Path(__file__).resolve().parents[2]
+    completed = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import benchmarks.mps_scan_pair, flagquantum_validation; print(flagquantum_validation.__file__)",
+        ],
+        cwd=tmp_path,
+        env=dict(os.environ, PYTHONPATH=series._worker_pythonpath(root)),
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=45,
+    )
+    assert (
+        Path(completed.stdout.strip()).resolve()
+        == root / "tools/validation/src/flagquantum_validation/__init__.py"
+    )
+
+
+@pytest.mark.parametrize(
+    ("batch", "bond", "expected"),
+    [(1, 64, False), (4, 64, True), (16, 64, True), (17, 64, False)],
+)
+def test_compact_scan_uses_actual_upload_size(
+    batch: int, bond: int, expected: bool
+) -> None:
+    import torch
+
+    from benchmarks import mps_scan_pair as pair
+
+    site = torch.empty(batch, bond, 2, bond, dtype=torch.complex64)
+    block = [site] * pair.replay.BLOCK
+    assert pair.compact_eligible(block) is expected
+    assert not pair.compact_eligible(block[:-1])
+    assert not pair.compact_eligible([site.clone(), *block[1:]])
+    assert not pair.compact_eligible([site.conj(), *block[1:]])
+    site.requires_grad_()
+    assert not pair.compact_eligible(block)
+
+
+@pytest.mark.parametrize("from_right", [False, True])
+def test_compact_scan_reuses_only_current_inputs(from_right: bool) -> None:
+    import torch
+
+    from benchmarks import mps_scan_pair as pair
+
+    rng = torch.Generator().manual_seed(125)
+    for _ in range(2):
+        seed = torch.randn(8, 32, 32, generator=rng, dtype=torch.complex64)
+        site = torch.randn(8, 32, 2, 32, generator=rng, dtype=torch.complex64) / 8
+        assert pair.compact_eligible([site] * 32)
+        buffer = pair.replay._pack_inputs(seed, [site])
+        assert buffer.shape == (2, *site.shape)
+        actual = pair.replay._repeat_environment(
+            buffer[0, :, :, 0, :].contiguous(), buffer[1], 32, from_right
+        )
+        expected = seed
+        for _ in range(32):
+            expected = pair.replay.transfer_identity_environment(
+                expected, site, from_right=from_right
+            )
+        torch.testing.assert_close(actual, expected, rtol=0, atol=0)
