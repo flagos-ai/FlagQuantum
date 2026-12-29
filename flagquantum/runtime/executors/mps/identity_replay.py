@@ -66,7 +66,7 @@ def _repeat_cpu(
     if from_right:
         # Reuse the preferred operand strides for both matrix products on
         # Apple silicon. Small matrices can select a different reduction.
-        if _PACK_RIGHT and single and 16 <= left <= 128:
+        if _PACK_RIGHT and 16 <= left <= 128:
             bra = rows.mH.contiguous().mT
             ket = columns.mT.contiguous()
         else:

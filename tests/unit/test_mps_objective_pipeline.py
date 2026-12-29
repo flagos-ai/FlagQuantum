@@ -544,23 +544,24 @@ def test_zero_scan_uses_only_local_insertions_and_requested_sites(custom: bool) 
 
 @pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
 @pytest.mark.parametrize("bond", [15, 16, 33, 64, 128, 129])
+@pytest.mark.parametrize("batch", [1, 2, 3])
 def test_repeated_right_operand_layout(
-    monkeypatch: pytest.MonkeyPatch, dtype: torch.dtype, bond: int
+    monkeypatch: pytest.MonkeyPatch, dtype: torch.dtype, bond: int, batch: int
 ) -> None:
     from flagquantum.runtime.executors.mps import identity_replay as replay
 
     generator = torch.Generator().manual_seed(123)
     site = (
-        torch.randn(1, bond, 2, bond, generator=generator, dtype=dtype)
+        torch.randn(batch, bond, 2, bond, generator=generator, dtype=dtype)
         / (2 * bond) ** 0.5
     )
-    seed = torch.randn(1, bond, bond, generator=generator, dtype=dtype).mT
+    seed = torch.randn(batch, bond, bond, generator=generator, dtype=dtype).mT
     inputs = seed.clone(), site.clone()
     monkeypatch.setattr(replay, "_PACK_RIGHT", False)
     expected = replay.transfer_identity_run(seed, [site] * 8, from_right=True)
     monkeypatch.setattr(replay, "_PACK_RIGHT", True)
     operands: list[torch.Tensor] = []
-    product = torch.mm
+    product = torch.mm if batch == 1 else torch.bmm
 
     def record(
         left: torch.Tensor, right: torch.Tensor, *, out: torch.Tensor
@@ -568,7 +569,7 @@ def test_repeated_right_operand_layout(
         operands.append(left if len(operands) % 2 == 0 else right)
         return product(left, right, out=out)
 
-    monkeypatch.setattr(torch, "mm", record)
+    monkeypatch.setattr(torch, "mm" if batch == 1 else "bmm", record)
     actual = replay.transfer_identity_run(seed, [site] * 8, from_right=True)
     assert len(operands) == 16
     assert all(t is operands[i % 2] for i, t in enumerate(operands))
