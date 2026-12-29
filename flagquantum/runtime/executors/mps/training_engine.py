@@ -48,6 +48,7 @@ from .training_records import (
     _generated_descriptors,
     _outside_rotation_cone,
     _ParameterAllGatherBucket,
+    _prefill_site_digests,
     _tensor_digest,
     _training_descriptor_digest,
     _training_descriptor_payload,
@@ -99,6 +100,10 @@ def _initial_state_contract(
             int(wire): tuple(int(value) for value in tensor.shape)
             for wire, tensor in initial_mps_tensors.items()
         }
+        if type(initial_mps_tensors) is dict and len(initial_mps_tensors) >= 8:
+            first = next(iter(initial_mps_tensors.values()))
+            if type(first) is torch.Tensor and first.is_cuda:
+                _prefill_site_digests(initial_mps_tensors, digest_cache)
         local_descriptors = {
             int(wire): {
                 "shape": local_shapes[int(wire)],

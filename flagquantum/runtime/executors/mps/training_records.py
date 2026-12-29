@@ -192,6 +192,64 @@ def _generated_digest(runs: tuple[tuple[int, int, tuple[int, ...]], ...]) -> str
     )
 
 
+def _prefill_site_digests(
+    sites: dict[int, torch.Tensor], cache: dict[tuple[int, int], str]
+) -> None:
+    """Stage small, dense initial sites together for one host copy per block."""
+    if len(sites) < 8:
+        return
+    device = next(iter(sites.values())).device
+    pending: dict[tuple[int, int], torch.Tensor] = {}
+
+    def flush() -> None:
+        if len(pending) >= 8:
+            with torch.no_grad():
+                host = torch.stack(tuple(pending.values())).cpu().contiguous()
+            raw = memoryview(_cpu_chunk_bytes(host))
+            width = len(raw) // len(pending)
+            for i, key in enumerate(pending):
+                cache[key] = hashlib.sha256(
+                    raw[i * width : (i + 1) * width]
+                ).hexdigest()
+        pending.clear()
+
+    try:
+        previous = None
+        for tensor in sites.values():
+            if tensor is previous:
+                continue
+            previous = tensor
+            if (
+                type(tensor) is not torch.Tensor
+                or tensor.device != device
+                or tensor.layout != torch.strided
+                or tensor.dtype not in (torch.complex64, torch.complex128)
+                or tensor.ndim != 4
+                or tensor.is_nested
+                or any(getattr(tensor, "names", ()))
+                or not tensor.is_contiguous()
+                or tensor.is_conj()
+                or tensor.is_neg()
+                or not 0 < tensor.nbytes <= 128 * 1024
+            ):
+                continue
+            key = (id(tensor), int(tensor._version))
+            if key in cache or key in pending:
+                continue
+            if pending:
+                first = next(iter(pending.values()))
+                if first.shape != tensor.shape or first.dtype != tensor.dtype:
+                    flush()
+            pending[key] = tensor
+            if len(pending) >= min(128, (1 << 20) // tensor.nbytes):
+                flush()
+        flush()
+    except torch.OutOfMemoryError:
+        # Completed rows remain valid. Missing versions use the original
+        # per-site reader, which requires no device staging allocation.
+        return
+
+
 def _tensor_digest(
     tensor: torch.Tensor, digest_cache: dict[tuple[int, int], str]
 ) -> str:

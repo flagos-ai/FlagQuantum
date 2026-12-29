@@ -417,6 +417,35 @@ def check_compiled_product_scan(device: torch.device) -> None:
     torch.testing.assert_close(theta.grad, grad, atol=2e-6, rtol=2e-6)
 
 
+def check_initial_checkpoint_reads(device: torch.device) -> None:
+    """Check the distributed checkpoint contract and number of staged blocks."""
+    from flagquantum.runtime.executors.mps import training_engine, training_records
+
+    rank, world = dist.get_rank(), dist.get_world_size()
+    n = 256 * world
+    owners = tuple(tuple(range(i * 256, (i + 1) * 256)) for i in range(world))
+    ir = Circuit(n, bsz=2, device=device).to_ir()
+    for dtype in (torch.complex64, torch.complex128):
+        source = torch.arange(256 * 4, device=device, dtype=torch.float32)
+        rows = (source + rank * 1024).to(dtype).view(256, 2, 1, 2, 1)
+        rows.imag.copy_(rows.real.neg())
+        sites = dict(zip(owners[rank], rows.unbind(), strict=True))
+        with patch.object(training_engine, "_prefill_site_digests", return_value=None):
+            expected = training_engine._initial_state_contract(ir, sites, 1, owners)
+        with patch.object(
+            training_records,
+            "_cpu_chunk_bytes",
+            wraps=training_records._cpu_chunk_bytes,
+        ) as reads:
+            actual = training_engine._initial_state_contract(ir, sites, 1, owners)
+        assert actual == expected
+        assert reads.call_count == (2 if device.type == "cuda" else 256)
+        if rank == 0:
+            rows[0].add_(1)
+        changed, _ = training_engine._initial_state_contract(ir, sites, 1, owners)
+        assert changed != expected[0]
+
+
 def check_initial_shape_exchange(device: torch.device) -> None:
     """One overflowing shard must switch every peer to the same reduction."""
     from flagquantum.runtime.executors.mps import state
@@ -854,6 +883,7 @@ def main() -> None:
         check_remote_scalar_rows(device)
         check_compiled_product_scan(device)
         check_initial_shape_exchange(device)
+        check_initial_checkpoint_reads(device)
         check_untouched_sites(device)
         check_return_span(device)
         if device.type == "cpu" and world >= 4:

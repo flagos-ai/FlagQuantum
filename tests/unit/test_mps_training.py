@@ -1084,3 +1084,67 @@ def test_generated_digest_excludes_explicit_and_noninteger_shapes() -> None:
             rows
         )
     assert _generated_digest.cache_info() == before
+
+
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+def test_staged_site_bytes(dtype: torch.dtype, monkeypatch: pytest.MonkeyPatch) -> None:
+    from flagquantum.runtime.executors.mps import training_records as records
+
+    rows = torch.arange(261 * 4).to(dtype).reshape(261, 2, 1, 2, 1)
+    rows.imag.copy_(-rows.real)
+    rows[1].real.fill_(-0.0)
+    rows[2].imag.fill_(float("nan"))
+    rows.requires_grad_()
+    sites = dict(enumerate(rows[1:].unbind()))
+    sites[500] = sites[0]
+    sites[501] = sites[1].conj()
+    sites[502] = sites[2].transpose(0, 2)
+    cache: dict[tuple[int, int], str] = {}
+    sizes = []
+    read = records._cpu_chunk_bytes
+
+    def count(chunk: torch.Tensor) -> bytes:
+        assert not chunk.requires_grad
+        sizes.append(chunk.nbytes)
+        return read(chunk)
+
+    with monkeypatch.context() as scoped:
+        scoped.setattr(records, "_cpu_chunk_bytes", count)
+        records._prefill_site_digests(sites, cache)
+    assert sizes == [128 * sites[0].nbytes] * 2
+    assert len(cache) == 256
+    for site in sites.values():
+        expected = hashlib.sha256(
+            site.detach().resolve_conj().numpy().tobytes()
+        ).hexdigest()
+        assert records._tensor_digest(site, cache) == expected
+
+
+def test_staging_capacity_and_allocation_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flagquantum.runtime.executors.mps import training_records as records
+
+    rows = torch.zeros(16, 1, 64, 2, 64, dtype=torch.complex128)
+    sites = dict(enumerate(rows.unbind()))
+    cache: dict[tuple[int, int], str] = {}
+    stack = torch.stack
+    calls = 0
+
+    def limited(block: tuple[torch.Tensor, ...]) -> torch.Tensor:
+        nonlocal calls
+        calls += 1
+        assert len(block) == 8
+        if calls == 2:
+            raise torch.OutOfMemoryError("staging failed")
+        return stack(block)
+
+    monkeypatch.setattr(torch, "stack", limited)
+    records._prefill_site_digests(sites, cache)
+    assert calls == 2 and len(cache) == 8
+    rows[0].add_(1)
+    for site in sites.values():
+        assert (
+            records._tensor_digest(site, cache)
+            == hashlib.sha256(site.numpy().tobytes()).hexdigest()
+        )
