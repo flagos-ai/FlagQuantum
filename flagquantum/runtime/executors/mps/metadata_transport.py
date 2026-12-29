@@ -42,7 +42,7 @@ def _gather_equal_rows(
         value.device.type == "cpu"
         and 4 <= world_size <= 8
         and rows.nbytes <= 512 * 1024
-        and value.dtype in (torch.uint8, torch.float32, torch.float64)
+        and value.dtype in (torch.uint8, torch.int64, torch.float32, torch.float64)
         and dist.get_backend(group) == "gloo"
     ):
         dist.all_to_all_single(rows, value.repeat(world_size), group=group)
