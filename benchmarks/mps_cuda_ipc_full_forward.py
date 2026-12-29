@@ -84,7 +84,9 @@ CASE_BY_ALIAS = {
 }
 
 Gate = tuple[tuple[int, ...], torch.Tensor]
-_CANONICALIZATION_COLLECTIVE_MESSAGES = 3
+# Unmarked archived runs gathered counters and reduced residual and norm
+# separately. The current batch-one runner packs all five words in one row.
+_LEGACY_COLLECTIVE_MESSAGES = 3
 _CANONICALIZATION_COLLECTIVE_BYTES = 3 * 8 + 8 + 8
 _TRANSPORT_COUNTER_NAMES = tuple(
     field for field in CudaIpcMPSTransportStats.__dataclass_fields__
@@ -343,11 +345,18 @@ def _expected_transport_accounting(
     )
     if rank >= len(messages_by_rank) or rank >= len(bytes_by_rank):
         raise RuntimeError("forward result omitted the local canonicalization count")
+    layout = result_accounting.get("canonicalization_collective_layout", "legacy")
+    if layout == "packed_metrics":
+        collective_messages = 1 if len(messages_by_rank) <= 4096 else 2
+    elif layout == "legacy":
+        collective_messages = _LEGACY_COLLECTIVE_MESSAGES
+    else:
+        raise RuntimeError(f"unknown canonicalization collective layout: {layout}")
     messages = (
         int(result_accounting["boundary_messages"])
         + int(result_accounting["rebalance_messages"])
         + messages_by_rank[rank]
-        - _CANONICALIZATION_COLLECTIVE_MESSAGES
+        - collective_messages
     )
     byte_count = (
         int(result_accounting["boundary_bytes"])
@@ -355,7 +364,12 @@ def _expected_transport_accounting(
         + bytes_by_rank[rank]
         - _CANONICALIZATION_COLLECTIVE_BYTES
     )
-    if messages < 0 or byte_count < 0:
+    if (
+        messages_by_rank[rank] < collective_messages
+        or bytes_by_rank[rank] < _CANONICALIZATION_COLLECTIVE_BYTES
+        or messages < 0
+        or byte_count < 0
+    ):
         raise RuntimeError(
             "forward result reported fewer transport messages than its own "
             f"collective overhead: messages={messages}, bytes={byte_count}"
@@ -524,6 +538,7 @@ def _result_accounting(result: Any) -> dict[str, Any]:
         "boundary_bytes": int(summary["boundary_bytes"]),
         "rebalance_messages": int(summary["rebalance_messages"]),
         "rebalance_bytes": int(summary["rebalance_bytes"]),
+        "canonicalization_collective_layout": "packed_metrics",
         "canonicalization_messages_by_rank": tuple(
             int(value) for value in summary["canonicalization_messages_by_rank"]
         ),
