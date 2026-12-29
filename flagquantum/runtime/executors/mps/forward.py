@@ -211,13 +211,13 @@ def _forward_svd_driver(
     canonical_sweeps: bool = False,
 ) -> str:
     """Limit automatic FP64 Gram routing to measured no-grad forwards."""
-    wide = canonical_sweeps and max_bond in (128, 256, 512)
+    measured = canonical_sweeps and max_bond in (8, 16, 32, 64, 128, 256, 512)
     if (
         device.type == "cuda"
         and dtype == torch.complex64
         and batch_size == 1
         and type(max_bond) is int
-        and (max_bond == 64 or wide)
+        and (max_bond == 64 or measured)
         and cutoff == 0
         and global_error_budget is None
         and truncation_gradient_policy == "unsupported"
@@ -231,8 +231,8 @@ def _forward_svd_driver(
         name = str(torch.get_device_module(device).get_device_name(device))
         if max_bond == 64 and name.startswith("NVIDIA A800"):
             return "auto"
-        if wide and name == "NVIDIA A100-SXM4-40GB":
-            return "auto"
+        if measured and name == "NVIDIA A100-SXM4-40GB":
+            return "gram_eigh_fp64" if max_bond in (8, 16) else "auto"
     return mps_svd_driver(device)
 
 

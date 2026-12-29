@@ -591,9 +591,10 @@ def test_capped_forward_driver_guards(monkeypatch: pytest.MonkeyPatch) -> None:
             torch.cuda, "get_device_name", lambda _: "NVIDIA A100-SXM4-40GB"
         )
         _enable_simulated_cuda(monkeypatch)
-        for cap in (128, 256, 512):
+        for cap in (8, 16, 32, 64, 128, 256, 512):
             driver = resolve(cap=cap, sweeps=True)
-            assert driver == "auto"
+            # The general auto driver rejects matrices smaller than 64.
+            assert driver == ("gram_eigh_fp64" if cap < 32 else "auto")
             pair = torch.empty(
                 (1, 2 * cap, 2 * cap), dtype=torch.complex64, device="meta"
             )
@@ -603,11 +604,17 @@ def test_capped_forward_driver_guards(monkeypatch: pytest.MonkeyPatch) -> None:
             assert resolve(cap=cap) == "gesvd"
             assert resolve(cap=cap, sweeps=True, budget=1e-5) == "gesvd"
             assert resolve(cap=cap, sweeps=True, dtype=torch.complex128) == "gesvd"
-        for cap in (64, 192, 1024):
+            assert resolve(cap=cap, sweeps=True, batch=2) == "gesvd"
+            assert resolve(cap=cap, sweeps=True, cutoff=1e-6) == "gesvd"
+        for cap in (4, 12, 24, 48, 96, 192, 1024):
             assert resolve(cap=cap, sweeps=True) == "gesvd"
         monkeypatch.setenv("FQ_MPS_SVD_DRIVER", "gesvd")
         assert resolve(cap=128, sweeps=True) == "gesvd"
+        assert resolve(cap=16, sweeps=True) == "gesvd"
         monkeypatch.delenv("FQ_MPS_SVD_DRIVER")
+        monkeypatch.setenv("FQ_MPS_AUTO", "0")
+        assert resolve(cap=16, sweeps=True) == "gesvd"
+        monkeypatch.delenv("FQ_MPS_AUTO")
         monkeypatch.setattr(torch.cuda, "get_device_name", lambda _: "NVIDIA A100")
         assert resolve() == "gesvd"
         monkeypatch.setattr(
@@ -700,3 +707,46 @@ def test_nonfinite_fixed_gram_recomputes_statistics_after_retry(
     assert info["singular_value_gap"] == 1.0
     assert info["discarded_weight"] == 30.0
     assert mps_factorization.mps_gram_eigh_stats()["nonfinite_outputs"] == 1
+
+
+@pytest.mark.parametrize("cap", [8, 16, 32, 64])
+@torch.no_grad()
+def test_small_sweep_projection_matches_direct_svd(
+    monkeypatch: pytest.MonkeyPatch, cap: int
+) -> None:
+    _enable_simulated_cuda(monkeypatch)
+    monkeypatch.delenv("FQ_MPS_AUTO", raising=False)
+    monkeypatch.delenv("FQ_MPS_SVD_DRIVER", raising=False)
+    monkeypatch.setattr(forward, "cuda_stream_is_capturing", lambda _: False)
+    monkeypatch.setattr(
+        torch.cuda, "get_device_name", lambda _: "NVIDIA A100-SXM4-40GB"
+    )
+    driver = forward._forward_svd_driver(
+        torch.device("cuda:0"),
+        dtype=torch.complex64,
+        batch_size=1,
+        max_bond=cap,
+        cutoff=0.0,
+        global_error_budget=None,
+        truncation_gradient_policy="unsupported",
+        canonical_sweeps=True,
+    )
+    generator = torch.Generator().manual_seed(54)
+    matrix = torch.randn(
+        1, 2 * cap, 2 * cap, generator=generator, dtype=torch.complex64
+    )
+    matrix /= matrix.norm()
+    left, right, info = _split_pair_matrix(
+        matrix,
+        left_dim=cap,
+        right_dim=cap,
+        config=MPSConfig(max_bond=cap, svd_driver=driver),
+    )
+    assert info["svd_driver"] == "gram_eigh_fp64"
+    u, s, vh = torch.linalg.svd(matrix[0].to(torch.complex128), full_matrices=False)
+    expected = (u[:, :cap] * s[:cap]) @ vh[:cap]
+    actual = left.flatten(1, 2)[0] @ right.flatten(2)[0]
+    torch.testing.assert_close(actual, expected.to(actual.dtype), atol=1e-6, rtol=1e-5)
+    assert info["discarded_weight"] == pytest.approx(
+        s[cap:].square().sum().item(), abs=1e-6
+    )

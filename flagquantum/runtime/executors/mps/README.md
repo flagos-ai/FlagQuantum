@@ -137,9 +137,13 @@ realigning it before the next projection. Records identify these splits as
 the order of truncated projections stay unchanged. Nondefault rebalance
 thresholds and explicit workspace budgets disable this optimization.
 
-On NVIDIA A100-SXM4-40GB, complete canonical sweeps with a cap of 128,
-256 or 512 can automatically use the FP64 Gram eigensolver for truncated
-splits. Use a single complex64 sample under `torch.no_grad()` with the
+On NVIDIA A100-SXM4-40GB, complete canonical sweeps can automatically
+use the FP64 Gram eigensolver at caps 8, 16, 32, 64, 128, 256 and 512.
+At caps 8 and 16 the executor requests this solver directly because the
+pair matrices fall below the general automatic selection threshold.
+This leaves the size policy for other workloads unchanged.
+
+Use a single complex64 sample under `torch.no_grad()` with the
 default rebalance threshold, no global error budget and no explicit
 factorization policy. Compilation, graph capture and `torch.inference_mode()`
 retain their existing paths. Explicit `FQ_MPS_AUTO` and `FQ_MPS_SVD_DRIVER`
