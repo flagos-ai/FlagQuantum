@@ -1413,3 +1413,48 @@ def test_only_gathered_omissions_can_reuse_the_finite_check(
         actual = batch.gathered_angles(cone, values)
         assert actual.is_leaf and actual.requires_grad
         torch.testing.assert_close(actual, expected)
+
+
+def test_eight_rank_sweep_closes_last_heavy_section(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flagquantum.runtime.executors.tensor_network.sliced_reverse import (
+        _slice_schedule,
+    )
+    from flagquantum.runtime.executors.tensor_network.staged_cuts import (
+        staged_training_cuts,
+    )
+    from flagquantum.runtime.executors.tensor_network.training_cone import training_cone
+    from flagquantum.simulation.tensor_network.contraction import _slice_nodes
+
+    monkeypatch.setattr(torch, "are_deterministic_algorithms_enabled", lambda: False)
+    circuit = _dense_grid(26, mixed=True)
+    axes = ((), (), tuple(range(676)))
+    cone = training_cone(circuit, axes, 8)
+    assert cone is not None
+    plan, _ = cone.bind_expectation()
+    labels = training._default_sliced_labels(plan, slice_count=2, world_size=8)
+    slicing = automatic_training_cuts(plan, labels, materialize=True)
+    cuts = staged_training_cuts(plan, slicing, 8)
+    assert cuts is not None and len(cuts.groups) == 5
+    assert len(cuts.reductions) == 4 and cuts.local_rows == 1
+    assert all(len(group) == 3 for group in cuts.groups)
+    assert len({cuts.assignment(rank) for rank in range(8)}) == 8
+    assert max(step.intermediate_size for step in cuts.path) <= 1 << 26
+    assert sum(step.estimated_cost for step in cuts.path) < 640_000_000_000
+    local = replace(
+        plan, nodes=_slice_nodes(plan.nodes, dict(cuts.assignment(7))), path=()
+    )
+    schedule = _slice_schedule(local, cuts.path, 1, "quality_multistart")
+    assert schedule.compact is not None
+    assert max(len(v.shape) for v in schedule.compact.dag.values) == 26
+    assert schedule.layout.tape_bytes <= 38 * 1024**3
+    assert staged_training_cuts(plan, slicing, 4) is None
+    assert (
+        staged_training_cuts(
+            plan, replace(slicing, canonicalize_unit_extent_labels=True), 8
+        )
+        is None
+    )
+    smaller = training_cone(circuit, axes, 4)
+    assert smaller is not None and smaller._grid() is None

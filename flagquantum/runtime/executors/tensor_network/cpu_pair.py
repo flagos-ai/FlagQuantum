@@ -31,16 +31,15 @@ def _permutation(axes: tuple[int, ...]) -> tuple[int, ...] | None:
 def _layout(equation: str, left: torch.Size, right: torch.Size) -> _Layout | None:
     inputs, output = equation.split("->")
     a, b = inputs.split(",")
+    rank = max(len(a), len(b), len(output))
     if (
         0 in left
         or 0 in right
+        or rank > 26
         or (
-            max(len(a), len(b), len(output)) > 25
-            and not (
-                max(len(a), len(b), len(output)) == 26
-                and a[:1] == b[:1] == output[:1]
-                and left[0] == right[0] == 2
-            )
+            rank == 26
+            and not all(d == 2 for d in (*left, *right))
+            and not (a[:1] == b[:1] == output[:1] and left[0] == right[0] == 2)
         )
         or len(set(output)) != len(output)
         or not set(output).issubset(a + b)
@@ -228,6 +227,7 @@ _RIGHT_SPLITS = {
     (1024, 4096, 64): 16,
     (1024, 4096, 128): 8,
     (1024, 8192, 128): 8,
+    (1024, 65536, 128): 8,
     (512, 32768, 128): 16,
     (256, 16384, 1024): 4,
 }
@@ -279,7 +279,7 @@ def _adjoint_product(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
     if a.is_cuda and a.dtype == torch.complex128 and a.shape[0] == 1:
         _, m, k = a.shape
         n = b.shape[2]
-        square = m == n == 256 and k in (16384, 32768, 65536, 131072)
+        square = m == n == 256 and k in (16384, 32768, 65536, 131072, 262144)
         parts = 16 if square else _RIGHT_SPLITS.get((m, k, n))
         if (
             parts is not None

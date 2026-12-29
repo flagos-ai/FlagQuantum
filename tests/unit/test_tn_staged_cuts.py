@@ -385,3 +385,39 @@ def test_paired_grid_requires_isolated_warmup_and_headroom(
     assert width(crossover + 1) == 0
     free -= 1
     assert width(14 * gib) == 0
+
+
+@pytest.mark.parametrize(
+    ("dtype", "minimum"), [(torch.float64, 44), (torch.complex128, 74)]
+)
+def test_extended_capture_limits(
+    monkeypatch: pytest.MonkeyPatch, dtype: torch.dtype, minimum: int
+) -> None:
+    from flagquantum.runtime.executors.tensor_network import slice_replay as replay
+
+    gib = 1024**3
+    free = minimum * gib
+    monkeypatch.setattr(replay, "cuda_free_bytes", lambda device: free)
+
+    def width(
+        rows: int = 1,
+        tape: int = 38 * 1024**3,
+        isolated: bool = True,
+        wide: bool = True,
+    ) -> int:
+        return replay._capture_width(
+            torch.empty(rows, 8, dtype=dtype),
+            tape,
+            staged=True,
+            wide=wide,
+            isolate_warmup=isolated,
+            extended=True,
+        )
+
+    assert width() == 1
+    assert width(rows=2) == 0
+    assert width(tape=38 * gib + 1) == 0
+    assert width(isolated=False) == 0
+    assert width(wide=False) == 0
+    free -= 1
+    assert width() == 0

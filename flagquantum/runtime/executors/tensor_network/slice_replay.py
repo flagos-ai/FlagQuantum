@@ -258,6 +258,8 @@ _warmup = _Warmup()
 
 _PACKED_REPLAY_LIMIT = 4096
 _PREPARED_GRID_LIMIT = 4608
+_EIGHT_RANK_LIMIT = 5120
+_EIGHT_RANK_TAPE_LIMIT = 38 * 1024**3
 _SMALL_TAPE_LIMIT = 64 * 1024**2
 _PACKED_TAPE_LIMIT = 768 * 1024**2
 # This limit counts the complex128 DAG before conversion to real storage.
@@ -279,8 +281,24 @@ def _capture_width(
     staged: bool = False,
     wide: bool = False,
     isolate_warmup: bool = False,
+    extended: bool = False,
 ) -> int:
     """Bound the combined tape and preserve the single-slice memory guard."""
+    if extended:
+        # Five stages keep four 1 GiB boundaries live in both directions.
+        # The measured peaks (48/24 GiB) include the reverse scratch.
+        if not (
+            staged
+            and wide
+            and isolate_warmup
+            and packed.ndim == 2
+            and len(packed) == 1
+            and packed.dtype in (torch.float64, torch.complex128)
+            and tape_bytes <= _EIGHT_RANK_TAPE_LIMIT
+        ):
+            return 0
+        required = (74 if packed.is_complex() else 44) * 1024**3
+        return int(cuda_free_bytes(packed.device) >= required)
     if (
         staged
         and wide
@@ -456,21 +474,26 @@ def _capture_slice(
 
 
 def _replay_payload(
-    packed: torch.Tensor, dag: DistributedTNContractionDAG | None
+    packed: torch.Tensor,
+    dag: DistributedTNContractionDAG | None,
+    *,
+    extended: bool = False,
 ) -> torch.Tensor:
     """Use FP64 only for finite real operands with the implicit unit seed.
 
     Leave complex64 alone to avoid lower-precision float32 matmul modes.
     Reserve one axis for staged pairs. Capture already forces a one-row
     graph when a rank-25 operand leaves no room for a slice axis.
+    Only a single compact row in the extended sweep can use rank 26.
     A matching FP64 capture already checked the DAG ranks. In that case
     pass None and still check the current upload size and values.
     """
     rows = len(packed) if packed.ndim == 2 else 1
+    axes = 26 if extended and rows == 1 else 25
     if (
         packed.dtype == torch.complex128
         and packed.numel() <= min(65536 * rows, 262144)
-        and (dag is None or all(len(value.shape) <= 25 for value in dag.values))
+        and (dag is None or all(len(value.shape) <= axes for value in dag.values))
         and bool(torch.isfinite(packed.real).all() & (packed.imag == 0).all())
     ):
         return packed.real.contiguous()
@@ -496,9 +519,12 @@ def _replay_enabled(
     tape_bytes: int | None,
     *,
     staged: bool = False,
+    extended: bool = False,
 ) -> bool:
     limit = _PREPARED_GRID_LIMIT if staged else _PACKED_REPLAY_LIMIT
     budget = _STAGED_REAL_TAPE_LIMIT if staged else _SINGLE_REAL_TAPE_LIMIT
+    if extended and staged:
+        limit, budget = _EIGHT_RANK_LIMIT, _EIGHT_RANK_TAPE_LIMIT
     device, dtype = first.device, first.dtype
     return not (
         device.type != "cuda"

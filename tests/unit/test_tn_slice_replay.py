@@ -794,6 +794,12 @@ def test_rank_25_replay_never_adds_a_slice_axis(
     assert entry is not None and entry.buffer.shape == (1, 8)
     dag.values[0].shape = (1,) * 26
     assert replay._replay_payload(packed, dag) is packed
+    assert replay._replay_payload(packed, dag, extended=True) is packed
+    row = packed[:1]
+    assert replay._replay_payload(row, dag) is row
+    assert replay._replay_payload(row, dag, extended=True).dtype == torch.float64
+    dag.values[0].shape = (2,) * 27
+    assert replay._replay_payload(row, dag, extended=True) is row
 
 
 def test_pack_scalar_gradients_preserves_unused_and_nonfinite_slots() -> None:

@@ -26,7 +26,7 @@ from flagquantum.simulation.tensor_network.observables import (
     _fixed_gate_matrix_like,
 )
 
-from .slice_replay import _PACKED_REPLAY_LIMIT, _PREPARED_GRID_LIMIT
+from .slice_replay import _EIGHT_RANK_LIMIT, _PACKED_REPLAY_LIMIT, _PREPARED_GRID_LIMIT
 from .training_sweep import _GENERAL_NODE_LIMIT, _SWEEP_NODE_LIMIT
 
 _Axes = tuple[tuple[int, ...], tuple[int, ...], tuple[int, ...]]
@@ -179,6 +179,7 @@ class TrainingCone:
 
     fuse_pairs: bool = False
     chain: bool = False
+    grid_limit: int = _PREPARED_GRID_LIMIT
 
     @cached_property
     def _layout_key(self) -> _LayoutKey:
@@ -201,6 +202,7 @@ class TrainingCone:
             and not x
             and not y
             and grid.z == z
+            and len(grid.slots) <= self.grid_limit
             and grid.limits == (_SWEEP_NODE_LIMIT, _PACKED_REPLAY_LIMIT)
             and _PARAMETER_BATCH_WINDOW.get() is None
             and grid.key == self._layout_key
@@ -276,7 +278,7 @@ class TrainingCone:
             if (
                 factors
                 and (wide or dense or deep_chain)
-                and len(plan.nodes) <= _PREPARED_GRID_LIMIT + 2 * plan.n_qubits
+                and len(plan.nodes) <= self.grid_limit + 2 * plan.n_qubits
             ):
                 folded, size = _split_grid(
                     plan,
@@ -285,6 +287,7 @@ class TrainingCone:
                     *factors[0],
                     z if not x and not y else (),
                     chain=self.chain,
+                    prepared_limit=self.grid_limit,
                 )
                 if wide or folded is not plan:
                     return folded, size
@@ -504,6 +507,7 @@ def training_cone(source: Any, axes: _Axes, world_size: int) -> TrainingCone | N
         return None
     ir = ensure_circuit_ir(source)
     active = {wire for axis in axes for wire in axis}
+    global_z = not axes[0] and not axes[1] and len(active) == ir.n_wires
     if not active or min(active) < 0 or max(active) >= ir.n_wires:
         return None
     # Pull a Z product through the terminal CX network before computing
@@ -621,7 +625,15 @@ def training_cone(source: Any, axes: _Axes, world_size: int) -> TrainingCone | N
         and len({i for op in first for i in op.wires}) == width
     )
     return TrainingCone(
-        program, (remap(x), remap(y), remap(z)), device, tuple(omitted), fuse, chain
+        program,
+        (remap(x), remap(y), remap(z)),
+        device,
+        tuple(omitted),
+        fuse,
+        chain,
+        _EIGHT_RANK_LIMIT
+        if world_size == 8 and not chain and width > 576 and global_z
+        else _PREPARED_GRID_LIMIT,
     )
 
 
@@ -634,6 +646,7 @@ def _split_grid(
     z: tuple[int, ...] = (),
     *,
     chain: bool = False,
+    prepared_limit: int = _PREPARED_GRID_LIMIT,
 ) -> tuple[TensorNetworkExpectationPlan, int]:
     """Expose binary control bonds across alternating two-column boundaries.
 
@@ -660,7 +673,7 @@ def _split_grid(
             elif row < 6 or row >= side - 2:
                 boundary.append(i)
     expanded = len(plan.nodes) + 2 * len(indices)
-    if not indices or expanded - 2 * plan.n_qubits > _PREPARED_GRID_LIMIT:
+    if not indices or expanded - 2 * plan.n_qubits > prepared_limit:
         return plan, count
     width = 0
     prepared: tuple[torch.Tensor, ...] = ()
@@ -686,7 +699,7 @@ def _split_grid(
         grid_limit = (
             _PACKED_REPLAY_LIMIT
             if expanded - 2 * width <= _PACKED_REPLAY_LIMIT
-            else _PREPARED_GRID_LIMIT
+            else prepared_limit
         )
         # The prepared sweep has spare slots after absorbing the zero
         # states. Expose both rows in the first three row pairs and the

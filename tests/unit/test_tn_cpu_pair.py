@@ -255,3 +255,27 @@ def test_paired_splits_preserve_broadcast_seed() -> None:
         torch.autograd.grad(actual, (lhs, seed), grad),
         torch.autograd.grad(expected, (lhs, seed), grad),
     )
+
+
+def test_single_row_rank_26_requires_compact_binary_axes() -> None:
+    from flagquantum.runtime.executors.tensor_network.cpu_pair import _layout
+
+    outer = "abcdefghijklmnopqr"
+    inner = "stuvwxyz"
+    rows = "ABCDEFGH"
+    equation = f"{rows}{inner},{inner}{outer}->{rows}{outer}"
+    left = torch.Size([2] * 16)
+    right = torch.Size([2] * 26)
+    layout = _layout(equation, left, right)
+    assert layout is not None
+    assert layout.lhs == (1, 256, 256)
+    assert layout.rhs == (1, 256, 262144)
+    assert _layout(equation, left, torch.Size((*right[:-1], 3))) is None
+    assert (
+        _layout(
+            f"{rows}{inner},{inner}{outer}Z->{rows}{outer}Z",
+            left,
+            torch.Size((*right, 2)),
+        )
+        is None
+    )

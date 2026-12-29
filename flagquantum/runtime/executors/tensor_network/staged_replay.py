@@ -28,6 +28,7 @@ from flagquantum.simulation.tensor_network.models import (
 from .compiled_execution import _compile_validated_reverse, _StageSums
 from .grid_replay import _GridPacking, _GridReplay
 from .slice_replay import (
+    _PREPARED_GRID_LIMIT,
     _capture_width,
     _replay_enabled,
     _replay_payload,
@@ -254,11 +255,20 @@ def prepare_staged_grid(
         ).hexdigest()
         graphs = None
     sch = schedule.compact or schedule
+    extended = len(cuts.path) >= _PREPARED_GRID_LIMIT
     layout = sch.layout
+    if extended and (world != 8 or node_count != 1):
+        _agree("", device, world, group)
+        return None
     ids = frozenset(sch.dag.operations[i].output_value_id for i in cuts.reductions)
     angles = batch.angles(cone)
     if angles is None or not _replay_enabled(
-        sch.dag, packing.constants, (packing.constants,), layout.tape_bytes, staged=True
+        sch.dag,
+        packing.constants,
+        (packing.constants,),
+        layout.tape_bytes,
+        staged=True,
+        extended=extended,
     ):
         _agree("", device, world, group)
         return None
@@ -286,8 +296,16 @@ def prepare_staged_grid(
         # Even at zero angles a mixed or RX capture must retain imaginary lanes
         # for subsequent uploads. Only the RY family is structurally real.
         if real:
-            packed = _replay_payload(packed, sch.dag if graphs is None else None)
+            packed = _replay_payload(
+                packed, sch.dag if graphs is None else None, extended=extended
+            )
         wide = graphs is None and slicing.n_slices > world and _bounded_wide_grid(cuts)
+        if extended and graphs is None:
+            wide = (
+                cuts.local_rows == 1
+                and len(cuts.reductions) == 4
+                and all(step.intermediate_size <= 1 << 26 for step in cuts.path)
+            )
         isolate = wide and cuda_can_isolate_warmup()
         ready = (
             packed.dtype == (torch.float64 if real else torch.complex128)
@@ -301,6 +319,7 @@ def prepare_staged_grid(
                     staged=True,
                     wide=wide,
                     isolate_warmup=isolate,
+                    extended=extended,
                 )
                 == cuts.local_rows
             )

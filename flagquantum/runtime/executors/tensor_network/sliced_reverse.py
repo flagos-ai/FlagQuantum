@@ -382,9 +382,9 @@ def _slice_schedule(
         batch_size == 1
         and path
         and any(len(step.output_shape) > 25 for step in path)
-        and all(sum(d > 1 for d in step.output_shape) <= 25 for step in path)
+        and all(sum(d > 1 for d in step.output_shape) <= 26 for step in path)
     ):
-        # Packed replay flattens leaves and cotangents. When 25 non-unit
+        # Packed replay flattens leaves and cotangents. When 25 or 26 non-unit
         # axes are live even the singleton output axis has to go. Restore
         # the public shape after replay, without permuting any elements.
         # Keep the original schedule for eager and checkpointed execution.

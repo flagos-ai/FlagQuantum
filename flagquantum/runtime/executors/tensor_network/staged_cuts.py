@@ -11,7 +11,7 @@ from flagquantum.simulation.tensor_network.models import (
 )
 from flagquantum.simulation.tensor_network.path_search import _path_score
 
-from .slice_replay import _PACKED_REPLAY_LIMIT
+from .slice_replay import _EIGHT_RANK_LIMIT, _PACKED_REPLAY_LIMIT, _PREPARED_GRID_LIMIT
 from .stage_projection import _project_path, _Projection
 from .training_cuts import _WIDE_GRID_BITS, _grid_cuts, _restore_bonds
 
@@ -146,13 +146,20 @@ def _partition(
     # Rank the remaining bonds by the work they cover there. Only try a
     # further section if multiple bonds close together on the same pair.
     if width <= 2 or len(operands) > _PACKED_REPLAY_LIMIT:
-        uncovered = [
-            step
-            for step in full
-            if step.estimated_cost >= 1 << 30
-            and set(labels).isdisjoint(step.left_labels + step.right_labels)
-        ]
-        if uncovered:
+        # A longer sweep can leave a second peak outside all seed cuts.
+        # On the final pass prefer bonds closing at that peak, excluding
+        # cheaper trailing pairs that would mix two rank assignments.
+        for attempt in range(2 if len(operands) > _PREPARED_GRID_LIMIT else 1):
+            uncovered = [
+                step
+                for step in full
+                if step.estimated_cost >= 1 << 30
+                and set(labels).isdisjoint(step.left_labels + step.right_labels)
+            ]
+            if attempt:
+                uncovered = [s for s in uncovered if s.estimated_cost >= largest // 2]
+            if not uncovered:
+                break
             dominant = max(uncovered, key=lambda step: step.estimated_cost)
             candidates = eligible.intersection(
                 dominant.left_labels + dominant.right_labels
@@ -296,7 +303,15 @@ def staged_training_cuts(
         and slicing.contraction_path_source == "native_training"
         and not slicing.canonicalize_unit_extent_labels
     )
-    if wide:
+    extended = (
+        world_size == 8
+        and _PREPARED_GRID_LIMIT < len(plan.nodes) <= _EIGHT_RANK_LIMIT
+        and slicing.contraction_path_source == "native"
+        and not slicing.canonicalize_unit_extent_labels
+        and slicing.n_slices == world_size
+        and slicing.slice_shape == (2, 2, 2)
+    )
+    if wide or extended:
         # Three seed edges locate the heavy regions before rank assignment.
         seed = _grid_cuts(plan, slicing.sliced_labels[:3], stage_seed=True)
         if seed is None:

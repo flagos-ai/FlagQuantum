@@ -29,6 +29,7 @@ from flagquantum.simulation.tensor_network.path_search import (
 )
 
 from .slice_replay import (
+    _EIGHT_RANK_LIMIT,
     _PACKED_REPLAY_LIMIT,
     _PREPARED_GRID_LIMIT,
     _SINGLE_REAL_TAPE_LIMIT,
@@ -111,7 +112,7 @@ def _rotate_binary_path(
     axes do not affect the score but must be restored for the reverse DAG.
     """
     n = len(operands)
-    if n > _PREPARED_GRID_LIMIT or len(path) != n - 1 or not path:
+    if n > _EIGHT_RANK_LIMIT or len(path) != n - 1 or not path:
         return path
     leaves = [
         _SearchNode(
@@ -870,7 +871,8 @@ def _grid_cuts(
     independent fallback and captured schedule each check their own tape.
     """
     if (
-        len(labels) not in (2, 3)
+        (len(plan.nodes) > _PREPARED_GRID_LIMIT and not stage_seed)
+        or len(labels) not in (2, 3)
         or (
             not chain and len(plan.nodes) <= min(_GENERAL_NODE_LIMIT, _SWEEP_NODE_LIMIT)
         )
