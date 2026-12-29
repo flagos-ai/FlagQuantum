@@ -3,20 +3,22 @@
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field, fields
+from dataclasses import dataclass, field, fields, replace
 
 import torch
 
 from flagquantum.algorithms.primitives.hamiltonian import Hamiltonian
 from flagquantum.simulation.numerics.matrix_free.lanczos import (
+    RitzPair,
     lowest_ritz_pair,
     validate_krylov_dim,
 )
+from flagquantum.simulation.numerics.matrix_free.subspace import subspace_pair
 
-from .effective import centered_dmrg_actions, effective_hamiltonian
+from .effective import centered_dmrg_actions, effective_hamiltonian, two_site_diagonal
 from .factorization import _balanced_forward
 from .models import MPSConfig
-from .mpo import MPOEnvironment, local_energy_and_norm, local_mpo
+from .mpo import MPOEnvironment, local_mpo
 from .state import MPSState
 
 
@@ -45,6 +47,12 @@ class DMRGResult:
     svd_driver: str
     split_counts: dict[str, int] = field(hash=False)
     krylov_dim: int | None = None
+    solver: str = "lanczos"
+    adaptive: bool = False
+    bond_limits: tuple[int, ...] = ()
+    cutoffs: tuple[float, ...] = ()
+    local_tolerances: tuple[float, ...] = ()
+    iteration_history: tuple[int, ...] = ()
     distribution_semantics: str = "single_device_fast_path"
     scalability_claim_allowed: bool = False
 
@@ -128,11 +136,68 @@ def _initialize(
     return state
 
 
+def _split_driver(hardware: str, dtype: torch.dtype, rows: int, columns: int) -> str:
+    """Use only the measured large single-precision A800 regime."""
+    if (
+        hardware.startswith("NVIDIA A800")
+        and dtype == torch.complex64
+        and 4096 <= rows <= 8192
+        and rows == columns
+    ):
+        return "gram_eigh_fp64"
+    return "gesvd"
+
+
+def _solve_window(
+    env: MPOEnvironment,
+    i: int,
+    theta: torch.Tensor,
+    *,
+    solver: str,
+    max_iterations: int,
+    krylov_dim: int | None,
+    tolerance: float,
+) -> RitzPair:
+    verify = None
+    if theta.dtype == torch.complex64:
+        apply, verify = centered_dmrg_actions(env, i)
+    else:
+        apply = effective_hamiltonian(env, i, 2)
+    if solver == "lanczos":
+        return lowest_ritz_pair(
+            apply,
+            theta,
+            max_iterations=max_iterations,
+            tolerance=tolerance,
+            verify=verify,
+            krylov_dim=krylov_dim,
+        )
+    if solver not in ("thick_restart", "davidson"):
+        raise ValueError("Unknown DMRG solver.")
+    diagonal = (
+        two_site_diagonal(env, i, centered=verify is not None)
+        if solver == "davidson"
+        else None
+    )
+    return subspace_pair(
+        apply,
+        theta,
+        max_iterations=max_iterations,
+        tolerance=tolerance,
+        verify=verify,
+        krylov_dim=krylov_dim,
+        diagonal=diagonal,
+    )
+
+
 def _sweep(
     state: MPSState,
     env: MPOEnvironment,
     *,
     split_counts: dict[str, int],
+    solver: str,
+    iterations: list[int],
+    auto_hardware: str | None,
     perturb: torch.Generator | None,
     krylov_dim: int | None,
     max_iterations: int,
@@ -152,20 +217,28 @@ def _sweep(
                 theta = theta + 0.01 * _normalize(
                     torch.empty_like(theta).normal_(generator=perturb)
                 )
-            verify = None
-            if theta.dtype == torch.complex64:
-                apply, verify = centered_dmrg_actions(env, i)
-            else:
-                apply = effective_hamiltonian(env, i, 2)
-            pair = lowest_ritz_pair(
-                apply,
+            pair = _solve_window(
+                env,
+                i,
                 theta,
+                solver=solver,
                 max_iterations=max_iterations,
-                tolerance=local_tolerance,
-                verify=verify,
                 krylov_dim=krylov_dim,
+                tolerance=local_tolerance,
             )
-            del apply, verify, theta
+            del theta
+            iterations[-1] += pair.iterations
+            if auto_hardware is not None:
+                vector = pair.vector
+                driver = _split_driver(
+                    auto_hardware,
+                    vector.dtype,
+                    2 * vector.shape[0],
+                    2 * vector.shape[-1],
+                )
+                if driver != state.config.svd_driver:
+                    state.config = replace(state.config, svd_driver=driver)
+                del vector
             residual = max(residual, pair.residual)
             info = state._split_pair(pair.vector.unsqueeze(0), i, move_left=move_left)
             del pair
@@ -216,6 +289,8 @@ def run_dmrg(
     local_tolerance: float = 1e-10,
     svd_driver: str = "gesvd",
     krylov_dim: int | None = None,
+    solver: str = "lanczos",
+    adaptive: bool = False,
 ) -> DMRGResult:
     """Estimate a ground state of an open chain by two-site variational sweeps.
 
@@ -229,6 +304,11 @@ def run_dmrg(
     The result reports the requested driver and actual split counts.
     Set krylov_dim to restart local solves with a bounded basis while
     keeping max_iterations as the total budget per solve.
+    solver="thick_restart" retains two Ritz vectors when space permits.
+    solver="davidson" uses a diagonal preconditioner and caches basis images.
+    Both default to 16 basis vectors. Adaptive sweeps can relax the initial
+    bond cap, cutoff and local tolerance. Only final settings count for stopping.
+    svd_driver="auto" selects FP64 Gram for large A800 complex64 square splits.
     Check the final variance and bond dependence before interpreting the result.
 
     Examples:
@@ -262,11 +342,25 @@ def run_dmrg(
     ):
         raise ValueError("DMRG requires CPU or CUDA and complex64 or complex128.")
     validate_krylov_dim(krylov_dim)
-    if svd_driver not in ("gesvd", "gram_eigh_fp64"):
-        raise ValueError("DMRG svd_driver must be gesvd or gram_eigh_fp64.")
-    if svd_driver != "gesvd" and target.type != "cuda":
+    if solver not in ("lanczos", "thick_restart", "davidson"):
+        raise ValueError("Unknown DMRG solver.")
+    if not isinstance(adaptive, bool):
+        raise ValueError("adaptive must be boolean.")
+    if svd_driver not in ("gesvd", "gram_eigh_fp64", "auto"):
+        raise ValueError("DMRG svd_driver must be gesvd, auto or gram_eigh_fp64.")
+    if svd_driver == "gram_eigh_fp64" and target.type != "cuda":
         raise ValueError("DMRG Gram factorization requires CUDA.")
-    config = MPSConfig(max_bond=max_bond, cutoff=cutoff, svd_driver=svd_driver)
+    automatic = svd_driver == "auto"
+    hardware = (
+        str(torch.get_device_module(target).get_device_name(target))
+        if automatic and target.type == "cuda"
+        else None
+    )
+    config = MPSConfig(
+        max_bond=max_bond,
+        cutoff=cutoff,
+        svd_driver="gesvd" if automatic else svd_driver,
+    )
     if _balanced_forward(config):
         raise ValueError("Balanced splitting does not preserve the DMRG center.")
     like = torch.empty((), device=target, dtype=dtype)
@@ -283,18 +377,37 @@ def run_dmrg(
     peak = state.max_bond
     split_counts: dict[str, int] = {}
     converged = False
+    limits: list[int] = []
+    cutoffs: list[float] = []
+    tolerances: list[float] = []
+    iterations: list[int] = []
+    limit = min(max_bond, max(8, state.max_bond)) if adaptive else max_bond
     for sweep in range(max_sweeps):
+        # Finish with two comparable sweeps at the requested settings.
+        if sweep >= max_sweeps - 2:
+            limit = max_bond
+        warming = adaptive and limit < max_bond
+        current_cutoff = max(cutoff, 1e-7) if warming else cutoff
+        current_tol = max(local_tolerance, 1e-5) if warming else local_tolerance
+        state.config = replace(config, max_bond=limit, cutoff=current_cutoff)
+        limits.append(limit)
+        cutoffs.append(current_cutoff)
+        tolerances.append(current_tol)
+        iterations.append(0)
         residual, discarded, bond = _sweep(
             state,
             env,
             split_counts=split_counts,
+            solver=solver,
+            iterations=iterations,
+            auto_hardware=hardware,
             krylov_dim=krylov_dim,
             perturb=generator if sweep == 0 else None,
             max_iterations=max_iterations,
-            local_tolerance=local_tolerance,
+            local_tolerance=current_tol,
         )
         # Exclude scalar offsets from both the Krylov problem and the stopping test.
-        energy, norm_squared = local_energy_and_norm(state.tensors, cores)
+        energy, norm_squared = env.local_energy_and_norm()
         if not math.isfinite(energy + offset) or not math.isfinite(discarded):
             raise RuntimeError("Non-finite DMRG energy or discarded weight.")
         energies.append(energy)
@@ -303,16 +416,31 @@ def run_dmrg(
         peak = max(peak, bond)
         if (
             sweep
+            and limits[-2] == max_bond
             and abs(energy - energies[-2]) <= tolerance
             and residual <= local_tolerance
         ):
             converged = True
             break
+        if warming:
+            # If the cap is inactive, drop the warm-up restrictions immediately.
+            limit = (
+                min(max_bond, 2 * limit)
+                if bond >= limit and discarded > cutoff**2
+                else max_bond
+            )
+    state.config = config
     variance = _variance(state, cores, energies[-1]) / norm_squared
     if not math.isfinite(variance):
         raise RuntimeError("Non-finite DMRG variance.")
     return DMRGResult(
         state=state,
+        solver=solver,
+        adaptive=adaptive,
+        bond_limits=tuple(limits),
+        cutoffs=tuple(cutoffs),
+        local_tolerances=tuple(tolerances),
+        iteration_history=tuple(iterations),
         krylov_dim=krylov_dim,
         svd_driver=svd_driver,
         split_counts=split_counts,

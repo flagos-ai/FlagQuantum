@@ -47,7 +47,7 @@ before interpreting a low energy as a ground-state estimate.
 Use `initial_state=result.state` to continue from a private copy with the
 same device and precision. The new cap must accommodate its bonds. By default
 a seeded random product state is used. The first forward pass perturbs the
-local Lanczos seeds to explore directions outside an invariant starting
+local solver seeds to explore directions outside an invariant starting
 subspace. This solver does not preserve a chosen symmetry sector.
 
 Supported inputs are real, static Pauli sums with identity, one-site and
@@ -93,6 +93,13 @@ of the smaller Gram matrix. This can speed up large bond splits on devices
 with high FP64 throughput. It can also increase temporary memory or take
 longer than the default. Compare both settings on the same device.
 
+Use `svd_driver="auto"` to select FP64 Gram for square complex64 split
+matrices of side 4096 through 8192 on NVIDIA A800 GPUs. Other devices,
+including H800, and other shapes and precisions use the standard driver.
+The policy uses the actual split shape. A large requested bond alone
+does not activate it. This is a fixed heuristic based on the measured
+endpoints. It does not profile the device or reserve workspace.
+
 The Gram path retains the complete spectrum for cutoff selection and
 discarded weight, but forms projected factors only up to the bond cap.
 Forming a Gram matrix squares the condition number. Small singular values
@@ -113,7 +120,7 @@ python -m benchmarks.runners.tn.benchmark_dmrg --device cuda --model heisenberg 
 
 ## Bound Lanczos memory
 
-The default `krylov_dim=None` keeps one fully reorthogonalized basis. For a
+With `solver="lanczos"`, the default `krylov_dim=None` keeps one fully reorthogonalized basis. For a
 two-site window with external bond dimensions L and R, each complex64
 vector uses `4 * L * R * 8` bytes. At L = R = 4096 this is 512 MiB per
 vector, or 32 GiB for a 64-vector basis. The operator, environments, SVD,
@@ -148,6 +155,54 @@ the square split at bond 4096. Automatic selection and batched limits
 are unchanged. Inspect `split_counts` and compare with `gesvd` on the
 target device. The Gram route may need more workspace.
 
+## Choose a local solver and sweep schedule
+
+The default solver remains `"lanczos"`. Both alternatives use up to
+16 basis vectors unless you set `krylov_dim`. All solvers check the actual
+Ritz vector before reporting convergence. Each solve has its own
+`max_iterations` budget. Verification actions are additional work.
+
+| Solver | Restart and storage | When to try it |
+| --- | --- | --- |
+| `lanczos` | Restarts from one vector only when a cap is supplied | Reference behavior |
+| `thick_restart` | Keeps the lowest two Ritz vectors at capacity, or one with a two-vector cap | Closely spaced low energies with a limited basis |
+| `davidson` | Retains Ritz vectors and their operator images, using roughly twice the basis memory | A useful diagonal approximation to the local Hamiltonian |
+
+Thick-restart Lanczos uses the complex128 verification residual to restart
+near the complex64 precision limit. This can correct a misleadingly small
+projected residual. Verification also costs time. Davidson contracts the
+diagonal directly from the two MPO cores and their environments. It
+regularizes small denominators and uses the raw residual when the
+preconditioned direction lies in the current subspace.
+
+With `adaptive=True`, the initial cap is the larger of eight and the input
+bond, bounded by `max_bond`. During warm-up the cutoff and local tolerance
+are at least 1e-7 and 1e-5 respectively. If the cap is reached and the
+sweep discards more than `cutoff ** 2` in total weight, the next cap doubles
+up to the requested maximum. Otherwise the next sweep uses the requested
+settings directly. The last two scheduled sweeps always use those settings.
+Convergence requires two consecutive sweeps at the requested settings.
+An input already at the cap skips warm-up. Leave adaptation off if zero
+cutoff must hold from the first split.
+
+```python
+import flagquantum as fq
+from flagquantum.algorithms import transverse_field_ising
+
+r = fq.experimental.simulation.run_dmrg(
+    transverse_field_ising(12, field=0.7), n_qubits=12, max_bond=64,
+    solver="davidson", adaptive=True, local_tolerance=1e-9,
+)
+print(r.converged, round(r.energy, 8))
+print(r.bond_limits, r.cutoffs, r.local_tolerances, r.iteration_history)
+```
+
+Each history contains one entry per sweep. Iterations sum the local solver
+steps across both directions. The energy readout closes the cached right
+environment after the return pass. The final variance still uses an
+independent QR contraction. Check `r.state.max_bond` for the final bond.
+`r.maximum_bond_dimension` includes the initial state and intermediate peaks.
+
 ## Reproduce large-bond measurements
 
 Run the following commands in a source checkout on one CUDA device with
@@ -163,6 +218,16 @@ divided by the square root of its rank.
 
 ```sh
 python -m benchmarks.runners.tn.dmrg_window --device cuda --bond 2048 --iterations 64 --krylov-dim 16 --svd-driver gram_eigh_fp64 --output /tmp/window.json
+```
+
+For a stricter two-site check with verified restarts, run the following
+command on one GPU. The solver stage includes binding the local action and
+is keyed by solver name. A converged window measures one local eigenproblem.
+The global stopping test requires complete sweeps.
+
+```sh
+python -m benchmarks.runners.tn.dmrg_window --device cuda --bond 4096 --solver thick_restart --iterations 224 --krylov-dim 24 --local-tolerance 1e-6 --svd-driver auto --output /tmp/thick.json
+python -m benchmarks.runners.tn.benchmark_dmrg --device cuda --model tfim --sites 26 --bond 4096 --solver davidson --adaptive --iterations 96 --krylov-dim 16 --local-tolerance 1e-9 --precision complex128 --sweeps 10 --output /tmp/adaptive.json
 ```
 
 To time an entire sweep, initialize independent random isometries with
