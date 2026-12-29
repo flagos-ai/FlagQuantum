@@ -446,87 +446,10 @@ def _extend_host_route(
 def _grouped_search(
     graph: _Dependencies, swap_budget: int
 ) -> tuple[_State | None, int | None]:
-    """Return the route and the first larger budget that could change the beam."""
-    n = graph.ir.n_wires
-    uses = graph.uses
-    blocked = graph.blocked
-    width = _WIDTH
-    next_budget = None
-    beam = graph.grouped
-    # Each round must release at least one rank qubit. Bound the
-    # depth by the incumbent route as well as the planning budget.
-    for _ in range(min(8, swap_budget)):
-        choices = {}
-        for state in beam:
-            if not state.remaining:
-                return state, next_budget
-            heads = [blocked(w, state.remaining) for w in range(n)]
-            incoming = tuple(w for w in state.ranks if heads[w])
-            spent = 0
-            ancestor = state.parent
-            while ancestor is not None:
-                spent += 1
-                ancestor = ancestor.parent
-            # Every new rank qubit with pending gates will need to
-            # come back at least once before the program ends.
-            available = [w for w in range(n) if w not in state.ranks]
-            # Prefer finished qubits that just arrived in the leading
-            # local slots. Evicting them keeps the next send contiguous.
-            previous = state.parent
-            if previous is not None:
-                while (
-                    previous.parent and previous.parent.remaining == previous.remaining
-                ):
-                    previous = previous.parent
-                available.sort(key=lambda w: w not in previous.ranks)
-            done = [w for w in available if not heads[w]][: len(incoming)]
-            need = len(incoming) - len(done)
-            required = spent + len(incoming) + need
-            if required > swap_budget:
-                if next_budget is None or required < next_budget:
-                    next_budget = required
-                continue
-            pool = nsmallest(
-                width,
-                (w for w in available if heads[w]),
-                key=lambda w: heads[w].bit_count(),
-            )
-            origin = state
-            while origin.parent:
-                origin = origin.parent
-            for extra in combinations(pool, need):
-                remaining = 0
-                for w in extra:
-                    remaining |= heads[w]
-                if remaining == state.remaining:
-                    continue
-                outgoing = (*done, *extra)
-                if not remaining:
-                    return _advance(state, incoming, outgoing, remaining), next_budget
-                ranks = tuple(
-                    sorted((*[w for w in state.ranks if not heads[w]], *outgoing))
-                )
-                key = (remaining, ranks)
-                if key in choices:
-                    continue
-                # All still-active evictions must return. Rank against the
-                # original slots before constructing parent chains.
-                packed = sum(bool(uses[w] & remaining) for w in origin.ranks)
-                priority = (
-                    need,
-                    packed,
-                    remaining.bit_count(),
-                    -(remaining & -remaining).bit_length(),
-                    ranks,
-                )
-                choices[key] = (priority, state, incoming, outgoing, remaining)
-        beam = [
-            _advance(state, incoming, outgoing, mask)
-            for _, state, incoming, outgoing, mask in nsmallest(
-                width, choices.values(), key=lambda item: item[0]
-            )
-        ]
-    return None, next_budget
+    """Return the grouped route and its next budget from the cut planner."""
+    from .cuts import _grouped_search as search
+
+    return search(graph, swap_budget)
 
 
 def _search(
