@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from flagquantum._register import Register, RegisterLayout, register_layout
 from flagquantum.core.ir.state_space import ProductStateSpace
@@ -142,7 +142,7 @@ class DQME:
     max_bond: int | None = None
     cutoff: float | None = None
     shard_hierarchy: bool = False
-    gradient_checkpointing: bool = False
+    gradient_checkpointing: bool | Literal["auto"] = False
     cuda_graph: bool = False
     integrator: str | None = None
     solve_tolerance: float | None = None
@@ -160,8 +160,11 @@ class DQME:
             raise ValueError("cuda_graph requires direct DQME")
         if type(self.shard_hierarchy) is not bool:
             raise TypeError("shard_hierarchy must be boolean")
-        if type(self.gradient_checkpointing) is not bool:
-            raise TypeError("gradient_checkpointing must be boolean")
+        if type(self.gradient_checkpointing) is not bool and not (
+            isinstance(self.gradient_checkpointing, str)
+            and self.gradient_checkpointing == "auto"
+        ):
+            raise TypeError("gradient_checkpointing must be boolean or 'auto'")
         if self.gradient_checkpointing and (
             not self.shard_hierarchy or self.cuda_graph
         ):

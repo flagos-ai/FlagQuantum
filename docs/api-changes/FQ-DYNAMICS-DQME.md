@@ -153,3 +153,9 @@ For sharded eager training, opt into `gradient_checkpointing=True` on all
 ranks to trade retained RK intermediates for one extra forward exchange
 per stage during backward. The default is off. This option is independent
 of saving a hierarchy for later continuation.
+
+Sharded training also accepts `gradient_checkpointing="auto"`. Supply
+`ExecutionOptions.memory_limit_bytes` per rank to select how many initial
+intervals to recompute. With no budget it defaults to zero. Inspect
+`checkpoint_intervals` for the agreed count. The budget estimate excludes
+temporary workspace and does not impose an allocator limit.

@@ -100,11 +100,7 @@ class DQMEPlan:
 
             return self.state_bytes + mpo_bytes(self.problem)
         if self.shard is not None:
-            part = self.shard.part
-            count, edges = part.domain.total, part.domain.edges
-            return count * (
-                self.shard.block_bytes + self.problem.initial.element_size()
-            ) + sum(map(len, edges)) * (16 + 3 * self.problem.initial.element_size())
+            return self.shard.minimum_bytes
         if not self.problem.couplings:
             return self.state_bytes
         size = self.problem.initial.element_size()

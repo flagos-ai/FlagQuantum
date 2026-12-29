@@ -108,6 +108,9 @@ def main() -> None:
                 payload["dqme_checkpointed"] = check_step(
                     reduced.device, checkpointing=True
                 )
+                adaptive = check_step(reduced.device, checkpointing="auto")
+                assert 0 < adaptive["plan"]["checkpoint_intervals"] < 3
+                payload["dqme_adaptive"] = adaptive
             payload["tn_training"] = measure_distributed_training(reduced.device)
             payload["tn_slices"] = measure_slices(reduced.device, distributed=True)
     finally:

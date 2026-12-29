@@ -2,14 +2,14 @@
 
 Run torchrun --standalone --nproc-per-node=2 -m examples.simulation.dqme_training
 and append --cuda for NCCL or --checkpoint for interval recomputation.
-The two flags may be combined.
+Use --auto instead of --checkpoint for budget-based selection on a small grid.
 """
 
 from __future__ import annotations
 
 import json
 import sys
-from typing import Any
+from typing import Any, Literal
 
 import torch
 
@@ -19,7 +19,7 @@ d = fq.dynamics
 
 
 def solve(
-    parameters: torch.Tensor, shard: bool, checkpointing: bool = False
+    parameters: torch.Tensor, shard: bool, checkpointing: bool | Literal["auto"] = False
 ) -> tuple[torch.Tensor, dict[str, Any]]:
     angle, bias, coupling, eta, decay, jump = parameters.unbind()
     x = parameters.new_tensor([[0, 1], [1, 0]])
@@ -42,14 +42,18 @@ def solve(
         initial_state=initial,
         times=[0.0, 0.02, 0.07, 0.12],
         options=fq.ExecutionOptions(
-            device=str(parameters.device), require_gradients=parameters.requires_grad
+            device=str(parameters.device),
+            require_gradients=parameters.requires_grad,
+            memory_limit_bytes=96 * 1024 if checkpointing == "auto" else None,
         ),
     )
     rho = result.density_matrices
     return rho[:, 0, 1].real.sum() + rho[-1, 1, 1].real, result.plan.to_dict()
 
 
-def check_step(device: torch.device, checkpointing: bool = False) -> dict[str, Any]:
+def check_step(
+    device: torch.device, checkpointing: bool | Literal["auto"] = False
+) -> dict[str, Any]:
     """Participate on every rank of an existing distributed scope."""
     base = torch.tensor([0.31, 0.45, 0.8, 0.12, 0.9, 0.15], dtype=torch.float64)
     reference = base.clone().requires_grad_()
@@ -92,5 +96,11 @@ if __name__ == "__main__":
         device="cuda" if cuda else "cpu", backend="nccl" if cuda else "gloo"
     ) as ctx:
         print(
-            json.dumps(check_step(ctx.device, "--checkpoint" in sys.argv)), flush=True
+            json.dumps(
+                check_step(
+                    ctx.device,
+                    "auto" if "--auto" in sys.argv else "--checkpoint" in sys.argv,
+                )
+            ),
+            flush=True,
         )

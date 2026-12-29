@@ -5,13 +5,14 @@ from __future__ import annotations
 import hashlib
 from collections.abc import Callable
 from dataclasses import dataclass, replace
-from typing import Any
+from typing import Any, Literal
 
 import torch
 import torch.distributed as dist
 
 from flagquantum.errors import CapabilityError, PlanningError
 from flagquantum.simulation.dynamics.dqme.evolution import Problem
+from flagquantum.simulation.dynamics.dqme.generator import can_fuse
 from flagquantum.simulation.dynamics.dqme.shard import (
     Partition,
     evolve_local,
@@ -39,11 +40,22 @@ class Shard:
     block_bytes: int
     samples: int
     differentiable: bool
-    checkpointing: bool
+    checkpoint_intervals: int
+    interval_bytes: int
+    scalar_bytes: int
+    fused_bytes: int
 
     @property
     def local_bytes(self) -> int:
         return self.part.size * self.block_bytes
+
+    @property
+    def minimum_bytes(self) -> int:
+        return (
+            _storage(self.part, self.block_bytes, self.scalar_bytes)
+            + self.fused_bytes
+            + max(0, self.checkpoint_intervals - 1) * self.local_bytes
+        )
 
     def summary(self, *, cuda_graph: bool) -> dict[str, Any]:
         c = self.context
@@ -62,12 +74,14 @@ class Shard:
             local_state_bytes=self.local_bytes,
             halo_bytes=sum(p.incoming) * self.block_bytes,
             halo_exchange="async_overlap_local_generator",
+            coupling_kernel="triton_csr" if self.fused_bytes else "torch_index_add",
+            coupling_csr_bytes=self.fused_bytes,
             gradient_mode="first_order" if self.differentiable else "disabled",
-            gradient_checkpointing=self.checkpointing and self.differentiable,
+            gradient_checkpointing=self.checkpoint_intervals > 0,
+            checkpoint_intervals=self.checkpoint_intervals,
+            estimated_saved_bytes_per_interval=self.interval_bytes,
             communication=dict(
-                recompute_exchanges=(
-                    calls if self.checkpointing and self.differentiable else 0
-                ),
+                recompute_exchanges=self.checkpoint_intervals * stages,
                 backward_exchanges=calls if self.differentiable else 0,
                 backward_send_bytes=(
                     calls * sum(p.incoming) * self.block_bytes
@@ -93,7 +107,18 @@ class Shard:
         )
 
 
-def prepare(p: Problem, budget: int | None, checkpointing: bool) -> Shard:
+def _checkpoint_count(intervals: int, available: int, boundary: int, saved: int) -> int:
+    """Retain the largest eager suffix that fits after reserving replay space."""
+    if intervals * saved <= available:
+        return 0
+    # Recompute a prefix so the eager suffix is freed first in backward.
+    room = available - intervals * boundary - saved
+    return max(0, intervals - max(0, room) // max(1, saved - boundary))
+
+
+def prepare(
+    p: Problem, budget: int | None, checkpointing: bool | Literal["auto"]
+) -> Shard:
     ctx = scope()
     block_bytes = p.initial.numel() * p.initial.element_size()
     # Reject impossible allocations before enumerating the hierarchy graph.
@@ -102,7 +127,59 @@ def prepare(p: Problem, budget: int | None, checkpointing: bool) -> Shard:
     stop = ((ctx.rank + 1) * n + ctx.world_size - 1) // ctx.world_size
     check_memory(ctx, (stop - start) * block_bytes, budget)
     local = partition(p, ctx.rank, ctx.world_size)
-    return Shard(ctx, local, block_bytes, len(p.times), _live(p), checkpointing)
+    live = _live(p)
+    intervals = len(p.times) - 1
+    boundary = local.size * block_bytes
+    edges = sum(map(len, local.domain.edges))
+    # Allow for state and derivative, the extended input and both operator
+    # products per group, and four edge buffers (three gathers and a
+    # weighted source). Workspace and allocator overhead are not bounded.
+    stages = 4 * SUBSTEPS_PER_INTERVAL
+    saved = (
+        stages
+        * block_bytes
+        * (
+            2 * local.size
+            + 3 * len(local.domain.edges) * local.domain.total
+            + 4 * edges
+        )
+    )
+    count = intervals if live and checkpointing is True else 0
+    if live and checkpointing == "auto" and budget is not None:
+        fixed = _storage(local, block_bytes, p.initial.element_size())
+        count = _checkpoint_count(intervals, budget - fixed, boundary, saved)
+    # All ranks participate even when budgets, flags or gradient inputs differ.
+    # Reject incompatible modes together before the first variable exchange.
+    mode = 2 if checkpointing == "auto" else int(checkpointing)
+    request = torch.tensor([count, mode, -mode], device=ctx.device, dtype=torch.int64)
+    dist.all_reduce(request, op=dist.ReduceOp.MAX, group=ctx.process_group)
+    count, high, negative_low = request.tolist()
+    if high != -negative_low:
+        raise ValueError("all ranks must use identical gradient_checkpointing")
+    fused_bytes = 0
+    if can_fuse(p.initial, local.domain, live):
+        # Each owned endpoint receives a source and two complex weights.
+        directed = int((local.domain.edges[0][:, :2] < local.size).sum())
+        fused_bytes = 8 * (local.size + 1) + directed * (
+            8 + 2 * p.initial.element_size()
+        )
+    return Shard(
+        ctx,
+        local,
+        block_bytes,
+        len(p.times),
+        live,
+        count,
+        saved if live else 0,
+        p.initial.element_size(),
+        fused_bytes,
+    )
+
+
+def _storage(part: Partition, block: int, scalar: int) -> int:
+    return part.domain.total * (block + scalar) + sum(map(len, part.domain.edges)) * (
+        16 + 3 * scalar
+    )
 
 
 def _live(p: Problem) -> bool:
@@ -123,7 +200,7 @@ def check_memory(c: TorchDistributedContext, amount: int, budget: int | None) ->
 
 
 def _verify(
-    p: Problem, c: TorchDistributedContext, cuda_graph: bool, checkpointing: bool
+    p: Problem, c: TorchDistributedContext, cuda_graph: bool, checkpointing: int
 ) -> None:
     """Check identical physical inputs before variable-size collectives."""
     digest = hashlib.sha256(
@@ -174,7 +251,7 @@ def run_shard(p: Problem, shard: Shard, *, cuda_graph: bool) -> torch.Tensor:
         )
     from .graph import capture_interval
 
-    _verify(p, ctx, cuda_graph, shard.checkpointing)
+    _verify(p, ctx, cuda_graph, shard.checkpoint_intervals)
     differentiable = _live(p)
     if differentiable:
         if cuda_graph:
@@ -216,7 +293,7 @@ def run_shard(p: Problem, shard: Shard, *, cuda_graph: bool) -> torch.Tensor:
         part,
         exchange,
         capture=capture_interval if cuda_graph else None,
-        checkpointing=shard.checkpointing and differentiable,
+        checkpoint_intervals=shard.checkpoint_intervals if differentiable else 0,
     )
     valid = finite.to(torch.int32)
     dist.all_reduce(valid, op=dist.ReduceOp.MIN, group=group)

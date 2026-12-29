@@ -391,6 +391,17 @@ reverse exchanges. Storage still grows with the number of intervals.
 This does not create a restart file. Try the training example with
 `--checkpoint` and compare peak memory and step time on your model.
 
+Use `gradient_checkpointing="auto"` with
+`fq.ExecutionOptions(require_gradients=True, memory_limit_bytes=512 * 2**20)`
+to let each shard estimate how many intervals need replay. The group takes
+the largest request. It checkpoints a prefix and keeps the suffix eager so
+backward frees the suffix before replay starts. Without a budget, auto
+keeps all intervals eager. Inspect `checkpoint_intervals` and
+`estimated_saved_bytes_per_interval` in the plan. The estimate counts
+RK states, operator products and gathered edge tensors. It cannot guarantee
+a hard peak limit for workspaces or allocations outside the solver.
+Run the training example with `--auto` for a small 96 KiB example.
+
 For a fixed two-qubit model with ten bath modes, compare single-device
 and sharded forward dynamics on two visible GPUs with
 
@@ -408,3 +419,14 @@ packing, computation and wait time due to load imbalance. The benchmark
 checks physical trajectories against the single-device solver at the same
 tier and step size, with absolute tolerance 1e-11. It does not test
 convergence to the infinite hierarchy or distributed gradients.
+
+### Sharded coupling dispatch
+
+For CUDA inference with one interaction, one initial state, dimension two
+or four and at least 1024 owned blocks, the solver can use the optional
+Triton coupling kernel. It groups both directions by owned output row in
+compressed sparse row (CSR) order. One warp gathers and weights neighboring
+blocks and writes the accumulated derivative without edge-sized matrix
+temporaries. Other shapes, training and environments without Triton retain
+the PyTorch path. Inspect `coupling_kernel` and `coupling_csr_bytes` on
+each rank to check dispatch and the additional stored adjacency cost.

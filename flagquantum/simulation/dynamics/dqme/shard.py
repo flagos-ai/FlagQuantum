@@ -134,7 +134,7 @@ def evolve_local(
     exchange: Callable[[torch.Tensor], Callable[[], torch.Tensor]],
     *,
     capture: Capture | None = None,
-    checkpointing: bool = False,
+    checkpoint_intervals: int = 0,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """Integrate owned rows only. Boundary data are refreshed at every RK stage."""
     gen = Generator(
@@ -176,8 +176,8 @@ def evolve_local(
         else step
     )
     physical = [state[0].clone()]
-    for dt in intervals:
-        if checkpointing:
+    for index, dt in enumerate(intervals):
+        if index < checkpoint_intervals:
             from torch.utils.checkpoint import checkpoint, set_checkpoint_early_stop
 
             # Replay every collective on every rank, even if only a subset

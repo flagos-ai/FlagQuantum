@@ -219,7 +219,7 @@ def test_interval_checkpoint_replays_all_stages_and_retains_less():
     problem = plan().problem
     part = partition(problem, 0, 1)
 
-    def evaluate(checkpointing):
+    def evaluate(count):
         initial = problem.initial.detach().requires_grad_()
         calls = []
         saved = []
@@ -237,16 +237,74 @@ def test_interval_checkpoint_replays_all_stages_and_retains_less():
                 replace(problem, initial=initial),
                 part,
                 exchange,
-                checkpointing=checkpointing,
+                checkpoint_intervals=count,
             )
         assert valid
         forward = len(calls)
         (gradient,) = torch.autograd.grad(states[-1, 0, 0].real, initial)
-        assert len(calls) == forward * (2 if checkpointing else 1)
+        assert len(calls) == forward + count * (forward // (len(problem.times) - 1))
         return states.detach(), gradient, sum(saved)
 
-    expected, grad, baseline = evaluate(False)
-    actual, replay_grad, retained = evaluate(True)
+    expected, grad, baseline = evaluate(0)
+    actual, replay_grad, retained = evaluate(len(problem.times) - 1)
     torch.testing.assert_close(actual, expected)
     torch.testing.assert_close(replay_grad, grad)
-    assert retained < baseline
+    partial, partial_grad, middle = evaluate(1)
+    torch.testing.assert_close(partial, expected)
+    torch.testing.assert_close(partial_grad, grad)
+    assert retained < middle < baseline
+
+
+def test_checkpoint_budget_policy():
+    from flagquantum.runtime.evolution.sharded import _checkpoint_count
+
+    assert _checkpoint_count(10, 1000, 10, 100) == 0
+    assert _checkpoint_count(10, 650, 10, 100) == 5
+    assert _checkpoint_count(10, 100, 10, 100) == 10
+    assert _checkpoint_count(0, 0, 10, 100) == 0
+    assert d.DQME(max_tier=2, shard_hierarchy=True, gradient_checkpointing="auto")
+    with pytest.raises(TypeError, match="gradient_checkpointing"):
+        d.DQME(max_tier=2, shard_hierarchy=True, gradient_checkpointing="yes")
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
+@pytest.mark.parametrize("dimension", [2, 4])
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+@torch.no_grad()
+def test_fused_local_coupling_matches_index_add(dimension, dtype):
+    pytest.importorskip("triton")
+    if torch.version.cuda is None:
+        pytest.skip("requires NVIDIA CUDA")
+    from flagquantum.simulation.dynamics.dqme.generator import Domain
+
+    # An upper halo, repeated local destinations and a lower halo.
+    n = 1024
+    rows = torch.arange(n)
+    links = torch.stack((rows, rows.roll(1), rows % 2, rows % 3 + 1), dim=1)
+    links = torch.cat(
+        (torch.tensor([[0, n, 0, 2]]), links, torch.tensor([[n + 1, 1, 1, 1]]))
+    )
+    domain = Domain(n, n + 2, [links])
+    rng = torch.Generator(device="cuda").manual_seed(7)
+
+    def rand(*shape):
+        return torch.randn(*shape, device="cuda", dtype=dtype, generator=rng)
+
+    matrix = rand(dimension, dimension)
+    generator = Generator(
+        matrix,
+        (rand(dimension, dimension),),
+        (2,),
+        (rand(2), rand(2), rand(2)),
+        3,
+        (),
+        domain,
+    )
+    state = rand(n + 2, dimension, dimension)
+    generator.prepare_local(state[0])
+    assert generator.fused is not None
+    actual = generator(state)
+    generator.fused = None
+    expected = generator(state)
+    atol = 5e-5 if dtype == torch.complex64 else 1e-12
+    torch.testing.assert_close(actual, expected, atol=atol, rtol=0)
