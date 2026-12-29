@@ -466,22 +466,22 @@ def _trace_targets(
     return replace(plan, nodes=tuple(nodes), path=())
 
 
-def _bounded_chain(ir: CircuitIR) -> bool:
+def _bounded_chain(ir: CircuitIR, *, vectors: bool = False) -> bool:
     """Recognize full rotation rows alternating even and odd CX matchings.
 
-    The folded cone saves relatively few gates on an open chain, but each
-    spatial cut crosses at most five controls per side. Bound the schedule
-    as well so the reduced plan can use packed replay.
+    The folded cone saves relatively few gates on an open chain, but a pair of
+    open intervals can exchange vectors instead of dense matrices. Limit
+    deeper even rows to this case and bound the packed replay schedule.
     """
     width = ir.n_wires
     if width % 2 or len(ir.instructions) > _SWEEP_NODE_LIMIT:
         return False
     gates = iter(ir.instructions)
-    for layer in range(10):
+    for layer in range(16 if vectors else 10):
         for wire in range(width):
             op = next(gates, None)
             if op is None:
-                return wire == 0 and layer >= 6
+                return wire == 0 and layer >= 6 and (layer <= 10 or layer % 2 == 0)
             if op.wires != (wire,):
                 return False
         for wire in range(layer % 2, width - 1, 2):
@@ -581,7 +581,15 @@ def training_cone(source: Any, axes: _Axes, world_size: int) -> TrainingCone | N
     chain = False
     if folded and 5 * len(kept) > 4 * len(ir.instructions):
         chain = (
-            device.type == "cuda" and len(active) == ir.n_wires and _bounded_chain(ir)
+            device.type == "cuda"
+            and len(active) == ir.n_wires
+            and _bounded_chain(
+                ir,
+                vectors=world_size == 2
+                and global_z
+                and 64 <= ir.n_wires <= 128
+                and ir.n_wires % 4 == 0,
+            )
         )
         if not chain:
             return None

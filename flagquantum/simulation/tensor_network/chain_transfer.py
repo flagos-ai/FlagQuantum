@@ -48,7 +48,7 @@ class ChainTransfer:
         # unobserved odd sites are absent and have identically zero gradient.
         rows, rest = divmod(len(order) - len(z), n)
         d = rows + 1
-        if rest or d not in (6, 8, 10):
+        if rest or d not in (6, 8, 10, 12, 14, 16):
             return None
         slots = {pos: i for i, pos in enumerate(order)}
         if len(slots) != len(order):
@@ -173,6 +173,10 @@ def _boundary(a: torch.Tensor, meta: ChainTransfer, vector: bool) -> torch.Tenso
         sign = torch.cat([signs.expand(n // 2 - 1, 4), end[None]])[:, None, None]
     else:
         sign = signs
+    if vector and d > 10:
+        return _sweep_boundary(w, sign, last)
+    if d > 10:
+        raise ValueError("deep chain replay requires an open-end vector")
     count = meta.transfer_count
     if count < len(w):
         # Contract the internal control history on the ket before
@@ -215,6 +219,28 @@ def _boundary(a: torch.Tensor, meta: ChainTransfer, vector: bool) -> torch.Tenso
         head = t[0, 0]
         return head @ t[1] if len(t) == 2 else head
     return t[0]
+
+
+def _sweep_boundary(w: torch.Tensor, sign: torch.Tensor, last: bool) -> torch.Tensor:
+    """Apply the signed Kraus maps directly to one open boundary.
+
+    Each history has b amplitudes. Propagating a b by b environment
+    avoids the b**4 entries of each double-layer transfer. Reverse the
+    site order on the right interval. On the left, transpose without
+    conjugating because the final join is bilinear.
+    """
+    pairs, side, _, channels = w.shape
+    weights = sign.reshape(-1, channels).expand(pairs, channels)
+    maps = w.permute(0, 3, 1, 2)
+    if not last:
+        maps = maps.transpose(-1, -2)
+    maps = maps.contiguous()
+    edge = w.new_zeros((side, side))
+    edge[0, 0].fill_(1)
+    for i in reversed(range(pairs)) if last else range(pairs):
+        block = maps[i]
+        edge = ((block @ edge @ block.mH) * weights[i, :, None, None]).sum(0)
+    return edge.flatten()
 
 
 def transfer_pullback(

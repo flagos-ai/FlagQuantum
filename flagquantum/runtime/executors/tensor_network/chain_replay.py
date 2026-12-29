@@ -37,6 +37,7 @@ class _Interval:
     grid: _GridLayout
     rank: int
     world: int
+    local_world_size: int
     stream: int
     identity: str
     # Replay uses device pointers to the constant bit tables and angle
@@ -87,7 +88,11 @@ class ChainReplay:
             saved_tape_bytes=0,
             rematerialized_operation_count=0,
             peak_slice_tensor_bytes=max(
-                part.transfer.transfer_count * part.transfer.matrix_bytes,
+                (
+                    4 * pairs * self.payload_bytes
+                    if part.world == 2 and part.transfer.depth > 10
+                    else part.transfer.transfer_count * part.transfer.matrix_bytes
+                ),
                 part.world * self.payload_bytes,
             ),
             cuda_graph_replays=2,
@@ -101,7 +106,13 @@ class ChainReplay:
 
 
 def prepare_chain(
-    cone: TrainingCone, batch: _GridAngles | None, rank: int, world: int, group: Any
+    cone: TrainingCone,
+    batch: _GridAngles | None,
+    rank: int,
+    world: int,
+    group: Any,
+    *,
+    local_world_size: int,
 ) -> ChainReplay | None:
     device = cone.device
     if (
@@ -122,6 +133,7 @@ def prepare_chain(
         or item.grid is not batch.grid
         or item.rank != rank
         or item.world != world
+        or item.local_world_size != local_world_size
         or item.stream != stream
         or item.graphs.buffer.device != device
     ):
@@ -145,6 +157,7 @@ def prepare_chain(
                     batch.grid.order,
                     batch.grid.z,
                     world,
+                    local_world_size,
                 )
             ).encode()
         ).hexdigest()
@@ -171,7 +184,9 @@ def prepare_chain(
                 execute,
                 isolate_warmup=cuda_can_isolate_warmup(),
             )
-        item = _Interval(batch.grid, rank, world, stream, token, transfer, graphs)
+        item = _Interval(
+            batch.grid, rank, world, local_world_size, stream, token, transfer, graphs
+        )
         _cached.set(item)
     elif not _agree(item.identity, device, world, group):
         return None

@@ -95,3 +95,47 @@ def test_ordered_pair_cost_with_singletons_and_persistent_labels() -> None:
         final_outputs={2, 8},
     )
     assert score == (4 * 3 * 2 * 5 * 6 * 7, 3 * 2 * 5 * 7, (9, 5, 2, 8), (7, 3))
+
+
+def test_uncached_paths_skip_profile_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    from flagquantum.simulation.tensor_network import path_search
+
+    nodes = [TensorNetworkNode(torch.empty(3), (0,), str(i)) for i in range(2)]
+
+    def unexpected(*args: object, **kwargs: object) -> None:
+        raise AssertionError("uncached trials should not build a cache key")
+
+    monkeypatch.setattr(path_search, "_profile_cache_key", unexpected)
+    _, trial = _contract_nodes_greedy(
+        nodes, (), dry_run=True, random_state=random.Random(4)
+    )
+    _, replay = _contract_nodes_greedy(nodes, (), dry_run=True, replay_pairs=[(0, 1)])
+    assert trial == replay
+
+
+def test_seeded_trials_reuse_only_the_initial_frontier() -> None:
+    nodes = [
+        TensorNetworkNode(torch.empty(3, 3, 2), (i, (i + 1) % 64, 64 + i // 4), str(i))
+        for i in range(64)
+    ]
+    initial: list[_ConnectedPairs] = []
+    for seed in (13, 2, 13):
+        _, fresh = _contract_nodes_greedy(
+            nodes,
+            (),
+            dry_run=True,
+            objective="quality",
+            random_state=random.Random(seed),
+            random_pool_size=4,
+        )
+        _, reused = _contract_nodes_greedy(
+            nodes,
+            (),
+            dry_run=True,
+            objective="quality",
+            random_state=random.Random(seed),
+            random_pool_size=4,
+            initial_pairs=initial,
+        )
+        assert reused == fresh
+        assert len(initial) == 1 and len(initial[0].nodes) == len(nodes)

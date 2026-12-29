@@ -27,6 +27,9 @@ pytestmark = pytest.mark.unit
         (10, 1, 8),
         (10, 2, 12),
         (10, 1, 10),
+        (12, 2, 8),
+        (14, 2, 8),
+        (16, 2, 8),
     ],
 )
 @pytest.mark.parametrize("seed", [0, 283])
@@ -73,6 +76,12 @@ def test_unequal_rotation_families_and_reordered_angles(
         assert transfer.transfer_count == (
             (width + 2) // 4 if depth == 10 else width // 2
         )
+        if depth > 10:
+            with pytest.raises(ValueError, match="open-end vector"):
+                transfer.boundary(packed, vector=False)
+            blocks.append(transfer.boundary(packed, vector=True))
+            boundaries.append(transfer.boundary(packed, vector=True))
+            continue
         blocks.append(transfer.boundary(packed, vector=False))
         boundary = transfer.boundary(packed, vector=parts == 2)
         if parts == 2:
@@ -90,10 +99,13 @@ def test_unequal_rotation_families_and_reordered_angles(
         for rank, boundary in enumerate(boundaries)
     ]
     reduced_value = torch.stack(contributions).sum(0)
-    result = blocks[0][0]
-    for block in blocks[1:]:
-        result = result @ block
-    actual = result[0].real
+    if depth > 10:
+        actual = (blocks[0] @ blocks[1]).real
+    else:
+        result = blocks[0][0]
+        for block in blocks[1:]:
+            result = result @ block
+        actual = result[0].real
     torch.testing.assert_close(reduced_value[0], actual, rtol=1e-10, atol=1e-12)
     torch.testing.assert_close(
         reduced_value[1:],
@@ -126,6 +138,7 @@ def test_interval_rejects_changed_placement(
 
     group = object()
     chain = Mock()
+    chain.interval.local_world_size = 4
     chain.interval.world = 8 if mismatch == "world" else 4
     chain.interval.rank = 1 if mismatch == "rank" else 0
     chain.group = object() if mismatch == "group" else group
@@ -143,12 +156,16 @@ def test_interval_rejects_changed_placement(
     chain.run.assert_not_called()
 
 
-@pytest.mark.parametrize("world", [2, 4, 8])
+@pytest.mark.parametrize("world,local", [(2, 1), (2, 2), (4, 4), (8, 8)])
 @pytest.mark.parametrize(
     "cached,admitted", [(True, True), (False, True), (True, False), (False, False)]
 )
 def test_interval_binds_only_on_miss_or_fallback(
-    monkeypatch: pytest.MonkeyPatch, cached: bool, admitted: bool, world: int
+    monkeypatch: pytest.MonkeyPatch,
+    cached: bool,
+    admitted: bool,
+    world: int,
+    local: int,
 ) -> None:
     from unittest.mock import Mock
 
@@ -164,7 +181,7 @@ def test_interval_binds_only_on_miss_or_fallback(
     monkeypatch.setattr(dist, "is_initialized", lambda: True)
     monkeypatch.setattr(dist, "get_world_size", lambda group: world)
     monkeypatch.setattr(dist, "get_rank", lambda group: 0)
-    monkeypatch.setattr(placement, "resolve_local_world_size", lambda size: size)
+    monkeypatch.setattr(placement, "resolve_local_world_size", lambda size: local)
     monkeypatch.setattr(training, "_resolve_process_group", lambda group: group)
     monkeypatch.setattr(training, "_collective_backend", lambda group: "nccl")
     cone = Mock()
@@ -176,6 +193,7 @@ def test_interval_binds_only_on_miss_or_fallback(
     monkeypatch.setattr(training, "training_cone", Mock(return_value=cone))
     chain = Mock()
     chain.interval.rank = 0
+    chain.interval.local_world_size = local
     chain.interval.world = world
     chain.group = group
     chain.run.side_effect = ReachedReverseError
@@ -207,6 +225,7 @@ def test_boundary_payload_does_not_shrink_local_matrix_accounting(world: int) ->
     interval = Mock()
     interval.world = world
     interval.rank = 0
+    interval.transfer.depth = 10
     interval.transfer.width = 24
     interval.transfer.transfer_count = 6
     interval.transfer.matrix_bytes = 256 * 256 * 16

@@ -282,7 +282,7 @@ def test_traced_cx_targets_preserve_complex_pullback(
         _last_rotations.reset(token)
 
 
-@pytest.mark.parametrize("depth", [6, 7, 8, 9, 10])
+@pytest.mark.parametrize("depth", [6, 7, 8, 9, 10, 12, 14, 16])
 def test_bounded_chain_requires_complete_alternating_matchings(
     depth: int, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -299,15 +299,20 @@ def test_bounded_chain_requires_complete_alternating_matchings(
         for i in range(layer % 2, width - 1, 2):
             c.cx(i, i + 1)
     ir = ensure_circuit_ir(c)
-    assert cones._bounded_chain(ir)
-    assert not cones._bounded_chain(replace(ir, instructions=ir.instructions[:-1]))
+    assert cones._bounded_chain(ir) == (depth <= 10)
+    assert cones._bounded_chain(ir, vectors=True)
+    assert not cones._bounded_chain(
+        replace(ir, instructions=ir.instructions[:-1]), vectors=True
+    )
     instructions = list(ir.instructions)
     instructions[width] = replace(instructions[width], wires=(0, 2))
-    assert not cones._bounded_chain(replace(ir, instructions=tuple(instructions)))
+    assert not cones._bounded_chain(
+        replace(ir, instructions=tuple(instructions)), vectors=True
+    )
     c.cx(0, width - 1)
-    assert not cones._bounded_chain(ensure_circuit_ir(c))
+    assert not cones._bounded_chain(ensure_circuit_ir(c), vectors=True)
     monkeypatch.setattr(cones, "_SWEEP_NODE_LIMIT", len(ir.instructions) - 1)
-    assert not cones._bounded_chain(ir)
+    assert not cones._bounded_chain(ir, vectors=True)
 
 
 def test_prepared_chain_rebinds_crossing_controls_and_gradients() -> None:

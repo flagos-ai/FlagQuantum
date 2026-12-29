@@ -278,11 +278,12 @@ def _execute_validated_sliced_reverse(
         if (
             interval.world != world_size
             or interval.rank != rank
-            or local_world_size != world_size
+            or interval.local_world_size != local_world_size
+            or (local_world_size != world_size and world_size != 2)
             or _chain_replay.group is not process_group
         ):
             raise RuntimeError("TN interval placement does not match the process group")
-        node_count = 1
+        node_count = _placement.resolve_node_count(world_size, local_world_size)
         identity = interval.identity
         local_count = 1
     else:

@@ -231,6 +231,7 @@ def _contract_nodes_greedy(
     random_state: random.Random | None = None,
     random_pool_size: int = 1,
     replay_pairs: Sequence[tuple[int, int]] | None = None,
+    initial_pairs: list[_ConnectedPairs] | None = None,
 ) -> tuple[torch.Tensor, tuple[PairContractionStep, ...]]: ...
 
 
@@ -244,6 +245,7 @@ def _contract_nodes_greedy(
     random_state: random.Random | None = None,
     random_pool_size: int = 1,
     replay_pairs: Sequence[tuple[int, int]] | None = None,
+    initial_pairs: list[_ConnectedPairs] | None = None,
 ) -> tuple[_SearchTensor, tuple[PairContractionStep, ...]]: ...
 
 
@@ -256,25 +258,27 @@ def _contract_nodes_greedy(
     random_state: random.Random | None = None,
     random_pool_size: int = 1,
     replay_pairs: Sequence[tuple[int, int]] | None = None,
+    initial_pairs: list[_ConnectedPairs] | None = None,
 ) -> tuple[_SearchTensor, tuple[PairContractionStep, ...]]:
     if objective not in {"balanced", "memory", "quality", "treewidth"}:
         raise ValueError(
             "objective must be 'balanced', 'memory', 'quality', or 'treewidth'."
         )
-    path_key = _profile_cache_key(
-        nodes,
-        output_labels,
-        strategy=f"execute_{objective}",
-        max_intermediate_size=None,
-        max_intermediate_bytes=None,
-        sliced_labels=None,
-        beam_width=0,
-    )
-    cached_path = (
-        None
-        if random_state is not None or replay_pairs is not None
-        else _CONTRACTION_PATH_CACHE.get(path_key)
-    )
+    # Seeded trials and explicit replay never read or publish this cache.
+    # Avoid traversing every tensor shape and retaining an unused path.
+    path_key = None
+    cached_path = None
+    if random_state is None and replay_pairs is None:
+        path_key = _profile_cache_key(
+            nodes,
+            output_labels,
+            strategy=f"execute_{objective}",
+            max_intermediate_size=None,
+            max_intermediate_bytes=None,
+            sliced_labels=None,
+            beam_width=0,
+        )
+        cached_path = _CONTRACTION_PATH_CACHE.get(path_key)
     if replay_pairs is not None and (
         not dry_run or len(replay_pairs) != len(nodes) - 1
     ):
@@ -294,6 +298,7 @@ def _contract_nodes_greedy(
         )
         and len(active) > 1
     ):
+        assert path_key is not None
         stages = _CONTRACTION_STAGE_CACHE.get(path_key)
         if stages is None:
             stages = _compile_contraction_stages(nodes, cached_path)
@@ -323,7 +328,16 @@ def _contract_nodes_greedy(
         and all(len(node.labels) == len(set(node.labels)) for node in active)
         and all(dims[k] == 1 or n <= 8 for k, n in counts.items())
     ):
-        frontier = _ConnectedPairs(active, dims, counts, final_outputs, objective)
+        if initial_pairs is None:
+            frontier = _ConnectedPairs(active, dims, counts, final_outputs, objective)
+        else:
+            if not initial_pairs:
+                initial_pairs.append(
+                    _ConnectedPairs(
+                        active, dims, counts.copy(), final_outputs, objective
+                    )
+                )
+            frontier = initial_pairs[0].fork(counts)
     while len(active) > 1:
         selected = (
             frontier.choose(random_state, random_pool_size)
@@ -363,7 +377,7 @@ def _contract_nodes_greedy(
                 random_state=random_state,
                 random_pool_size=random_pool_size,
             )
-        if cached_path is None and replay_pairs is None:
+        if cached_path is None and path_key is not None:
             planned_path.append((left_idx, right_idx, pair_outputs))
         left = active[left_idx]
         right = active[right_idx]
@@ -422,7 +436,7 @@ def _contract_nodes_greedy(
         if frontier is not None:
             frontier.update(left_idx, right_idx, new_node)
         step_index += 1
-    if cached_path is None and random_state is None and replay_pairs is None:
+    if cached_path is None and path_key is not None:
         _CONTRACTION_PATH_CACHE[path_key] = tuple(planned_path)
     final = active[0]
     return _reorder_final_tensor(final, output_labels, dry_run=dry_run), tuple(steps)
@@ -532,6 +546,9 @@ def _contract_nodes_quality_multistart(
         objective="treewidth" if len(nodes) >= 64 else "quality",
     )
     candidates = [baseline]
+    # Only the random draws change between quality trials. Never share
+    # a frontier with the treewidth baseline or another network.
+    initial_pairs: list[_ConnectedPairs] | None = [] if repeats > 1 else None
     for repeat in range(repeats):
         _, steps = _contract_nodes_greedy(
             nodes,
@@ -539,6 +556,7 @@ def _contract_nodes_quality_multistart(
             dry_run=True,
             objective="quality",
             random_state=random.Random(int(seed) + repeat),
+            initial_pairs=initial_pairs,
             random_pool_size=random_pool_size,
         )
         candidates.append(steps)

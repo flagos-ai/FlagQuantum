@@ -6,6 +6,7 @@ import heapq
 import random
 from bisect import bisect_left
 from collections.abc import Iterable, Mapping, Sequence
+from copy import copy
 from math import prod
 from typing import NamedTuple, Protocol, SupportsInt
 
@@ -101,6 +102,17 @@ class _ConnectedPairs:
         for node in nodes:
             self._append(node)
         self.heap_limit = 3 * max(len(nodes), len(self.heap))
+
+    def fork(self, counts: Mapping[int, int]) -> _ConnectedPairs:
+        """Start a trial with its own label counts, owners and live pairs."""
+        trial = copy(self)
+        trial.counts = counts
+        trial.ids = self.ids.copy()
+        # A merge replaces whole size records. Their label sets are read only.
+        trial.nodes = self.nodes.copy()
+        trial.owners = {k: owners.copy() for k, owners in self.owners.items()}
+        trial.heap = self.heap.copy()
+        return trial
 
     def _append(self, node: _Labeled) -> None:
         right = self.next_id

@@ -479,7 +479,7 @@ def train_distributed_tensor_network(
         and not x
         and not y
         and z == tuple(range(cone.program.n_wires))
-        and node_count == 1
+        and (node_count == 1 or (node_count == 2 and world_size == 2))
         and world_size in (2, 4, 8)
         and 64 <= cone.program.n_wires <= 256
         and cone.program.n_wires % (2 * world_size) == 0
@@ -520,6 +520,7 @@ def train_distributed_tensor_network(
             rank,
             world_size,
             process_group,
+            local_world_size=local_world_size,
         )
     cached_slicing = (
         cached_stage_slicing(batch.grid, rank, world_size, batch.indices.device)
@@ -789,9 +790,9 @@ def train_distributed_tensor_network(
                     boundary_collective_seconds=chain.seconds(),
                 )
             if stages is not None:
-                step_records[-1]["reverse"][
-                    "stage_collective_seconds"
-                ] = stages.seconds()
+                step_records[-1]["reverse"]["stage_collective_seconds"] = (
+                    stages.seconds()
+                )
                 step_records[-1]["reverse"]["stage_payload_bytes"] = sum(
                     t.nbytes for t in stages.graphs.boundaries
                 )
@@ -881,13 +882,17 @@ def train_distributed_tensor_network(
         task_plan_identity=(
             chain.interval.identity
             if chain
-            else stages.identity if stages else tasks.identity
+            else stages.identity
+            if stages
+            else tasks.identity
         ),
         slice_tasks=sum(tasks_by_rank.values()),
         slice_labels=(
             ()
             if chain
-            else stages.cuts.groups[-1] if stages else tuple(slicing.sliced_labels)
+            else stages.cuts.groups[-1]
+            if stages
+            else tuple(slicing.sliced_labels)
         ),
         tasks_by_rank=tasks_by_rank,
         local_memory_bytes_by_rank=local_memory_bytes_by_rank,
