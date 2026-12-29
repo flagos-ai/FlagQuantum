@@ -193,9 +193,9 @@ class _ScalarUpdates:
 
     values: torch.Tensor | None = None
 
-    # Only an admitted chain keeps a fixed, validated scalar tuple throughout
+    # Chain and staged grid replay keep a validated scalar tuple throughout
     # the call. After the first gather the vector is the optimizer state.
-    chain_parameters: tuple[torch.Tensor, ...] | None = None
+    replay_parameters: tuple[torch.Tensor, ...] | None = None
 
     def publish(self, parameters: Sequence[torch.Tensor]) -> None:
         if self.values is not None:
@@ -258,7 +258,7 @@ def execute_rank_owned_tn_sgd_step(
         device, dtype = gradients.device, gradients.dtype
         if (
             _updates is not None
-            and _updates.chain_parameters is parameters
+            and _updates.replay_parameters is parameters
             and _updates.values is not None
         ):
             if _updates.values.device != device:
@@ -309,15 +309,15 @@ def execute_rank_owned_tn_sgd_step(
         chunk_size, offsets = _packed_owner_layout(parameters, owners, world_size)
     platform = get_platform_runtime(reference.device.type)
 
-    # Chain training has just read the loss on the host. Queue the
+    # Replay training has just read the loss on the host. Queue the
     # finite check and owner update on that same stream without waiting
     # for unrelated CUDA work. The gathered finite flag fences both.
-    packed_chain = (
+    packed_replay = (
         _updates is not None
-        and _updates.chain_parameters is parameters
+        and _updates.replay_parameters is parameters
         and scalar_gradients is not None
     )
-    if reference.is_cuda and not packed_chain:
+    if reference.is_cuda and not packed_replay:
         platform.synchronize(reference.device)
     started = perf_counter()
     with torch.no_grad():
@@ -390,7 +390,7 @@ def execute_rank_owned_tn_sgd_step(
                 )
     # Removing padding queues a concatenation after the finite check.
     if reference.is_cuda and not (
-        packed_chain and len(parameters) == world_size * chunk_size
+        packed_replay and len(parameters) == world_size * chunk_size
     ):
         platform.synchronize(reference.device)
     elapsed = perf_counter() - started

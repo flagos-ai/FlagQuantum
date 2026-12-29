@@ -167,7 +167,7 @@ def test_matched_pullback_checks_complete_trajectory() -> None:
 
 @pytest.mark.parametrize("count,world", [(6, 3), (5, 3), (2, 4)])
 @pytest.mark.parametrize(
-    "packed,defer,chain",
+    "packed,defer,replay",
     [
         (False, False, False),
         (True, False, False),
@@ -180,7 +180,7 @@ def test_scalar_sgd_strips_padding_and_rejects_nonfinite(
     world: int,
     packed: bool,
     defer: bool,
-    chain: bool,
+    replay: bool,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from flagquantum.runtime.distributed import placement
@@ -216,7 +216,7 @@ def test_scalar_sgd_strips_padding_and_rejects_nonfinite(
         local[torch.tensor(owners) != rank] = 0
 
         updates = (
-            opt._ScalarUpdates(chain_parameters=params if chain else None)
+            opt._ScalarUpdates(replay_parameters=params if replay else None)
             if defer
             else None
         )
@@ -235,7 +235,14 @@ def test_scalar_sgd_strips_padding_and_rejects_nonfinite(
         if updates is not None:
             torch.testing.assert_close(torch.stack(params), initial)
             torch.testing.assert_close(updates.values, expected)
-            if chain:
+            if replay:
+                # A cached replay may skip leaf checks only for the exact
+                # parameter tuple that supplied the validated gather.
+                original = params
+                params = (*params[:-1], params[-1].float())
+                with pytest.raises(ValueError, match="gradient dtype mismatch"):
+                    step()
+                params = original
                 old = local
                 local = old.float()
                 with pytest.raises(ValueError, match="gradient dtype mismatch"):

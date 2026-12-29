@@ -521,8 +521,6 @@ def train_distributed_tensor_network(
             process_group,
         )
     if chain is not None:
-        if updates is not None:
-            updates.chain_parameters = parameters
         # The interval plan owns placement. Avoid searching for cuts
         # and constructing a slice DAG that will never be executed.
         tasks_by_rank = dict.fromkeys(range(world_size), 1)
@@ -650,6 +648,8 @@ def train_distributed_tensor_network(
             tuple(t.assignments for t in tasks.tasks if t.owner_rank == rank),
         )
     stages = replay.stages if replay is not None else None
+    if updates is not None and (chain is not None or stages is not None):
+        updates.replay_parameters = parameters
     try:
         for step in range(start_step, step_count):
             # Planning already materialized the initial parameter values. Only
@@ -659,8 +659,8 @@ def train_distributed_tensor_network(
                 if batch is not None and cone is not None:
                     angles: torch.Tensor | None
                     values = None if updates is None else updates.values
-                    if chain is not None and values is not None:
-                        # The captured interval only sees packed inputs. The
+                    if values is not None and (chain is not None or stages is not None):
+                        # The replay only sees packed inputs. The
                         # first step checked the leaves and no caller hooks
                         # run between owner gathers.
                         angles = batch.gathered_angles(cone, values)
