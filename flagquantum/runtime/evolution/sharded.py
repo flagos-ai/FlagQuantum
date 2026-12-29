@@ -22,6 +22,7 @@ from flagquantum.simulation.dynamics.integrators import SUBSTEPS_PER_INTERVAL
 
 from ..distributed.context import TorchDistributedContext
 from ..distributed.scope_state import active_distributed_context
+from .tiers import TierSearch
 
 
 def scope() -> TorchDistributedContext:
@@ -44,6 +45,7 @@ class Shard:
     interval_bytes: int
     scalar_bytes: int
     fused_bytes: int
+    policy: TierSearch | None = None
 
     @property
     def local_bytes(self) -> int:
@@ -123,7 +125,10 @@ def _checkpoint_count(intervals: int, available: int, boundary: int, saved: int)
 
 
 def prepare(
-    p: Problem, budget: int | None, checkpointing: bool | Literal["auto"]
+    p: Problem,
+    budget: int | None,
+    checkpointing: bool | Literal["auto"],
+    policy: TierSearch | None = None,
 ) -> Shard:
     ctx = scope()
     block_bytes = p.initial.numel() * p.initial.element_size()
@@ -181,6 +186,7 @@ def prepare(
         saved if live else 0,
         p.initial.element_size(),
         fused_bytes,
+        policy,
     )
 
 
@@ -208,12 +214,17 @@ def check_memory(c: TorchDistributedContext, amount: int, budget: int | None) ->
 
 
 def _verify(
-    p: Problem, c: TorchDistributedContext, cuda_graph: bool, checkpointing: int
+    p: Problem,
+    c: TorchDistributedContext,
+    cuda_graph: bool,
+    checkpointing: int,
+    policy: TierSearch | None,
 ) -> None:
     """Check identical physical inputs before variable-size collectives."""
     digest = hashlib.sha256(
         str(
             (
+                policy,
                 p.mode_counts,
                 p.max_tier,
                 len(p.collapse),
@@ -259,7 +270,7 @@ def run_shard(p: Problem, shard: Shard, *, cuda_graph: bool) -> torch.Tensor:
         )
     from .graph import capture_interval
 
-    _verify(p, ctx, cuda_graph, shard.checkpoint_intervals)
+    _verify(p, ctx, cuda_graph, shard.checkpoint_intervals, shard.policy)
     differentiable = _live(p)
     if differentiable:
         if cuda_graph:

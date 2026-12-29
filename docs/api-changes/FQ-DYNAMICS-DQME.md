@@ -164,3 +164,20 @@ The sharded Triton coupling path supports independent baths, batched
 initial states, mixed dimensions and first derivatives within its tile
 limit. Eager plans report `communication.initial_exchanges_avoided` for
 the known vacuum boundary. CUDA graph replay remains forward only.
+
+## Automatic total-tier selection
+
+`DQME(max_tier="auto", tolerance=1e-6, tier_limit=16)` enables successive
+absolute trajectory comparisons for direct evolution from a factorized
+state. The optional tolerance and limit apply only to automatic selection.
+Keep a fixed integer tier for circuit execution, checkpoint inputs,
+steady states and sweeps. Integrator `solve_tolerance` remains independent.
+
+`fq.plan` reports first-tier estimates and the search settings under
+`tier_search` in the plan dictionary. `fq.run` returns the selected fixed
+plan and a `result.convergence` report with `converged`, `selected_tier`,
+`metric`, `tolerance` and `history`. Each entry records `tier`, `blocks`,
+`minimum_bytes` and the maximum absolute `change` from the preceding
+trial (None on the first trial). A limit reached without convergence
+returns the last trajectory with a RuntimeWarning. Fixed plans return
+`convergence=None`. See the DQME README for the metric and its limits.

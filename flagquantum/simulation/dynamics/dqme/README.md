@@ -474,3 +474,42 @@ not measure how much communication overlaps with the solver.
 
 Backward reduces the physical loss seed to the vacuum owner. The final
 parameter gradient still uses a group-wide sum. All ranks must participate.
+
+## Choosing the hierarchy tier
+
+For K bath exponentials, tier L retains all occupation vectors with sum at
+most L, giving binomial(K + L, L) blocks including the physical density
+matrix. Keep the bath fit and output grid fixed while testing this cutoff.
+
+```python
+solver = fq.dynamics.DQME(max_tier="auto", tolerance=1e-6, tier_limit=16)
+result = fq.run(system, solver=solver, initial_state="0", times=times,
+                outputs=fq.expectation(fq.Z(0)))
+print(result.convergence)
+if result.convergence.converged:
+    tier = result.convergence.selected_tier
+```
+
+The defaults above start at tier 2 and increase by two, including the
+limit even if the last step is one. Each trial starts from the same input.
+Sharding raises the starting tier when needed to give each rank a block.
+A comparison requires at least two feasible tiers. Planning estimates the
+first trial. Execution checks the memory lower bound before each trial
+and raises PlanningError when the budget is insufficient. Allow extra
+space for solver work, gradients and a detached comparison trajectory.
+
+The stopping test takes the maximum absolute change across all requested
+expectations, times and batch elements. Without expectations it uses the
+largest absolute entrywise change of the physical density matrices.
+Choose sensitive observables. A conserved expectation can hide changes
+in the rest of the state. Check time resolution, bath fit, integrator
+accuracy and compression separately. The test estimates stability of the
+sampled outputs and provides no rigorous error bound or gradient guarantee.
+At the limit an unresolved search emits RuntimeWarning and returns the
+last trajectory with `converged=False`. Gradients flow through the selected
+fixed-tier solve only. Reuse that tier for a smooth optimization objective
+and recheck convergence as parameters change.
+
+Run `python -m examples.simulation.dqme_auto_tier` for a comparison with
+tier 12. For two CPU ranks run
+`torchrun --standalone --nproc-per-node=2 -m examples.simulation.dqme_auto_tier --distributed`.

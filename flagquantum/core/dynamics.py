@@ -131,11 +131,15 @@ class OpenQuantumSystem:
 class DQME:
     """Total-tier solver for an OpenQuantumSystem.
 
+    For direct evolution, max_tier="auto" compares successive trajectories
+    using an absolute tolerance (default 1e-6) up to tier_limit (default 16).
+    Inspect result.convergence before using a limit-capped result.
+
     The legacy program form supplies hamiltonian, coupling and bath together
     and selects the path with the string solver argument of flagquantum.plan.
     """
 
-    max_tier: int
+    max_tier: int | Literal["auto"]
     path: str = "direct"
     store_hierarchy: str | None = None
     compression: str | None = None
@@ -151,9 +155,28 @@ class DQME:
     bath: BosonicBath | None = None
     dimensions: Sequence[int] | None = None
 
+    tolerance: float | None = None
+    tier_limit: int | None = None
+
     def __post_init__(self) -> None:
-        if type(self.max_tier) is not int or self.max_tier < 1:
-            raise ValueError("max_tier must be a positive integer")
+        if self.max_tier == "auto":
+            if self.path != "direct":
+                raise ValueError("automatic tiers require direct DQME")
+            if self.tolerance is not None and (
+                isinstance(self.tolerance, bool)
+                or not isinstance(self.tolerance, (float, int))
+                or not math.isfinite(self.tolerance)
+                or self.tolerance <= 0
+            ):
+                raise ValueError("tolerance must be positive and finite")
+            if self.tier_limit is not None and (
+                type(self.tier_limit) is not int or self.tier_limit < 3
+            ):
+                raise ValueError("tier_limit must be an integer >= 3")
+        elif type(self.max_tier) is not int or self.max_tier < 1:
+            raise ValueError("max_tier must be a positive integer or 'auto'")
+        elif self.tolerance is not None or self.tier_limit is not None:
+            raise ValueError("tolerance and tier_limit require max_tier='auto'")
         if type(self.cuda_graph) is not bool:
             raise TypeError("cuda_graph must be boolean")
         if self.cuda_graph and self.path != "direct":

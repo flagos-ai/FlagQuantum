@@ -49,6 +49,7 @@ from flagquantum.simulation.dynamics.problem import (
 )
 
 from . import _execution_settings, _infer_n_qubits, _observables
+from .tiers import TierConvergence, TierSearch, search
 
 if TYPE_CHECKING:
     from flagquantum.simulation.numerics.pauli_lcu import ProjectedBlock
@@ -73,6 +74,7 @@ class DQMEPlan:
     max_bond: int | None = None
     cutoff: float | None = None
     shard: Shard | None = None
+    tier_search: TierSearch | None = None
 
     @property
     def circuit_qubits(self) -> int:
@@ -194,7 +196,8 @@ class DQMEPlan:
             modes=len(p.coefficients[0]),
             interactions=len(p.couplings),
             modes_per_interaction=list(p.mode_counts),
-            max_tier=p.max_tier,
+            max_tier="auto" if self.tier_search else p.max_tier,
+            **({"tier_search": self.tier_search.summary()} if self.tier_search else {}),
             auxiliary_count=self.auxiliary_count,
             batch_size=p.initial.numel() // p.initial.size(-1) ** 2,
             state_bytes=self.state_bytes,
@@ -227,6 +230,7 @@ class DQMEResult:
 
     _snapshots: tuple[torch.Tensor, ...] = ()
     compression_stats: dict[str, Any] | None = None
+    convergence: TierConvergence | None = None
 
     def checkpoint(self, t: float | None = None) -> HierarchyState:
         """Retrieve the full state at a retained output time, defaulting to the end."""
@@ -631,6 +635,24 @@ def plan_model(
             checkpoint.blocks, checkpoint.blocks.mH, atol=tol, rtol=0
         ):
             raise ValueError("compression requires Hermitian checkpoint blocks")
+    policy = None
+    tier = 0
+    if isinstance(config, DQME):
+        if config.max_tier == "auto":
+            if solver != "direct" or checkpoint is not None:
+                raise CapabilityError(
+                    "automatic tiers require direct evolution from a factorized initial state"
+                )
+            policy = TierSearch(
+                config.tolerance or 1e-6,
+                config.tier_limit or 16,
+                config.gradient_checkpointing,
+            )
+            if sharded:
+                policy = policy.for_shards(len(modes[0]), ctx.world_size)
+            tier = policy.start
+        else:
+            tier = config.max_tier
     problem = Problem(
         h,
         tuple(operator(i.operator) for i in model.interactions),
@@ -639,7 +661,7 @@ def plan_model(
         rho,
         grid,
         measured,
-        config.max_tier if isinstance(config, DQME) else 0,
+        tier,
         method,
         _solve_tolerance(solve_tolerance, dtype=dtype, method=method),
         grad,
@@ -686,14 +708,22 @@ def plan_model(
                 "MPS DQME requires a fixed initial state for SVD preparation"
             )
     prepared = DQMEPlan(
-        problem, layout, budget, solver, representation, noise_model, cuda_graph
+        problem,
+        layout,
+        budget,
+        solver,
+        representation,
+        noise_model,
+        cuda_graph,
+        tier_search=policy,
     )
     if sharded:
         from .sharded import prepare
 
         assert isinstance(config, DQME)
         prepared = replace(
-            prepared, shard=prepare(problem, budget, config.gradient_checkpointing)
+            prepared,
+            shard=prepare(problem, budget, config.gradient_checkpointing, policy),
         )
     if compression == "mps":
         assert isinstance(config, DQME)
@@ -743,6 +773,8 @@ def run(plan: DQMEPlan) -> DQMEResult:
     """Execute a prepared hierarchy on the requested device."""
     if not isinstance(plan, DQMEPlan):
         raise TypeError("expected a DQMEPlan")
+    if plan.tier_search is not None:
+        return search(plan, plan.tier_search)
     if plan.max_bond is not None or plan.shard:
         stats = None
         if plan.shard:
