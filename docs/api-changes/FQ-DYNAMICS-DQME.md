@@ -181,3 +181,10 @@ plan and a `result.convergence` report with `converged`, `selected_tier`,
 trial (None on the first trial). A limit reached without convergence
 returns the last trajectory with a RuntimeWarning. Fixed plans return
 `convergence=None`. See the DQME README for the metric and its limits.
+
+Automatic search may skip one intermediate tier when changes decay slowly
+far above tolerance. The plan summary reports the nominal and maximum step.
+Trial diagnostics include `elapsed_seconds`, `trace_error`,
+`available_cuda_bytes` and `gradient_free_probe`. The convergence report
+adds optional `replay_seconds` for a selected probe repeated with gradients.
+See `examples/simulation/dqme_tier_scaling.py` for a training benchmark.

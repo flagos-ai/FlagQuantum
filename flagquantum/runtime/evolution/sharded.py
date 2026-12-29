@@ -22,7 +22,7 @@ from flagquantum.simulation.dynamics.integrators import SUBSTEPS_PER_INTERVAL
 
 from ..distributed.context import TorchDistributedContext
 from ..distributed.scope_state import active_distributed_context
-from .tiers import TierSearch
+from .tiers import TierSearch, has_live_inputs
 
 
 def scope() -> TorchDistributedContext:
@@ -46,6 +46,7 @@ class Shard:
     scalar_bytes: int
     fused_bytes: int
     policy: TierSearch | None = None
+    probing: bool = False
 
     @property
     def local_bytes(self) -> int:
@@ -138,7 +139,7 @@ def prepare(
     stop = ((ctx.rank + 1) * n + ctx.world_size - 1) // ctx.world_size
     check_memory(ctx, (stop - start) * block_bytes, budget)
     local = partition(p, ctx.rank, ctx.world_size)
-    live = _live(p)
+    live = has_live_inputs(p)
     intervals = len(p.times) - 1
     boundary = local.size * block_bytes
     edges = sum(map(len, local.domain.edges))
@@ -171,11 +172,14 @@ def prepare(
     # All ranks participate even when budgets, flags or gradient inputs differ.
     # Reject incompatible modes together before the first variable exchange.
     mode = 2 if checkpointing == "auto" else int(checkpointing)
+    mode += 3 * int(policy is not None)
     request = torch.tensor([count, mode, -mode], device=ctx.device, dtype=torch.int64)
     dist.all_reduce(request, op=dist.ReduceOp.MAX, group=ctx.process_group)
     count, high, negative_low = request.tolist()
     if high != -negative_low:
-        raise ValueError("all ranks must use identical gradient_checkpointing")
+        raise ValueError(
+            "all ranks must use identical gradient_checkpointing and tier selection"
+        )
     return Shard(
         ctx,
         local,
@@ -196,13 +200,6 @@ def _storage(part: Partition, block: int, scalar: int) -> int:
     )
 
 
-def _live(p: Problem) -> bool:
-    return torch.is_grad_enabled() and any(
-        isinstance(v, torch.Tensor) and v.requires_grad
-        for v in (p.initial, *p.coefficients, p.hamiltonian, *p.couplings, *p.collapse)
-    )
-
-
 def check_memory(c: TorchDistributedContext, amount: int, budget: int | None) -> None:
     """All ranks must refuse together when even one shard exceeds its budget."""
     fits = torch.tensor(
@@ -219,18 +216,22 @@ def _verify(
     cuda_graph: bool,
     checkpointing: int,
     policy: TierSearch | None,
+    training: bool,
+    probing: bool,
 ) -> None:
     """Check identical physical inputs before variable-size collectives."""
     digest = hashlib.sha256(
         str(
             (
                 policy,
+                training,
+                probing,
                 p.mode_counts,
                 p.max_tier,
                 len(p.collapse),
                 cuda_graph,
                 checkpointing,
-                _live(p),
+                has_live_inputs(p),
             )
         ).encode()
     )
@@ -270,8 +271,16 @@ def run_shard(p: Problem, shard: Shard, *, cuda_graph: bool) -> torch.Tensor:
         )
     from .graph import capture_interval
 
-    _verify(p, ctx, cuda_graph, shard.checkpoint_intervals, shard.policy)
-    differentiable = _live(p)
+    _verify(
+        p,
+        ctx,
+        cuda_graph,
+        shard.checkpoint_intervals,
+        shard.policy,
+        shard.differentiable,
+        shard.probing,
+    )
+    differentiable = has_live_inputs(p)
     if differentiable:
         if cuda_graph:
             raise CapabilityError("CUDA graph replay is forward only")

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import time
 import warnings
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, ClassVar, Literal
@@ -12,7 +13,16 @@ import torch
 from flagquantum.errors import PlanningError
 
 if TYPE_CHECKING:
+    from flagquantum.simulation.dynamics.dqme.evolution import Problem
+
     from .dqme import DQMEPlan, DQMEResult
+
+
+def has_live_inputs(p: Problem) -> bool:
+    return torch.is_grad_enabled() and any(
+        isinstance(v, torch.Tensor) and v.requires_grad
+        for v in (p.initial, *p.coefficients, p.hamiltonian, *p.couplings, *p.collapse)
+    )
 
 
 @dataclass(frozen=True)
@@ -38,6 +48,7 @@ class TierSearch:
         return dict(
             initial_tier=self.start,
             step=self.step,
+            max_step=4,
             tier_limit=self.limit,
             tolerance=self.tolerance,
             estimates_for="initial_tier",
@@ -50,6 +61,10 @@ class TierTrial:
     blocks: int
     change: float | None
     minimum_bytes: int
+    elapsed_seconds: float
+    trace_error: float
+    available_cuda_bytes: int | None
+    gradient_free_probe: bool
 
 
 @dataclass(frozen=True)
@@ -60,6 +75,7 @@ class TierConvergence:
     tolerance: float
     metric: str
     history: tuple[TierTrial, ...]
+    replay_seconds: float | None
 
     @property
     def selected_tier(self) -> int:
@@ -79,16 +95,92 @@ class TierConvergence:
         return "\n".join(lines)
 
 
+def _next_tier(policy: TierSearch, history: list[TierTrial], modes: int) -> int:
+    """Skip one intermediate tier only for slow, far-from-target decay."""
+    tier = history[-1].tier
+    step = policy.step
+    if len(history) >= 3 and tier + 4 < policy.limit:
+        last, prior = history[-1].change, history[-2].change
+        assert last is not None and prior is not None
+        if (
+            last > 1e4 * policy.tolerance
+            and prior >= last >= prior / 10
+            and math.comb(modes + tier + 4, modes)
+            <= 2 * math.comb(modes + tier + 2, modes)
+        ):
+            step = 4
+    return min(tier + step, policy.limit)
+
+
+def _cuda_capacity(trial: DQMEPlan) -> int | None:
+    device = trial.problem.initial.device
+    if device.type != "cuda":
+        return None
+    from flagquantum.compute.local import get_platform_runtime
+
+    memory = get_platform_runtime(device.type).memory_snapshot(device)
+    available = memory.free_bytes
+    if (
+        available is not None
+        and memory.reserved_bytes is not None
+        and memory.allocated_bytes is not None
+    ):
+        available += max(0, memory.reserved_bytes - memory.allocated_bytes)
+    fits = available is None or trial.minimum_bytes <= available
+    if trial.shard:
+        import torch.distributed as dist
+
+        ok = torch.tensor(int(fits), device=device)
+        dist.all_reduce(
+            ok, op=dist.ReduceOp.MIN, group=trial.shard.context.process_group
+        )
+        fits = bool(ok.item())
+    if not fits:
+        raise PlanningError(
+            f"tier {trial.problem.max_tier} exceeds available CUDA memory on at least one device"
+        )
+    return available
+
+
 def search(plan: DQMEPlan, policy: TierSearch) -> DQMEResult:
     """Reuse normalized inputs, retaining only detached comparison data."""
     from .dqme import _check_budget, run
 
-    history = []
+    history: list[TierTrial] = []
     previous: tuple[torch.Tensor, ...] | None = None
     trial = replace(plan, tier_search=None)
     while True:
-        result = run(trial)
         tier = trial.problem.max_tier
+        available = _cuda_capacity(trial)
+        started = time.perf_counter()
+        # A drive may close over trainable tensors or have side effects.
+        # Near the target, retain the likely final graph to avoid another solve.
+        last = history[-1].change if history else None
+        probe = (
+            tier < policy.limit
+            and (last is None or last > 10 * policy.tolerance)
+            and not trial.problem.drives
+            and has_live_inputs(trial.problem)
+        )
+        if probe:
+            with torch.no_grad():
+                result = run(
+                    replace(
+                        trial,
+                        shard=(
+                            replace(trial.shard, probing=True) if trial.shard else None
+                        ),
+                        problem=replace(
+                            trial.problem,
+                            require_gradients=False,
+                            store_hierarchy="none",
+                        ),
+                    )
+                )
+        else:
+            result = run(trial)
+        trace = result.density_matrices.detach().diagonal(dim1=-2, dim2=-1).sum(-1)
+        trace_error = float((trace - 1).abs().amax())
         metric = "Observable" if result.observables else "Density matrix"
         values = tuple(result.observables.values()) or (result.density_matrices,)
         current = tuple(v.detach() for v in values)
@@ -109,12 +201,27 @@ def search(plan: DQMEPlan, policy: TierSearch) -> DQMEResult:
             if not math.isfinite(change):
                 raise FloatingPointError(f"non-finite trajectory change at tier {tier}")
         history.append(
-            TierTrial(tier, trial.auxiliary_count, change, trial.minimum_bytes)
+            TierTrial(
+                tier,
+                trial.auxiliary_count,
+                change,
+                trial.minimum_bytes,
+                time.perf_counter() - started,
+                trace_error,
+                available,
+                probe,
+            )
         )
         converged = change is not None and change <= policy.tolerance
         if converged or tier == policy.limit:
+            replay_seconds = None
+            if probe:
+                del current, values, result, previous
+                started = time.perf_counter()
+                result = run(trial)
+                replay_seconds = time.perf_counter() - started
             report = TierConvergence(
-                converged, policy.tolerance, metric, tuple(history)
+                converged, policy.tolerance, metric, tuple(history), replay_seconds
             )
             if not converged:
                 warnings.warn(
@@ -125,7 +232,10 @@ def search(plan: DQMEPlan, policy: TierSearch) -> DQMEResult:
             return replace(result, convergence=report)
         previous = tuple(v.clone() for v in current)
         del current, values, result
-        problem = replace(plan.problem, max_tier=min(tier + policy.step, policy.limit))
+        problem = replace(
+            plan.problem,
+            max_tier=_next_tier(policy, history, len(plan.problem.coefficients[0])),
+        )
         shard = None
         if plan.shard:
             from .sharded import prepare

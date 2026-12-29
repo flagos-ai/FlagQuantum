@@ -490,8 +490,12 @@ if result.convergence.converged:
     tier = result.convergence.selected_tier
 ```
 
-The defaults above start at tier 2 and increase by two, including the
-limit even if the last step is one. Each trial starts from the same input.
+The defaults above start at tier 2 and usually increase by two. A slow
+decrease (up to tenfold) still over 10,000 times the tolerance can trigger
+a step of four if the extra tier pair at most doubles the block count
+relative to a step of two and leaves room for another comparison.
+The limit is included even if the final step is one. The measured change
+always compares consecutive executed trials. Each starts from the same input.
 Sharding raises the starting tier when needed to give each rank a block.
 A comparison requires at least two feasible tiers. Planning estimates the
 first trial. Execution checks the memory lower bound before each trial
@@ -513,3 +517,35 @@ and recheck convergence as parameters change.
 Run `python -m examples.simulation.dqme_auto_tier` for a comparison with
 tier 12. For two CPU ranks run
 `torchrun --standalone --nproc-per-node=2 -m examples.simulation.dqme_auto_tier --distributed`.
+
+
+### Training and memory diagnostics
+
+For static trainable inputs the search runs early probes under
+`torch.no_grad()` without retaining hierarchy snapshots. Within ten times
+the requested tolerance, the next trial keeps its graph to avoid a likely
+replay. The cap always keeps the requested output. A probe that converges
+early is rerun once with gradients and the requested checkpoint retention.
+Driven models keep their usual execution to avoid repeated callbacks.
+
+Inspect `result.convergence.history` for per-trial wall time in
+`elapsed_seconds`, maximum absolute trace deviation in `trace_error`,
+`gradient_free_probe` and `available_cuda_bytes`. The last value is a
+pre-solve estimate from driver free memory plus unused allocator reserves
+when known. It can be unavailable and cannot guarantee an allocation.
+Shards collectively reject a known shortfall before propagation.
+`replay_seconds` on the report is separate from the probe timings.
+Use end-to-end measurements for comparisons including planning and backward.
+
+Run the following from the repository root. Omit `--cuda` for CPU or Gloo.
+
+```bash
+python -m examples.simulation.dqme_tier_scaling --cuda
+torchrun --standalone --nproc-per-node=2 -m examples.simulation.dqme_tier_scaling --cuda
+torchrun --standalone --nproc-per-node=4 -m examples.simulation.dqme_tier_scaling --cuda
+```
+
+The benchmark alternates auto and fixed tiers after warm-up. It reports
+median forward plus backward time, the maximum allocated tensor bytes
+per GPU and checks the gradient at the selected tier and the Z trajectory
+against tier 12. The small workload measures search overhead and correctness.
