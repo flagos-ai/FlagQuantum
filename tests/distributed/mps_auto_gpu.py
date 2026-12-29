@@ -34,13 +34,13 @@ def compare(device):
     rank, world = dist.get_rank(), dist.get_world_size()
     single = dist.new_group([0])
     gpu = device.type == "cuda"
-    original = forward._independent_sweep_order
-    for n, depth, cap, interleave in [
-        (20, 6, 8, True),
-        (32, 7, 16, True),
-        (32, 8, 32, True),
-        (36, 9, 64, True),
-        (32, 8, 32, False),
+    original = forward._advance_right_tail
+    for n, depth, cap in [
+        (14, 10, 64),
+        (16, 11, 128),
+        (18, 12, 256),
+        (20, 13, 512),
+        (20, 13, 256),
     ]:
         circuit = Circuit(n, device=device, dtype=torch.complex64)
         rng = random.Random(407)
@@ -48,8 +48,7 @@ def compare(device):
             for q in range(n):
                 circuit.rx(q, torch.tensor(rng.uniform(-1.5, 1.5), device=device))
                 circuit.ry(q, torch.tensor(rng.uniform(-3, 3), device=device))
-            cuts = [j + r * (n // 2) for j in range(n // 2 - 1) for r in range(2)]
-            for q in (cuts if interleave else sorted(cuts)):
+            for q in range(n - 1):
                 circuit.rzz(
                     q, q + 1, torch.tensor(rng.uniform(1.1, 2.0), device=device)
                 )
@@ -65,7 +64,7 @@ def compare(device):
                 if rank >= w:
                     continue
                 group = single if w == 1 else None
-                forward._independent_sweep_order = (
+                forward._advance_right_tail = (
                     (lambda *_: None) if m == "ordered" else original
                 )
                 reset_mps_gram_eigh_stats()
@@ -144,14 +143,13 @@ def compare(device):
             )
             loss = 1 - abs(inner(a, b)) ** 2 / (inner(a, a).real * inner(b, b).real)
             print(
-                "MPS_COMPONENTS "
+                "MPS_TAIL "
                 + json.dumps(
                     dict(
                         device=torch.cuda.get_device_name(device) if gpu else "cpu",
                         torch=str(torch.__version__),
                         n=n,
                         depth=depth,
-                        interleave=interleave,
                         cap=cap,
                         stats=stats,
                         infidelity=loss,
@@ -164,6 +162,6 @@ def compare(device):
                 flush=True,
             )
         dist.barrier()
-    forward._independent_sweep_order = original
+    forward._advance_right_tail = original
     if not rank:
         dist.destroy_process_group(single)

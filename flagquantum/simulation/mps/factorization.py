@@ -351,6 +351,7 @@ def _gram_eigh_projected_svd(
     use_fp64: bool = False,
     rank_limit: int | None = None,
     statistics: list[tuple[int, float | None, float]] | None = None,
+    paired_eigh: bool = False,
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
     """Return an orthonormal left basis, spectrum, and projected right factor.
 
@@ -379,7 +380,13 @@ def _gram_eigh_projected_svd(
     if rows <= columns:
         gram = torch.matmul(work, work.conj().transpose(-2, -1))
         try:
-            eigenvalues, vectors = torch.linalg.eigh(gram)
+            if paired_eigh and use_fp64 and gram.shape in ((1, 64, 64), (1, 128, 128)):
+                # A broadcast view selects the measured batched solver without
+                # copying the input. Only the first eigensystem is consumed.
+                values, bases = torch.linalg.eigh(gram.expand(2, -1, -1))
+                eigenvalues, vectors = values[:1], bases[:1]
+            else:
+                eigenvalues, vectors = torch.linalg.eigh(gram)
         except RuntimeError as error:
             if (
                 not use_fp64
@@ -679,6 +686,7 @@ def _split_pair_matrix(
                     use_fp64=resolved_driver == "gram_eigh_fp64",
                     rank_limit=_projected_rank_limit(full_rank, config=config),
                     statistics=statistics,
+                    paired_eigh=config.paired_eigh,
                 )
                 _GRAM_EIGH_STATS["selected"] += 1
                 if resolved_driver == "gram_eigh_fp64":

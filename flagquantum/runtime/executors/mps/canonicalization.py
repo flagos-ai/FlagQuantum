@@ -175,6 +175,7 @@ class _TruncationSweep:
         self.transport = transport
         self.first = self.last = 0
         self.identity = False
+        self.projecting = False
         self.intervals: dict[int, tuple[int, int]] = {}
         self.current: int | None = None
         self.messages = self.bytes = self.steps = 0
@@ -213,13 +214,18 @@ class _TruncationSweep:
         product: bool = False,
         *,
         local_exact: bool = False,
+        boundary: bool = False,
     ) -> None:
         right = left + 1
         width = 2 * min(self.bonds[left], self.bonds[right + 1])
+        self.projecting = width > self.cap
         self.bonds[right] = min(self.cap, width)
         # At small caps the identity allocations offset the saved QR calls.
         self.identity = (
-            local_exact and self.cap >= 64 and not product and width <= self.cap
+            (local_exact or (boundary and self.bonds[left] > self.bonds[right + 1]))
+            and self.cap >= 64
+            and not product
+            and width <= self.cap
         )
         if self.identity and self.bonds[left] > self.bonds[right + 1]:
             # A right identity keeps the weights on the left site. A unitary
@@ -228,7 +234,7 @@ class _TruncationSweep:
             if left >= self.last:
                 return
             self.identity = False
-        if width > self.cap:
+        if self.projecting:
             owned = state.ownership[state.rank]
             start, end = owned[0], owned[-1]
             self.steps += max(0, left - self.first) + max(0, self.last - right)

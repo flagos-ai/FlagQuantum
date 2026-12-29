@@ -121,13 +121,14 @@ def scale_independent_records(
             continue
         scale = math.prod(norm for i, norm in enumerate(norms) if i != owner)
         weight = float(record["discarded_weight"])
-        norms[owner] = max(0.0, norms[owner] - weight)
+        norms[owner] = max(norms[owner] - weight, 0.0)
         record["discarded_weight"] = scale * weight
         if "singular_value_gap" in record:
             record["singular_value_gap"] *= math.sqrt(scale)
 
 
 __all__ = (
+    "scale_independent_records",
     "absorb_left_canonical_transfer",
     "absorb_right_canonical_transfer",
     "deterministic_mps_qr",

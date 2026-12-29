@@ -186,6 +186,14 @@ def tensor_nbytes(tensor: torch.Tensor) -> int:
     return int(tensor.numel() * tensor.element_size())
 
 
+def right_identity_site(reference: torch.Tensor) -> torch.Tensor:
+    """Reconstruct the right gauge of a complete, untruncated right axis."""
+    outer = reference.shape[-1]
+    return torch.eye(2 * outer, device=reference.device, dtype=reference.dtype).reshape(
+        1, 2 * outer, 2, outer
+    )
+
+
 def apply_rank_local_mps_instruction(
     instruction: Instruction,
     tensors: Sequence[torch.Tensor],
@@ -256,5 +264,6 @@ __all__ = (
     "apply_two_mps_tensors",
     "apply_two_mps_tensors_with_info",
     "instruction_matrix_for_mps",
+    "right_identity_site",
     "tensor_nbytes",
 )

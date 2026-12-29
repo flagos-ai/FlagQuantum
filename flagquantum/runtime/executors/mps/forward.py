@@ -6,7 +6,7 @@ import os
 import threading
 from collections import OrderedDict
 from collections.abc import Callable, Mapping
-from contextlib import AbstractContextManager, nullcontext
+from functools import partial
 from types import MappingProxyType
 from typing import Any
 
@@ -50,6 +50,7 @@ from .compiled_layers import (
     require_layer_cache_drained,
 )
 from .distribution import (
+    _advance_right_tail,
     _balance_sweep_storage,
     _ForwardReport,
     _global_mps_layout,
@@ -58,6 +59,7 @@ from .distribution import (
     _mps_owner_lookup,
     _plan_migration_batches,
     _plan_mps_rebalance,
+    _prefetch_context,
     apply_rank_boundary_gate,
     apply_rank_boundary_gate_batch,
     migrate_mps_partitions,
@@ -200,7 +202,7 @@ def _ordered_plan(
     return result
 
 
-def _forward_svd_driver(
+def _forward_svd_policy(
     device: torch.device,
     *,
     dtype: torch.dtype,
@@ -210,7 +212,7 @@ def _forward_svd_driver(
     global_error_budget: float | None,
     truncation_gradient_policy: str,
     canonical_sweeps: bool = False,
-) -> str:
+) -> tuple[str, bool]:
     """Limit automatic FP64 Gram routing to measured no-grad forwards."""
     measured = canonical_sweeps and max_bond in (8, 16, 32, 64, 128, 256, 512)
     if (
@@ -231,10 +233,14 @@ def _forward_svd_driver(
     ):
         name = str(torch.get_device_module(device).get_device_name(device))
         if max_bond == 64 and name.startswith("NVIDIA A800"):
-            return "auto"
+            return "auto", False
         if measured and name == "NVIDIA A100-SXM4-40GB":
-            return "gram_eigh_fp64" if max_bond in (8, 16) else "auto"
-    return mps_svd_driver(device)
+            driver = "gram_eigh_fp64" if max_bond in (8, 16) else "auto"
+            return (
+                driver,
+                max_bond in (32, 64) and str(torch.__version__) == "2.13.0+cu126",
+            )
+    return mps_svd_driver(device), False
 
 
 def execute_torch_distributed_mps_forward(
@@ -369,20 +375,21 @@ def execute_torch_distributed_mps_forward(
         local_tensors = _zero_product_sites(
             ownership[rank], bsz, resolved_dtype, resolved_device
         )
-        factorization_workspace_policy = factorization_workspace_policy or (
-            FactorizationWorkspacePolicy(
-                svd_driver=_forward_svd_driver(
-                    resolved_device,
-                    dtype=resolved_dtype,
-                    batch_size=bsz,
-                    max_bond=max_bond,
-                    cutoff=cutoff,
-                    global_error_budget=global_error_budget,
-                    canonical_sweeps=full_sweeps,
-                    truncation_gradient_policy=truncation_gradient_policy,
-                )
+        paired_eigh = False
+        if factorization_workspace_policy is None:
+            driver, paired_eigh = _forward_svd_policy(
+                resolved_device,
+                dtype=resolved_dtype,
+                batch_size=bsz,
+                max_bond=max_bond,
+                cutoff=cutoff,
+                global_error_budget=global_error_budget,
+                canonical_sweeps=full_sweeps,
+                truncation_gradient_policy=truncation_gradient_policy,
             )
-        )
+            factorization_workspace_policy = FactorizationWorkspacePolicy(
+                svd_driver=driver
+            )
         local_two_site_batches = (
             _rank_local_two_site_batches(
                 ir.instructions,
@@ -470,9 +477,7 @@ def execute_torch_distributed_mps_forward(
                 max_bond=max_bond,
                 cutoff=cutoff,
                 svd_driver=factorization_workspace_policy.svd_driver,
-                # The policy this executor already declares authorizes the rule: a
-                # split that discarded weight cannot serve an exact gradient, so
-                # `approximate` must be the only value that lets one through.
+                paired_eigh=paired_eigh,
                 truncated_gradient=(
                     "projected_stop_subspace"
                     if truncation_gradient_policy == "approximate"
@@ -492,6 +497,7 @@ def execute_torch_distributed_mps_forward(
         measured_slots: list[list[int]] = [[] for _ in range(world_size)]
         history = [ownership]
         owner_by_wire = _mps_owner_lookup(ownership, ir.n_wires)
+        early: dict[int, Mapping[str, Any]] = {}
         precomputed: dict[int, _PreparedMPSOutput] = {}
         prepared: set[int] = set()
         layer_ends: dict[int, tuple[int, int, str, int]] = {}
@@ -551,11 +557,8 @@ def execute_torch_distributed_mps_forward(
             <= 8 * 1024 * 1024
             else None
         )
-        no_prefetch = nullcontext()
         two_site_gate_index = 0
-        # The ordered schedule keeps migration checkpoints in input order.
-        # A local rotation run never crosses a two-site gate, so ownership
-        # stays fixed throughout the run even after an earlier migration.
+        # Local rotation runs never cross migration checkpoints.
         pack_rotations = (
             plan_rebalances
             and factorization_workspace_policy.memory_budget_bytes is None
@@ -809,6 +812,7 @@ def execute_torch_distributed_mps_forward(
                     min(wires),
                     product,
                     local_exact=full_sweeps and len(owners) == 1,
+                    boundary=full_sweeps and len(owners) == 2,
                 )
             if capped_transport is not None and len(wires) == 2:
                 left_site = min(wires)
@@ -893,7 +897,11 @@ def execute_torch_distributed_mps_forward(
                 owner = next(iter(owners))
                 if rank == owner:
                     left_wire = min(wires)
-                    if instruction_index in precomputed:
+                    if instruction_index in early:
+                        split_info = early.pop(instruction_index)
+                        updated_left = state.local_tensors[left_wire]
+                        updated_right = state.local_tensors[left_wire + 1]
+                    elif instruction_index in precomputed:
                         cached_output = precomputed.pop(instruction_index)
                         if len(cached_output) != 3:
                             raise MPSForwardLifetimeError(
@@ -902,36 +910,17 @@ def execute_torch_distributed_mps_forward(
                             )
                         updated_left, updated_right, split_info = cached_output
                     else:
-                        # A pending alignment could consume the same channel.
-                        # Only prefetch at a settled center before a real exchange.
-                        site = state.ownership[rank][-1] + 1
-                        if (
-                            prefetch_transport is not None
-                            and site < ir.n_wires
-                            and (
-                                sweep is None
-                                or (
-                                    sweep.first == sweep.last == site - 1
-                                    and instruction_index + 1 not in product_splits
-                                )
-                            )
-                            and instruction_index + 1 < len(ir.instructions)
-                            and ir.instructions[instruction_index + 1].wires
-                            in ((site - 1, site), (site, site - 1))
-                            and (
-                                planned_rebalance is None
-                                or planned_rebalance[0] != two_site_gate_index + 1
-                            )
-                        ):
-                            overlap: AbstractContextManager[None] = (
-                                prefetch_transport.prefetch(
-                                    owner_by_wire[site],
-                                    site,
-                                    state.local_tensors[left_wire],
-                                )
-                            )
-                        else:
-                            overlap = no_prefetch
+                        overlap = _prefetch_context(
+                            prefetch_transport,
+                            state,
+                            sweep,
+                            instruction_index,
+                            ir.instructions,
+                            product_splits,
+                            planned_rebalance,
+                            two_site_gate_index,
+                            left_wire,
+                        )
                         with overlap:
                             outputs, split_info = _apply_rank_local_instruction(
                                 instruction,
@@ -959,25 +948,39 @@ def execute_torch_distributed_mps_forward(
                     )
                     local_count += 1
             else:
-                matrix = (
-                    pair_rotations.pop(instruction_index)
-                    if instruction_index in pair_rotations
-                    else (
-                        instruction_matrix_for_mps(
-                            instruction,
-                            bsz=bsz,
-                            device=resolved_device,
-                            dtype=resolved_dtype,
-                        )
-                        if capped_transport is None or rank == owner_by_wire[min(wires)]
-                        else None
+                matrix = pair_rotations.pop(instruction_index, None)
+                if matrix is None and (
+                    capped_transport is None or rank == owner_by_wire[min(wires)]
+                ):
+                    matrix = instruction_matrix_for_mps(
+                        instruction,
+                        bsz=bsz,
+                        device=resolved_device,
+                        dtype=resolved_dtype,
                     )
-                )
                 event_messages, event_bytes, record = apply_rank_boundary_gate(
                     state,
                     instruction,
                     matrix,
                     transport=capped_transport or p2p_transport,
+                    right_identity=sweep is not None and sweep.identity,
+                    right_work=(
+                        partial(
+                            _advance_right_tail,
+                            state,
+                            ir.instructions,
+                            instruction_index,
+                            sweep.bonds,
+                            pair_rotations,
+                            early,
+                        )
+                        if full_sweeps
+                        and sweep is not None
+                        and sweep.cap >= 64
+                        and rank == owner_by_wire[max(wires)]
+                        and sweep.projecting
+                        else None
+                    ),
                 )
                 del matrix
                 boundary_count += 1
@@ -1163,6 +1166,11 @@ def execute_torch_distributed_mps_forward(
             error_budget_policy,
             truncation_gradient_policy,
         )
+        policy = instruction_schedule.policy
+        if shard_order:
+            policy = "independent_canonical_sweeps"
+        elif stationary:
+            policy = "stationary_canonical_sweeps"
         return TorchDistributedMPSForwardResult(
             shard_state=state,
             canonical_truncation=canonical_truncation,
@@ -1199,15 +1207,7 @@ def execute_torch_distributed_mps_forward(
                 )
             ),
             point_to_point_transport=p2p_transport.communication_primitive,
-            instruction_schedule_policy=(
-                "independent_canonical_sweeps"
-                if shard_order
-                else (
-                    "stationary_canonical_sweeps"
-                    if stationary
-                    else instruction_schedule.policy
-                )
-            ),
+            instruction_schedule_policy=policy,
             instruction_schedule_wave_count=instruction_schedule.wave_count,
             instruction_schedule_reordered_count=(
                 instruction_schedule.reordered_instruction_count
