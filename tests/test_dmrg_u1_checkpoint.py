@@ -107,3 +107,47 @@ def test_restart_both_directions(
 ) -> None:
     monkeypatch.setenv("LOCAL_WORLD_SIZE", "2")
     mp.spawn(_worker, args=(tmp_path,), nprocs=2)
+
+
+def _cuda_worker(rank: int, root: Path) -> None:
+    torch.cuda.set_device(rank)
+    dist.init_process_group(
+        "nccl",
+        init_method=(root / "store").as_uri(),
+        rank=rank,
+        world_size=2,
+        timeout=timedelta(seconds=90),
+        device_id=torch.device("cuda", rank),
+    )
+    try:
+        group = dist.group.WORLD
+        assert group is not None
+        reference = run(root / "full", group, "cuda", 8, 2, 2)
+        save = Checkpoint.save
+
+        def verify(cp: Checkpoint, step: int, site: int) -> None:
+            save(cp, step, site)
+            assert all(
+                t.device.type == "cpu"
+                for block in cp.env.state.blocks
+                for t in block.values()
+            )
+
+        with patch.object(Checkpoint, "save", verify):
+            run(root / "partial", group, "cuda", 8, 2, 2, until=4)
+            result = run(root / "partial", group, "cuda", 8, 2, 2, resume=True)
+        assert result["iterations"] == reference["iterations"]
+        for key in ("energy", "norm_squared", "max_residual", "discarded_weight"):
+            assert result[key] == pytest.approx(reference[key], abs=1e-11, rel=1e-11)
+    finally:
+        dist.destroy_process_group()
+
+
+@pytest.mark.integration
+@pytest.mark.skipif(
+    not dist.is_nccl_available() or torch.cuda.device_count() < 2,
+    reason="requires two CUDA devices and NCCL",
+)
+def test_cuda_host_checkpoints(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("LOCAL_WORLD_SIZE", "2")
+    mp.spawn(_cuda_worker, args=(tmp_path,), nprocs=2)

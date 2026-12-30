@@ -71,13 +71,12 @@ class Checkpoint:
         def stage() -> None:
             for j in changed:
                 versions[j] = step
-                self._write(
-                    self._path(step, str(j)),
-                    {
-                        k: x.detach().cpu().contiguous()
-                        for k, x in env.state.blocks[j].items()
-                    },
-                )
+                # Reuse the host snapshot between windows. Updating the dict
+                # also releases device tensors held by the preceding split.
+                blocks = env.state.blocks[j]
+                for key, value in blocks.items():
+                    blocks[key] = value.detach().cpu().contiguous()
+                self._write(self._path(step, str(j)), blocks)
             self._write(
                 self._path(step, "state"),
                 dict(
@@ -185,9 +184,8 @@ class Checkpoint:
                         or env.sites[j][k] != shape
                     ):
                         raise ValueError("Invalid shard shape or precision")
-                env.state.blocks[j] = {
-                    k: x.to(self.mesh.like.device) for k, x in site.items()
-                }
+                # SweepStorage routes just the requested blocks to the device.
+                env.state.blocks[j] = site
                 del site
             self.rng.set_state(data["rng"])
             self.counts, self.iterations, self.peaks = (

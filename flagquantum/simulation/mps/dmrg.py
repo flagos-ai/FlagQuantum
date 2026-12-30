@@ -379,7 +379,9 @@ def _sweep_blocks(
                 env.assign(i, shard.owner)
             discarded += loss
             peak = max(peak, sum(bond.values()))
-            if progress is not None and progress(step + 1, i, residual, discarded, peak):
+            if progress is not None and progress(
+                step + 1, i, residual, discarded, peak
+            ):
                 return residual, discarded, peak
     return residual, discarded, peak
 

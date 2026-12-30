@@ -333,6 +333,9 @@ Only the first forward pass perturbs the initial state. For the 36-site case,
 use `--bond 131072 --device cuda` with eight workers and allow space for
 all distributed site tensors plus both versions of the pair being updated.
 The checkpoint directory must survive the launcher and container.
+Budget host memory for the distributed MPS and offloaded environments.
+The runner keeps saved and reloaded site blocks on the host between
+updates. Each rank transfers only the blocks needed by the next operation.
 
 Each rank first saves its owned blocks for every site. Later commits
 write only the two updated sites and rank metadata. Rank zero replaces
