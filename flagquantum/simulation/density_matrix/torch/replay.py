@@ -49,14 +49,14 @@ _Step = tuple[bool, tuple[int, ...], tuple[torch.Tensor, ...]]
 
 
 def _lift(matrix: torch.Tensor, second: bool) -> torch.Tensor:
-    """Embed a single-wire matrix in the ordered two-wire basis."""
+    """Embed a single-qubit matrix in the ordered two-qubit basis."""
     eye = torch.eye(2, dtype=matrix.dtype, device=matrix.device)
     x, y = (eye, matrix) if second else (matrix, eye)
     return (x[..., :, None, :, None] * y[..., None, :, None, :]).reshape(-1, 4, 4)
 
 
 def _combine(left: _Step, right: _Step) -> _Step | None:
-    """Compose adjacent fixed maps in execution order without changing wire order."""
+    """Compose adjacent fixed maps in execution order without changing qubit order."""
     channel_a, wires_a, a = left
     channel_b, wires_b, b = right
     if not a or not b:
@@ -73,7 +73,7 @@ def _combine(left: _Step, right: _Step) -> _Step | None:
         if len(a) * len(b) <= limit:
             return channel_a or channel_b, wires_a, tuple(y @ x for y in b for x in a)
     if not channel_a and not channel_b and len(wires_a) == len(wires_b) == 1:
-        # The batch axes broadcast independently of the two physical wires.
+        # The batch axes broadcast independently of the two physical qubits.
         x, y = a[0], b[0]
         product = x[..., :, None, :, None] * y[..., None, :, None, :]
         return False, wires_a + wires_b, (product.reshape(-1, 4, 4),)
@@ -256,7 +256,7 @@ def _monomial_blocks(entries: list[_Entry], n: int) -> list[_Entry]:
 
 
 def _absorb_dense_inputs(entries: list[_Entry]) -> list[_Entry]:
-    """Fold fixed one-wire inputs into an already dense two-wire operator."""
+    """Fold fixed one-qubit inputs into an already dense two-qubit operator."""
     pending: dict[int, int] = {}
     result: list[_Entry | None] = []
     for step in entries:
@@ -267,7 +267,7 @@ def _absorb_dense_inputs(entries: list[_Entry]) -> list[_Entry]:
             if not channel and len(wires) == 1:
                 pending[wires[0]] = len(result)
             else:
-                # Only commute across disjoint wires. Leave diagonal and
+                # Only commute across disjoint qubits. Leave diagonal and
                 # permutation gates eligible for their own specializations.
                 inputs = [pending.pop(w) for w in wires if w in pending]
                 if (
@@ -289,7 +289,7 @@ def _absorb_dense_inputs(entries: list[_Entry]) -> list[_Entry]:
 
 
 def _double_steps(entries: list[_Entry]) -> list[_Entry]:
-    """Keep diagonal pairs separate and compose real one-wire channels per block."""
+    """Keep diagonal pairs separate and compose real one-qubit channels per block."""
     result: list[_Entry] = []
     for entry in _prepare_noise(_absorb_dense_inputs(entries)):
         if isinstance(entry, tuple) and result and isinstance(result[-1], tuple):
@@ -337,7 +337,7 @@ def _select_step(entry: _Entry, n: int) -> _Entry:
 
 
 def _fuse_steps(entries: list[_Entry]) -> list[_Entry]:
-    """Delay single-wire maps only across operations on disjoint wires."""
+    """Delay single-qubit maps only across operations on disjoint qubits."""
     result: list[_Entry] = []
     pending: dict[int, _Step] = {}
 

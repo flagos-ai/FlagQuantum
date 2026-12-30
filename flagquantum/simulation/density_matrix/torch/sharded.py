@@ -32,10 +32,10 @@ def _pauli(device: torch.device, dtype: torch.dtype = torch.complex64) -> torch.
 
 
 def _transfer(
-    ops: torch.Tensor, wires: tuple[int, ...], n: int
+    ops: torch.Tensor, qubits: tuple[int, ...], n: int
 ) -> tuple[int | None, torch.Tensor]:
-    """Map the final two wires to Pauli coordinates, optionally with a high control."""
-    high = [w for w in wires if w < n - 2]
+    """Map the final two qubits to Pauli coordinates, optionally with a high control."""
+    high = [w for w in qubits if w < n - 2]
     control = high[0] if high else None
     device = ops.device
     eye = torch.eye(2, device=device, dtype=ops.dtype)
@@ -49,17 +49,19 @@ def _transfer(
 
     maps = []
     for op in ops:
-        if len(wires) == 1:
-            maps.append([embed(op, wires[0])])
+        if len(qubits) == 1:
+            maps.append([embed(op, qubits[0])])
             continue
-        if wires[0] > wires[1]:
+        if qubits[0] > qubits[1]:
             op = op.reshape(2, 2, 2, 2).permute(1, 0, 3, 2).reshape(4, 4)
         if control is None:
             maps.append([op])
         else:
             if op[:2, 2:].any() or op[2:, :2].any():
                 raise ValueError("mixed gates must preserve the high control bit")
-            maps.append([embed(op[:2, :2], max(wires)), embed(op[2:, 2:], max(wires))])
+            maps.append(
+                [embed(op[:2, :2], max(qubits)), embed(op[2:, 2:], max(qubits))]
+            )
     basis = _pauli(device, ops.dtype)
     transfer = []
     for i in range(len(maps[0])):
@@ -78,7 +80,7 @@ def _sectors(start: int, size: int, bit: int, device: torch.device) -> torch.Ten
     return 2 * ((row & bit) != 0).long() + ((col & bit) != 0).long()
 
 
-def _mixed_map(ops: torch.Tensor, wires: tuple[int, ...], n: int) -> torch.Tensor:
+def _mixed_map(ops: torch.Tensor, qubits: tuple[int, ...], n: int) -> torch.Tensor:
     """Use the basis P_k x E_ij on the low pair and one selected high bit."""
     device = ops.device
     eye = torch.eye(2, dtype=ops.dtype, device=device)
@@ -88,24 +90,24 @@ def _mixed_map(ops: torch.Tensor, wires: tuple[int, ...], n: int) -> torch.Tenso
     )
     result = torch.zeros_like(basis)
     for op in ops:
-        if wires[0] > wires[1]:
+        if qubits[0] > qubits[1]:
             op = op.reshape(2, 2, 2, 2).permute(1, 0, 3, 2).reshape(4, 4)
         full = torch.kron(op.contiguous(), eye)
-        if max(wires) == n - 1:
+        if max(qubits) == n - 1:
             full = full.reshape((2,) * 6).permute(0, 2, 1, 3, 5, 4).reshape(8, 8)
         result += full @ basis @ full.mH
     return basis.flatten(1).conj() @ result.flatten(1).T / 4
 
 
 def _map_for(
-    ops: torch.Tensor, wires: tuple[int, ...], n: int
+    ops: torch.Tensor, qubits: tuple[int, ...], n: int
 ) -> tuple[torch.Tensor, int | None]:
-    if min(wires) < n - 2:
-        high = wires.index(min(wires))
+    if min(qubits) < n - 2:
+        high = qubits.index(min(qubits))
         idx = torch.arange(4, device=ops.device) >> (1 - high) & 1
         if ops[:, idx[:, None] != idx[None, :]].any():
-            return _mixed_map(ops, wires, n), 1 << (n - 3 - min(wires))
-    control, maps = _transfer(ops, wires, n)
+            return _mixed_map(ops, qubits, n), 1 << (n - 3 - min(qubits))
+    control, maps = _transfer(ops, qubits, n)
     return maps, None if control is None else 1 << (n - 3 - control)
 
 
@@ -208,7 +210,7 @@ class DensityShard:
     """Rank-local packed high-register Hermitian coefficients owned by this rank."""
 
     storage: torch.Tensor
-    n_wires: int
+    n_qubits: int
     rank: int
     exchange_bytes: int
     exchanges: int
@@ -219,7 +221,7 @@ class DensityShard:
 
         value = torch.zeros((), device=self.storage.device, dtype=torch.float64)
         if self.rank == 0:
-            index = torch.arange(1 << (self.n_wires - 2), device=self.storage.device)
+            index = torch.arange(1 << (self.n_qubits - 2), device=self.storage.device)
             value.copy_(
                 4
                 * self.storage[0, index * (index + 3) // 2].real.sum(
@@ -233,7 +235,7 @@ class DensityShard:
         """Collect the same bounded row range on every participating rank."""
         import torch.distributed as dist
 
-        d = 1 << (self.n_wires - 2)
+        d = 1 << (self.n_qubits - 2)
         if not 0 <= start <= stop <= 4 * d or stop - start > 128:
             raise ValueError("read at most 128 valid rows per collective")
         device = self.storage.device

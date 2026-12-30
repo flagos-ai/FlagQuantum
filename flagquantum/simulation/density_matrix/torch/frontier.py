@@ -11,7 +11,7 @@ from .packed_grad import _Step
 from .replay import _rotation_matrices
 
 
-# Each event applies one channel or reads a wire (negative event -wire-1).
+# Each event applies one channel or reads a qubit (negative event -qubit-1).
 class _Plan(NamedTuple):
     events: tuple[int, ...]
     order: tuple[int, ...]
@@ -24,7 +24,7 @@ def _plan(steps: tuple[_Step, ...], n: int, world: int) -> _Plan | None:
         return None
     if len(steps) > 256:
         return None
-    # Bit sets describe each wire's causal predecessors and their support.
+    # Bit sets describe each qubit's causal predecessors and their support.
     gates = [0] * n
     support = [1 << i for i in range(n)]
     masks = []
@@ -56,7 +56,7 @@ def _plan(steps: tuple[_Step, ...], n: int, world: int) -> _Plan | None:
         live = (live | support[q]) & ~finished
 
     # Larger outputs require a separate, still bounded workspace. Never
-    # fall through to full density storage for a 19-24 wire program.
+    # fall through to full density storage for a 19-24 qubit program.
     scale = 8 if n > 18 else 1
     best = None
     best_cost = None
@@ -110,7 +110,7 @@ def _restore(values: torch.Tensor, plan: _Plan) -> torch.Tensor:
 
 
 def _channel(ops: torch.Tensor) -> torch.Tensor:
-    """Return the Kraus sum in interleaved (row, column) wire order."""
+    """Return the Kraus sum in interleaved (row, column) qubit order."""
     transfer = torch.einsum("kai,kbj->abij", ops, ops.conj())
     if ops.shape[-1] == 2:
         return transfer.reshape(4, 4)
@@ -132,7 +132,7 @@ def _probabilities(
     zero = torch.zeros(4, device=angles.device, dtype=dtype)
     zero[0].fill_(1)
     diagonal = torch.arange(0, 4, 3, device=angles.device)
-    # Axis 0 batches the retained classical results in wire order.
+    # Axis 0 batches the retained classical results in qubit order.
     rho = zero[:1]
     active: list[int] = []
     read = 0

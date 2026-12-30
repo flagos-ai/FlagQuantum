@@ -9,7 +9,7 @@ _Block = tuple[tuple[int, ...], torch.Tensor, torch.Tensor]
 
 
 def _blocks(gates: list[_Gate]) -> list[_Block]:
-    """Form three- or four-wire blocks without changing operator order."""
+    """Form three- or four-qubit blocks without changing operator order."""
     blocks: list[_Block] = []
     start = 0
     # One transfer per run for exact structural checks, outside graph capture.
@@ -85,7 +85,7 @@ def compile_tables(gates: list[_Gate], n: int) -> list[tuple[str, torch.Tensor]]
         weight *= scale.to(device=device, dtype=dtype)[row]
 
     def pack(source: torch.Tensor) -> torch.Tensor:
-        # All basis indices through 16 wires are exactly representable in FP32.
+        # All basis indices through 16 qubits are exactly representable in FP32.
         return torch.stack((source.to(weight.real.dtype), weight.real, weight.imag))
 
     if torch.equal(identity, index):

@@ -76,7 +76,7 @@ def _block_addresses(
 ) -> tuple[tl.tensor, ...]:
     batch = tl.program_id(1)
     lane = tl.program_id(0) * block + tl.arange(0, block)
-    # A single compiled variant covers different register sizes and wire positions.
+    # A single compiled variant covers different register sizes and qubit positions.
     dimension = width << spectator_bits
     row = lane >> spectator_bits
     col = lane & ((1 << spectator_bits) - 1)
@@ -90,7 +90,7 @@ def _block_addresses(
         row = _insert_zero(_insert_zero(row, lo), hi)
         col = _insert_zero(_insert_zero(col, lo), hi)
         offsets = (0, second, first, first + second)
-    # At 16 wires, the last interleaved complex component has index 2**33-1.
+    # At 16 qubits, the last interleaved complex component has index 2**33-1.
     base = (batch.to(tl.int64) * dimension + row) * dimension + col
     addresses = ()  # type: tuple[tl.tensor, ...]
     for i in tl.static_range(width):
@@ -590,7 +590,7 @@ def _launch(
     a = ops[0]
     b = ops[-1]
     if count > 2:
-        # Only the one-wire kernel accepts three or four Kraus terms.
+        # Only the one-qubit kernel accepts three or four Kraus terms.
         b = torch.stack([m.expand(batch, 2, 2) for m in ops[1:]], dim=1)
     # Each lane fetches the whole disjoint block before writing any component.
     # Only the simulator can opt in for a private, non-differentiated buffer.

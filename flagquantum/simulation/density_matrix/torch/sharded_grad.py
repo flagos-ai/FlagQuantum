@@ -34,7 +34,7 @@ def _checkpoint_positions(steps: tuple[_Step, ...], budget: int) -> tuple[int, .
 
 
 def _support_bits(steps: tuple[_Step, ...], n: int) -> tuple[int, ...]:
-    # Untouched high wires are still in |0><0|, even after noisy channels.
+    # Untouched high qubits are still in |0><0|, even after noisy channels.
     return tuple(
         sorted({n - 3 - w for wires, _, _ in steps for w in wires if w < n - 2})
     )
@@ -421,8 +421,8 @@ def sharded_probabilities(
 
     All NCCL ranks must call forward and backward with identical circuits,
     angles, checkpoint limit and objective. A bounded early readout schedule
-    is tried for more than four trainable wires. Short suffixes on at most four
-    layout wires use principal blocks. Otherwise max_checkpoints=0 replays
+    is tried for more than four trainable qubits. Short suffixes on at most four
+    layout qubits use principal blocks. Otherwise max_checkpoints=0 replays
     from the initial density without retaining snapshots.
     Do not sum the returned gradient across ranks again.
     """

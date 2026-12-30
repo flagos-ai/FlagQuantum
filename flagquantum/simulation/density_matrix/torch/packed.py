@@ -17,16 +17,16 @@ class PackedDensity:
     """Row-major lower triangle with a real diagonal. Treat storage as read-only."""
 
     storage: torch.Tensor
-    n_wires: int
+    n_qubits: int
 
     def diagonal(self) -> torch.Tensor:
         """Return the real probabilities without a dense allocation."""
-        index = torch.arange(1 << self.n_wires, device=self.storage.device)
+        index = torch.arange(1 << self.n_qubits, device=self.storage.device)
         return self.storage[index * (index + 3) // 2].real
 
     def rows(self, start: int, stop: int) -> torch.Tensor:
-        """Read a half-open row range with shape (stop-start, 2**n_wires)."""
-        dim = 1 << self.n_wires
+        """Read a half-open row range with shape (stop-start, 2**n_qubits)."""
+        dim = 1 << self.n_qubits
         if not 0 <= start <= stop <= dim:
             raise ValueError("invalid packed density row range")
         r = torch.arange(start, stop, device=self.storage.device)[:, None]
@@ -38,7 +38,7 @@ class PackedDensity:
 
     def to_dense(self, *, return_cpu: bool = False) -> torch.Tensor:
         """Expand in bounded row tiles, optionally allocating the full output on CPU."""
-        dim = 1 << self.n_wires
+        dim = 1 << self.n_qubits
         result = self.storage.new_empty(
             (1, dim, dim), device="cpu" if return_cpu else self.storage.device
         )
@@ -46,7 +46,7 @@ class PackedDensity:
 
     def copy_to_cpu(self, out: torch.Tensor) -> torch.Tensor:
         """Overwrite a reusable contiguous host buffer, returning it ready to read."""
-        dim = 1 << self.n_wires
+        dim = 1 << self.n_qubits
         if (
             out.device.type != "cpu"
             or out.shape != (1, dim, dim)
@@ -67,7 +67,7 @@ class PackedDensity:
         return self._expand_into(out)
 
     def _expand_into(self, result: torch.Tensor) -> torch.Tensor:
-        dim = 1 << self.n_wires
+        dim = 1 << self.n_qubits
         for i in range(0, dim, 64):
             result[0, i : i + 64].copy_(self.rows(i, min(dim, i + 64)))
         return result

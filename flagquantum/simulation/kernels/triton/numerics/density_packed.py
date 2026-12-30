@@ -97,7 +97,7 @@ def _packed_diagonal(
         return
     col = start + tl.arange(0, block)
     active = col <= row
-    # Interleaved real indices exceed 32 bits already at 16 wires.
+    # Interleaved real indices exceed 32 bits already at 16 qubits.
     addr = row.to(tl.int64) * (row + 1) + 2 * col
     a = tl.load(diag + 2 * row)
     b = tl.load(diag + 2 * row + 1)

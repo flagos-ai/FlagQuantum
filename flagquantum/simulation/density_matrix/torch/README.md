@@ -408,7 +408,7 @@ The schedule is limited to 256 instructions. Through 18 wires the planner
 allows up to 8 batches per rank with 2**22 estimated complex elements per
 event and 2**24 summed over a batch. For 19 to 24 wires the limits are
 64 batches, 2**25 elements per event and 2**27 per batch. Output storage
-alone requires a replicated float32 vector of length 2**n_wires. These are dispatch heuristics, not allocation guarantees.
+alone requires a replicated float32 vector of length 2**n_qubits. These are dispatch heuristics, not allocation guarantees.
 The checkpoint limit only applies to the packed replay path. Circuits with
 many simultaneously active wires may still need exponential storage.
 
@@ -436,7 +436,7 @@ preceding snapshot. All ranks use the same budget, limited by the smallest
 estimated available memory. Pass `max_checkpoints=0` on every rank to replay
 from the initial density and avoid snapshot storage. A dense snapshot
 costs `8 * (16 // world_size) * d * (d + 1) // 2` bytes per rank, where
-`d = 2 ** (n_wires - 2)`. For prefixes touching at most ten high wires
+`d = 2 ** (n_qubits - 2)`. For prefixes touching at most ten high wires
 and leaving at least one high wire untouched, only the lower triangle on
 the touched wires and its int64 packed addresses are retained. With k
 touched high wires this takes `8 * (16 // world_size + 1) * m * (m + 1) // 2`
