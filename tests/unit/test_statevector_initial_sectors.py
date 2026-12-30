@@ -335,6 +335,7 @@ def test_projection_replay_matches_complete_circuit(stop, extended):
         (3, [(1, 11), (8, 9)]),
         (3, [(0, 9), (4, 10), (6, 11)]),
         (3, [(7, 10), (0, 11), (2, 9)]),
+        (3, [(3, 9), (1, 10), (2, 11)]),
     ],
 )
 @pytest.mark.parametrize("stop", [36, 512])
@@ -1180,3 +1181,24 @@ def test_cached_host_schedule_keeps_rank_slots_and_rebinds_angles(monkeypatch, w
         topology, "rank_placement", lambda *a, **kw: pytest.fail("repeated placement")
     )
     assert plan(updated) == expected
+
+
+@pytest.mark.parametrize(
+    "axes, accepted",
+    [((15, 2, 1), True), ((1, 23, 2), True), ((1, 2, 24), False), ((0, 1, 7), False)],
+)
+def test_single_host_displaced_prefix(axes, accepted):
+    from flagquantum.runtime.executors.statevector.sharding.execution.prefix import (
+        local_projection,
+    )
+
+    sweep = _sweep(4, axes, n=32)
+    sweep.backend = "nccl"
+    sweep.local_world_size = sweep.world_size
+    gate = Instruction("rx", (0,), {"theta": 0.3})
+    sweep.ir.instructions = (gate,) * 2049
+    assert local_projection(sweep) is None
+    sweep.swaps_before[1024] = sweep.swaps_before[min(sweep.swaps_before)]
+    assert (local_projection(sweep) is not None) == accepted
+    sweep.ir.instructions = (gate,) * 2048
+    assert local_projection(sweep) is None

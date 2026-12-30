@@ -8,11 +8,14 @@ from __future__ import annotations
 import math
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from functools import lru_cache
 from importlib import import_module
 from itertools import product
+from operator import index as integer_index
 from pathlib import Path
 from types import ModuleType
 from typing import Any
+from weakref import ReferenceType, ref
 
 import torch
 
@@ -219,7 +222,12 @@ def _clifford_instructions(ir: CircuitIR) -> tuple[tuple[str, tuple[int, ...]], 
 
     translated: list[tuple[str, tuple[int, ...]]] = []
     for index, instruction in enumerate(ir.instructions):
-        opcode = canonical_opcode(instruction.name)
+        # Instruction already canonicalizes names and normalizes qubit tuples.
+        opcode = instruction.name
+        gate = _GATE_NAMES.get(opcode)
+        if gate is not None:
+            translated.append((gate, instruction.wires))
+            continue
         schema = get_operator_schema(opcode)
         if schema is not None and schema.channel:
             raise CapabilityError(
@@ -227,13 +235,7 @@ def _clifford_instructions(ir: CircuitIR) -> tuple[tuple[str, tuple[int, ...]], 
                 "sampling executes noiseless Clifford circuits, and a channel "
                 "here would return samples from a different circuit"
             )
-        gate = _GATE_NAMES.get(opcode)
-        if gate is not None:
-            translated.append((gate, tuple(int(qubit) for qubit in instruction.wires)))
-            continue
-        expansion = expand_gate(
-            opcode, tuple(int(qubit) for qubit in instruction.wires)
-        )
+        expansion = expand_gate(opcode, instruction.wires)
         if expansion is None:
             raise CapabilityError(
                 f"instruction {index} {opcode!r} is not a Clifford gate; "
@@ -251,13 +253,18 @@ def _engine_circuit(
     """Build the engine circuit: the gates, then one measurement per qubit."""
 
     stim = _stim()
-    circuit = stim.Circuit()
-    for gate, gate_qubits in instructions:
-        circuit.append(gate, list(gate_qubits))
-    # One explicit measurement per requested qubit fixes the sample bit order to
-    # the requested qubit order, which is the order the returned tensor uses.
-    circuit.append("M", list(qubits))
-    return circuit
+    # Parse the validated gate stream in one SDK call. The final measurement
+    # preserves the caller's column order, including non-contiguous subsets.
+    lines = [
+        (
+            f"{gate} {wires[0]}"
+            if len(wires) == 1
+            else f"{gate} {' '.join(map(str, wires))}"
+        )
+        for gate, wires in instructions
+    ]
+    lines.append("M " + " ".join(map(str, qubits)))
+    return stim.Circuit("\n".join(lines))
 
 
 def sample_stabilizer(
@@ -343,6 +350,64 @@ class PauliReadout:
     expectation: int
 
 
+@lru_cache(maxsize=256)
+def _local_image(gate: str, tracked: str) -> tuple[str, int]:
+    """Derive each one- or two-qubit transition once from the Clifford algebra."""
+    return _conjugate_step(gate, tuple(range(len(tracked))), tracked, 0)
+
+
+def _backward_pauli(
+    instructions: tuple[tuple[str, tuple[int, ...]], ...], letters: str
+) -> tuple[str, int]:
+    """Update only the affected qubits, retaining a single global phase."""
+    state = list(letters)
+    phase = 0
+    for gate, support in reversed(instructions):
+        adjoint = _ADJOINT_GATES.get(gate, gate)
+        if len(support) == 1:
+            q = support[0]
+            image, delta = _local_image(adjoint, state[q])
+            state[q] = image
+        else:
+            a, b = support
+            image, delta = _local_image(adjoint, state[a] + state[b])
+            state[a] = image[0]
+            state[b] = image[1]
+        phase += delta
+    return "".join(state), phase % 4
+
+
+_EMBEDDED_PAULI = Path(__file__).with_name("_embedded_stim_profile.txt").is_file()
+
+# A single prepared circuit is sufficient for repeated observables on one IR.
+# Reference identity avoids hashing parameters or retaining the source program.
+_pauli_plan: tuple[ReferenceType[CircuitIR], object] | None = None
+
+
+def _release_pauli_plan(source: ReferenceType[CircuitIR]) -> None:
+    global _pauli_plan
+    cached = _pauli_plan
+    if cached is not None and cached[0] is source:
+        _pauli_plan = None
+
+
+def _embedded_pauli_adjoint(ir: CircuitIR, letters: str) -> tuple[str, int]:
+    from ._embedded_sampler import _embedded_engine
+
+    global _pauli_plan
+    native = _embedded_engine()
+    cached = _pauli_plan
+    if cached is not None and cached[0]() is ir:
+        plan = cached[1]
+    else:
+        plan = native.prepare_pauli(_clifford_instructions(ir))
+        _pauli_plan = (ref(ir, _release_pauli_plan), plan)
+    output, phase = native.pauli_before(plan, letters)
+    if not isinstance(output, str) or not isinstance(phase, int):
+        raise RuntimeError("Invalid native Pauli readout")
+    return output, phase
+
+
 def pauli_readout(
     program: Any,
     *,
@@ -395,14 +460,11 @@ def pauli_readout(
 
     ir = ensure_circuit_ir(program)
     letters = _pauli_letters(ir.n_wires, x, y, z)
-    phase = 0
-    # Walking the instructions backwards while pushing each gate's adjoint is
-    # `U^dagger P U` for the whole program: `U^dagger = G_1^dagger ... G_n^dagger`
-    # acts on `P` from the left as `G_n^dagger` down to `G_1^dagger`.
-    for gate, support in reversed(_clifford_instructions(ir)):
-        letters, phase = _conjugate_step(
-            _ADJOINT_GATES.get(gate, gate), support, letters, phase
-        )
+    # Stim reserves the high eight target bits for flags.
+    if _EMBEDDED_PAULI and ir.n_wires <= 1 << 24:
+        letters, phase = _embedded_pauli_adjoint(ir, letters)
+    else:
+        letters, phase = _backward_pauli(_clifford_instructions(ir), letters)
     if any(letter in "XY" for letter in letters):
         return PauliReadout(letters=letters, phase=phase, expectation=0)
     # `U^dagger P U` is Hermitian because `P` is, so `i**phase` is real here and
@@ -425,52 +487,40 @@ def _pauli_matrix(label: str) -> torch.Tensor:
     return matrix
 
 
-def _pauli_frames(n_wires: int) -> tuple[tuple[str, torch.Tensor], ...]:
-    """Return every Pauli frame on a register of the given width, identity first.
+def _frame_label(unitary: torch.Tensor, width: int) -> str | None:
+    """Identify a Pauli candidate and verify the entire matrix up to phase.
 
-    The engine names a frame by its Pauli on each qubit, and both the label and
-    the argument order come from the lexicographic order over the labels. That
-    order is built here rather than listed, so a frame's sampled arguments cannot
-    drift away from the frame its label names.
-
-    The identity is the first entry, which is what makes the engine's argument
-    order the entries after it: the engine's channel instructions carry one
-    argument per non-identity frame and take the identity's probability as the
-    remainder, so the identity is the one frame that has no argument of its own.
-
-    A Pauli frame is phase-free: `X` and `-X` are the same frame, because a global
-    phase is unobservable and does not change which measurement outcomes a frame
-    predicts. Nothing here returns a phase.
+    A Pauli sends basis column c to row c XOR x, with relative sign
+    (-1)**popcount(c & z). Column zero gives the flip mask and each one-hot
+    column gives one sign bit. These probes only select a candidate. Keep the
+    full Hilbert-Schmidt phase and tolerance check to reject other unitaries.
     """
-
-    return tuple(
-        ("".join(labels), _pauli_matrix("".join(labels)))
-        for labels in product(_PAULI_LABELS, repeat=n_wires)
-    )
-
-
-def _frame_index(
-    unitary: torch.Tensor, table: tuple[tuple[str, torch.Tensor], ...]
-) -> int | None:
-    """Return the position in ``table`` of the frame ``unitary`` is, or ``None``.
-
-    A branch is a frame when it equals a Pauli times a single phase. The phase
-    comes out of the Hilbert-Schmidt inner product rather than a comparison of
-    matrix entries, so a branch written as `-i X` is recognised as `X` and a
-    branch written as `exp(-i pi X / 4)` is not recognised at all - which is the
-    distinction the caller needs, because only the first is an error a tableau
-    absorbs.
-    """
-
-    for position, (_, target) in enumerate(table):
-        phase = torch.trace(target.mH @ unitary) / target.shape[0]
-        if bool(torch.allclose(unitary, phase * target, atol=_PAULI_TOLERANCE)):
-            return position
+    if unitary.shape != (1 << width, 1 << width):
+        return None
+    flip = int(unitary[:, 0].abs().argmax())
+    reference = complex(unitary[flip, 0])
+    letters = []
+    for shift in reversed(range(width)):
+        bit = 1 << shift
+        value = complex(unitary[flip ^ bit, bit])
+        negative = (value * reference.conjugate()).real < 0
+        letters.append(("XY" if flip & bit else "IZ")[int(negative)])
+    label = "".join(letters)
+    target = _pauli_matrix(label)
+    phase = torch.trace(target.mH @ unitary) / target.shape[0]
+    if torch.allclose(unitary, phase * target, atol=_PAULI_TOLERANCE):
+        return label
     return None
 
 
+@lru_cache(maxsize=2)
+def _channel_labels(width: int) -> tuple[str, ...]:
+    """Stim requires a fixed argument order only for one- and two-qubit channels."""
+    return tuple("".join(p) for p in product(_PAULI_LABELS, repeat=width))[1:]
+
+
 def _frame_weights(
-    instruction: Any, index: int, wires: tuple[int, ...]
+    instruction: Any, index: int, qubits: tuple[int, ...]
 ) -> tuple[tuple[str, ...], tuple[float, ...]]:
     """Return the non-identity frame labels and weights of a channel, or refuse it.
 
@@ -516,20 +566,27 @@ def _frame_weights(
             "operators; a Pauli frame is what this engine tracks, and a general "
             "channel leaves the tableau unchanged only if it is one"
         )
-    frames = _pauli_frames(len(wires))
-    weights = [0.0] * (len(frames) - 1)
+    by_label: dict[str, float] = {}
+    identity = "I" * len(qubits)
     for branch, unitary in enumerate(mixture.unitaries):
-        position = _frame_index(
-            unitary.detach().to(device="cpu", dtype=torch.complex128), frames
+        label = _frame_label(
+            unitary.detach().to(device="cpu", dtype=torch.complex128), len(qubits)
         )
-        if position is None:
+        if label is None:
             raise CapabilityError(
                 f"instruction {index} {instruction.name!r} is a mixture of "
                 f"unitaries, but branch {branch} is not a Pauli operator up to a "
                 "global phase, so it is not a frame this engine can track"
             )
-        if position:
-            weights[position - 1] += float(mixture.probabilities[branch])
+        if label != identity:
+            by_label[label] = by_label.get(label, 0.0) + float(
+                mixture.probabilities[branch]
+            )
+    # Correlated errors only need the occupied frames in canonical order.
+    labels = (
+        _channel_labels(len(qubits)) if len(qubits) <= 2 else tuple(sorted(by_label))
+    )
+    weights = tuple(by_label.get(label, 0.0) for label in labels)
     if math.fsum(weights) > 1.0:
         raise CapabilityError(
             f"instruction {index} {instruction.name!r} is a mixture of unitaries "
@@ -537,13 +594,13 @@ def _frame_weights(
             f"{math.fsum(weights):.12g} of probability; the engine's channels take "
             "the identity as the remainder, so they cannot express it"
         )
-    return tuple(label for label, _ in frames[1:]), tuple(weights)
+    return labels, weights
 
 
 def _frame_operations(
     labels: tuple[str, ...],
     weights: tuple[float, ...],
-    wires: tuple[int, ...],
+    qubits: tuple[int, ...],
     index: int,
     name: str,
 ) -> tuple[_EngineOperation, ...]:
@@ -564,9 +621,9 @@ def _frame_operations(
     distribution the caller built is the distribution that is sampled.
     """
 
-    engine_name = _PAULI_ENGINE_NAMES.get(len(wires))
+    engine_name = _PAULI_ENGINE_NAMES.get(len(qubits))
     if engine_name is not None:
-        return ((engine_name, wires, weights),)
+        return ((engine_name, qubits, weights),)
     operations: list[_EngineOperation] = []
     previous = 0.0
     for label, weight in zip(labels, weights, strict=True):
@@ -589,7 +646,7 @@ def _frame_operations(
         # identity Pauli target, which it does not have.
         targets = tuple(
             (wire, character)
-            for wire, character in zip(wires, label, strict=True)
+            for wire, character in zip(qubits, label, strict=True)
             if character != "I"
         )
         operations.append(
@@ -634,15 +691,15 @@ def _instruction_operations(
     program.
     """
 
-    opcode = canonical_opcode(instruction.name)
+    opcode = instruction.name
+    wires = instruction.wires
+    gate = _GATE_NAMES.get(opcode)
+    if gate is not None and not instruction.metadata.get("is_channel"):
+        return ((gate, wires, None),)
     schema = get_operator_schema(opcode)
-    wires = tuple(int(wire) for wire in instruction.wires)
     if _declares_channel(instruction, schema):
         labels, weights = _frame_weights(instruction, index, wires)
         return _frame_operations(labels, weights, wires, index, instruction.name)
-    gate = _GATE_NAMES.get(opcode)
-    if gate is not None:
-        return ((gate, wires, None),)
     expansion = expand_gate(opcode, wires)
     if expansion is not None:
         return tuple((name, targets, None) for name, targets in expansion)
@@ -689,42 +746,19 @@ def _noisy_operations(ir: CircuitIR) -> tuple[_EngineOperation, ...]:
     return tuple(operations)
 
 
-def _engine_targets(stim: ModuleType, name: str, targets: tuple[Any, ...]) -> list[Any]:
-    """Return the engine's target list for one operation.
-
-    A gate, a reset, a measurement, and a channel instruction name qubit indices.
-    A correlated error names Pauli targets instead, one per qubit, because its
-    whole content is which Pauli the frame applies where; a chain term built as
-    plain qubit indices would be refused by the engine rather than silently
-    mistranslated, but the two are different target kinds and are built apart.
-    """
-
-    if name not in (
-        _CORRELATED_ERROR_ENGINE_NAME,
-        _ELSE_CORRELATED_ERROR_ENGINE_NAME,
-    ):
-        return list(targets)
-    builder = {"X": stim.target_x, "Y": stim.target_y, "Z": stim.target_z}
-    return [builder[character](int(wire)) for wire, character in targets]
-
-
 def _noisy_engine_circuit(
     operations: tuple[_EngineOperation, ...],
     terminal_qubits: tuple[int, ...],
 ) -> Any:
     """Build the engine circuit for positioned noise and interleaved readouts."""
 
+    from ._embedded_sampler import _operations_text
+
     stim = _stim()
-    circuit = stim.Circuit()
-    for name, targets, arguments in operations:
-        resolved = _engine_targets(stim, name, targets)
-        if arguments is None:
-            circuit.append(name, resolved)
-        else:
-            circuit.append(name, resolved, arguments)
+    source = _operations_text(operations)
     if terminal_qubits:
-        circuit.append(_MEASURE_ENGINE_NAME, list(terminal_qubits))
-    return circuit
+        source += "\nM " + " ".join(str(integer_index(q)) for q in terminal_qubits)
+    return stim.Circuit(source)
 
 
 @dataclass(frozen=True, slots=True)
@@ -910,7 +944,9 @@ class _PreparedMeasurements:
         record = torch.as_tensor(samples)
         if record.shape != (shots, self._num_recorded):
             raise ValidationError("stabilizer engine returned an invalid record shape")
-        if not bool(((record == 0) | (record == 1)).all()):
+        if record.dtype != torch.bool and not bool(
+            ((record == 0) | (record == 1)).all()
+        ):
             raise ValidationError("stabilizer engine returned nonbinary measurements")
         return record.to(dtype=torch.int64, copy=True)
 

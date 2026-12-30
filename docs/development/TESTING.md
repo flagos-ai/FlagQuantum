@@ -437,6 +437,7 @@ the device and run the file directly.
 | `FLAGQUANTUM_TEST_ASCEND` | `tests/test_ascend_910c_training.py`, `tests/integration/test_ascend_*.py`, `tests/unit/test_split_real_imag_statevector.py` | an opted-in Ascend Torch-FL stack and public-interface SGD example in `docs/guides/ASCEND_910C.md` |
 | `FLAGQUANTUM_TEST_FLAGOS_DISTRIBUTED` | `tests/test_flagos_distributed_conformance.py` | `tools/validation/validate_flagos_distributed_conformance.py` |
 | `FLAGQUANTUM_TEST_FLAGOS_TRANSPORT` | `tests/test_flagos_transport_observability.py` | `tools/validation/observe_flagos_transport.py` |
+| `FQ_STABILIZER_DEVICE` | `tests/team/simulation/test_gpu_events.py` | Selects the embedded stabilizer device; set to `cuda` with a compatible CUDA runtime to run the CUDA-only event tests. |
 | `FLAGQUANTUM_TEST_SPLIT_DEVICE_DOUBLE_SINGLE_FLAGOS` | `tests/test_split_real_imag_device_double_single_flagos.py` | `tools/validation/validate_split_real_imag_device_double_single_flagos.py` |
 | `FLAGQUANTUM_TEST_SPLIT_DOUBLE_SINGLE_CUDA` | `tests/test_split_real_imag_double_single_conformance.py` | the P3 double-single conformance on `cuda:0`; its CPU sibling needs no variable |
 | `FLAGQUANTUM_TEST_SPLIT_DOUBLE_SINGLE_FLAGOS` | `tests/test_split_real_imag_double_single_flagos.py` | `tools/validation/validate_split_real_imag_double_single_flagos.py` |

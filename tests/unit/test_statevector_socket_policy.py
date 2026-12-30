@@ -3,12 +3,13 @@
 import os
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 import torch
 
 import flagquantum as fq
-from flagquantum.core.ir.circuit import MeasurementNode
+from flagquantum.core.ir.circuit import CircuitIR, MeasurementNode
 from flagquantum.runtime.executors.statevector.sharding.communication import (
     socket_policy as policy,
 )
@@ -25,13 +26,17 @@ def program(monkeypatch):
             or key.startswith("NCCL_")
         ):
             monkeypatch.delenv(key)
-    circuit = fq.Circuit(26, device="cpu", dtype=torch.complex64)
+    return _chain(26)
+
+
+def _chain(n: int) -> CircuitIR:
+    circuit = fq.Circuit(n, device="cpu", dtype=torch.complex64)
     for _ in range(3):
-        for q in range(26):
+        for q in range(n):
             circuit.ry(q, 0.2)
-        for q in range(1, 26):
+        for q in range(1, n):
             circuit.cx(q - 1, q).rx(q, 0.4)
-        for q in reversed(range(1, 26)):
+        for q in reversed(range(1, n)):
             circuit.cx(q, q - 1).rx(q - 1, 0.4)
     return circuit.to_ir()
 
@@ -287,3 +292,83 @@ def test_channels_are_scoped_to_a_unanimous_group(program, monkeypatch, consensu
         assert choice == consensus
         assert os.getenv(policy._PEER_CHANNELS) == expected
     assert policy._PEER_CHANNELS not in os.environ
+
+
+def test_allocator_vote_requires_local_exchange_and_no_override(
+    program: CircuitIR, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(policy, "_allocator_configured", lambda: False)
+    ir = _chain(32)
+
+    def vote(circuit: CircuitIR, *, gpu: str = "A800", detect: bool = False) -> str:
+        return policy._vote(circuit, 8, 8, gpu, socket_job=False, detect=detect)
+
+    assert vote(ir) == "cuda_malloc"
+    assert vote(program) == "topology"
+    assert vote(ir, gpu="H100") == "topology"
+    assert vote(ir, detect=True) == "topology"
+    assert vote(replace(ir, instructions=ir.instructions[:32])) == "local_possible"
+    assert vote(replace(ir, dtype="complex128")) == "program"
+    monkeypatch.setattr(policy, "_allocator_configured", lambda: True)
+    assert vote(ir) == "override"
+
+
+def test_allocator_respects_environment_and_config_files(
+    program: CircuitIR, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    original = Path.stat
+
+    def stat(path: Path) -> os.stat_result:
+        if path == Path("/etc/nccl.conf"):
+            raise FileNotFoundError
+        return original(path)
+
+    monkeypatch.setattr(Path, "stat", stat)
+    monkeypatch.setenv("NCCL_VERSION", "2.28.3")
+    assert not policy._allocator_configured()
+    for key in (
+        "NCCL_CUMEM_ENABLE",
+        "NCCL_CONF_FILE",
+        "NCCL_NET",
+        "FQ_STATEVECTOR_SHARD_COST",
+    ):
+        monkeypatch.setenv(key, "1")
+        assert policy._allocator_configured()
+        monkeypatch.delenv(key)
+    (tmp_path / ".nccl.conf").touch()
+    assert policy._allocator_configured()
+
+
+@pytest.mark.parametrize("consensus", ["cuda_malloc", "mixed", "standard"])
+def test_allocator_scoped_to_unanimous_fresh_worker(
+    program: CircuitIR, monkeypatch: pytest.MonkeyPatch, consensus: str
+) -> None:
+    dist = policy.dist
+    store = dist.HashStore()
+    monkeypatch.setenv("WORLD_SIZE", "8")
+    monkeypatch.setenv("LOCAL_WORLD_SIZE", "8")
+    monkeypatch.setattr(dist, "is_initialized", lambda: False)
+    monkeypatch.setattr(torch.cuda, "get_device_name", lambda device: "A800")
+    monkeypatch.setattr(policy, "_allocator_configured", lambda: False)
+    monkeypatch.setattr(policy, "rendezvous", lambda *a, **kw: iter([(store, 0, 8)]))
+
+    def agree(store: object, rank: int, world: int, vote: str) -> str:
+        assert vote == ("standard" if consensus == "standard" else "cuda_malloc")
+        return consensus
+
+    monkeypatch.setattr(policy, "_agree", agree)
+    expected = "0" if consensus == "cuda_malloc" else None
+
+    def check(*args: object, **kwargs: object) -> None:
+        assert os.getenv("NCCL_CUMEM_ENABLE") == expected
+        assert not policy._SETTINGS.keys() & os.environ.keys()
+
+    monkeypatch.setattr(dist, "init_process_group", check)
+    monkeypatch.setattr(dist, "destroy_process_group", check)
+    with policy.forward_group(
+        _chain(32), torch.device("cuda"), automatic=consensus != "standard"
+    ) as choice:
+        assert choice == consensus
+        check()
+    assert "NCCL_CUMEM_ENABLE" not in os.environ

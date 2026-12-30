@@ -978,3 +978,101 @@ def test_logical_route_pricing_matches_remapped_prefix_and_tiles(unused):
     )
     assert actual == expected
     assert actual[0][3] == 0
+
+
+@pytest.mark.parametrize("seed", [42, 778])
+def test_long_sweep_uses_fewer_joint_boundaries(
+    seed: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from flagquantum.runtime.executors.statevector.sharding.planning import (
+        multirank,
+    )
+
+    rng = Random(seed)
+    circuit = fq.Circuit(32)
+    for wire in range(32):
+        circuit.ry(wire, rng.uniform(-2, 2))
+    for _ in range(80):
+        wires = list(range(32))
+        rng.shuffle(wires)
+        for target, control in zip(wires[::2], wires[1::2], strict=True):
+            circuit.gate("cry", (control, target), theta=rng.random())
+            circuit.cz(control, target).rx(target, rng.random())
+    ir = circuit.to_ir()
+    monkeypatch.delenv("FQ_STATEVECTOR_RANK_COSTS", raising=False)
+    monkeypatch.setenv("FQ_STATEVECTOR_SHARD_COST", "1")
+    monkeypatch.setenv("FQ_STATEVECTOR_JOINT_EXCHANGE", "auto")
+    monkeypatch.setenv("FQ_STATEVECTOR_FUSION_CUTS", "0")
+    before = _check(ir, 8, local_world_size=8)
+    monkeypatch.setenv("FQ_STATEVECTOR_FUSION_CUTS", "1")
+    after = _check(ir, 8, local_world_size=8)
+    model = ShardCost(29)
+    sent, cost = multirank._traffic(before, model)
+    payload, estimate = multirank._traffic(after, model)
+    assert payload < sent and estimate < cost
+    assert 8 < len(after.segments) - 1 <= 18
+    assert len(after.segments) < len(before.segments)
+    assert _check(ir, 8, local_world_size=8) == after
+    monkeypatch.setenv("FQ_STATEVECTOR_FUSION_CUTS", "0")
+    assert _check(ir, 8, local_world_size=8) == before
+
+
+def test_serial_beam_shares_heads_for_identical_pending_gates(monkeypatch):
+    from flagquantum.runtime.executors.statevector.sharding.planning import multirank
+
+    circuit = fq.Circuit(4)
+    circuit.cx(0, 1)
+    ir = circuit.to_ir()
+    graph = multirank._dependencies(ir, 2)
+    # Both rank sets block the same gate. Only the second can immediately
+    # release it by evicting the other idle qubit.
+    first = multirank._State((0, 1), 1)
+    second = multirank._State((0, 2), 1)
+    graph = replace(graph, serial=[first, second])
+    calls = []
+    blocked = multirank._Dependencies.blocked
+
+    def track(self, wire, remaining):
+        calls.append((wire, remaining))
+        return blocked(self, wire, remaining)
+
+    monkeypatch.setattr(multirank._Dependencies, "blocked", track)
+    result = multirank._search(ir, graph)
+    assert result == multirank._State((2, 3), 0, second)
+    assert calls == [(w, 1) for w in range(4)]
+
+
+@pytest.mark.parametrize("seed", [42, 778])
+def test_deep_pipeline_changes_only_local_axes(
+    seed: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from flagquantum.runtime.executors.statevector.sharding.planning import multirank
+
+    rng = Random(seed)
+    circuit = fq.Circuit(32)
+    for q in range(32):
+        circuit.ry(q, rng.random())
+    for _ in range(80):
+        qubits = rng.sample(range(32), 32)
+        for a, b in zip(qubits[::2], qubits[1::2], strict=True):
+            circuit.gate("cry", (a, b), theta=rng.random())
+            circuit.cz(a, b).rx(b, rng.random())
+    ir = circuit.to_ir()
+    monkeypatch.delenv("FQ_STATEVECTOR_RANK_COSTS", raising=False)
+    monkeypatch.setenv("FQ_STATEVECTOR_JOINT_EXCHANGE", "auto")
+    monkeypatch.setenv("FQ_STATEVECTOR_JOINT_PIPELINE", "0")
+    _, old, before = multirank.multi_layout(ir, 8, merge=True, local_world_size=8)
+    monkeypatch.setenv("FQ_STATEVECTOR_JOINT_PIPELINE", "1")
+    _, new, after = multirank.multi_layout(ir, 8, merge=True, local_world_size=8)
+    assert before is not None and after is not None
+    perm = tuple(new[old.index(q)] for q in range(32))
+    assert 0 < perm[0] < 24
+    assert perm[perm[0]] == 0
+    assert perm[24:] == tuple(range(24, 32))
+    for left, right in zip(before.swaps, after.swaps, strict=True):
+        assert left.before_instruction == right.before_instruction
+        assert left.sharded_physical_qubit == right.sharded_physical_qubit
+        assert perm[left.local_physical_qubit] == right.local_physical_qubit
+    assert _check(ir, 8, local_world_size=8) == after
+    monkeypatch.setenv("FQ_STATEVECTOR_SECTOR_COPY", "0")
+    assert _check(ir, 8, local_world_size=8) == before

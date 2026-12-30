@@ -5,6 +5,7 @@ from dataclasses import dataclass
 
 import torch
 
+from .cotangent_packing import _pack_cotangents
 from .distributed_dag import DistributedTNContractionDAG
 from .matrix_replay import (
     MatrixBatch,
@@ -14,7 +15,7 @@ from .matrix_replay import (
     plan_matrix_batches,
 )
 from .reverse_dag import DistributedTNReverseDAG
-from .slice_replay import _pack_cotangents, _Snapshot
+from .slice_replay import _Snapshot
 
 
 @dataclass(frozen=True)

@@ -203,18 +203,35 @@ def anneal_tree(
     # Match Random.shuffle even at powers of two, where drawing one
     # fewer bit would shift the random stream for every later rotation.
     draws = [(i, (i + 1).bit_length()) for i in range(len(order) - 1, 0, -1)]
+    # For roots whose three ranks are small, only a pair of internal
+    # children consumes randomness. Preserve that draw even when skipped.
+    draw = rng.random
+
+    def action_for(i: int) -> int:
+        """Skip (0), consume a draw (1), or try a rotation (2)."""
+        a, b = links[i]
+        if a < n and b < n:
+            return 0
+        if ranks[i] < 8 and ranks[a] < 8 and ranks[b] < 8:
+            return int(a >= n and b >= n)
+        return 2
+
+    actions = [0] * n + [action_for(i) for i in order]
     passes = 80
     for step in range(passes):
         temperature = 0.8 * (1 - step / passes) ** 2
         _shuffle_roots(order, draws, rng)
         for root in order:
-            x, y = links[root]
-            if x < n or (y >= n and rng.random() < 0.5):
-                x, y = y, x
-            if x < n or (ranks[root] < 8 and ranks[x] < 8 and ranks[y] < 8):
+            action = actions[root]
+            if action < 2:
+                if action:
+                    draw()
                 continue
+            x, y = links[root]
+            if x < n or (y >= n and draw() < 0.5):
+                x, y = y, x
             a, b = links[x]
-            if rng.random() < 0.5:
+            if draw() < 0.5:
                 a, b = b, a
             old = scores[x] + scores[root]
             mask = masks[a] ^ masks[y]
@@ -225,13 +242,16 @@ def anneal_tree(
             )
             new = child_score + root_score
             # Use relative cost so large and small subtrees can both move.
-            if new > old and rng.random() >= exp((1 - new / old) / temperature):
+            if new > old and draw() >= exp((1 - new / old) / temperature):
                 continue
             links[root], links[x] = (x, b), (a, y)
             masks[x], ranks[x] = mask, mid
             # Only these two nodes changed. Keep the exact integer sum.
             scores[x], scores[root] = child_score, root_score
             total += new - old
+            # The root boundary is unchanged, so its parent stays valid.
+            actions[x] = action_for(x)
+            actions[root] = action_for(root)
         if total < lowest:
             best, lowest = links.copy(), total
     return best

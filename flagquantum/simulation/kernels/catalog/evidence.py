@@ -485,6 +485,43 @@ EVIDENCE: tuple[KernelEvidence, ...] = (
         ),
     ),
     _evidence(
+        "FQKI-TRITON-NUM-003-B",
+        "tests/unit/test_density_local_products.py::test_packed_density_matches_dense",
+        gradient_tests=(
+            "tests/unit/test_density_local_products.py::test_packed_adjoint_matches_dense",
+        ),
+        capability_tests=(
+            "tests/unit/test_density_local_products.py::test_packed_density_limits",
+        ),
+    ),
+    _evidence(
+        "FQKI-TRITON-NUM-003-D",
+        "tests/unit/test_density_local_products.py::test_packed_density_matches_dense",
+        capability_tests=(
+            "tests/unit/test_density_local_products.py::test_packed_density_limits",
+        ),
+    ),
+    _evidence(
+        "FQKI-TRITON-NUM-003-A",
+        "tests/unit/test_density_local_products.py::test_cuda_local_sandwich",
+        gradient_tests=(
+            "tests/unit/test_density_local_products.py::test_density_fused_vjp",
+        ),
+        capability_tests=(
+            "tests/unit/test_density_local_products.py::test_cuda_density_gradient_fallback",
+        ),
+    ),
+    _evidence(
+        "FQKI-TRITON-NUM-003-C",
+        "tests/unit/test_density_local_products.py::test_cuda_local_sandwich",
+        gradient_tests=(
+            "tests/unit/test_density_local_products.py::test_density_fused_vjp",
+        ),
+        capability_tests=(
+            "tests/unit/test_density_local_products.py::test_cuda_density_gradient_fallback",
+        ),
+    ),
+    _evidence(
         "FQKI-TRITON-NUM-001-A",
         "tests/unit/test_triton_complex_bmm.py::test_fused_complex_bmm_forward_and_backward_match_torch",
         gradient_tests=(
