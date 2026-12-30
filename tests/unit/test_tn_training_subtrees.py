@@ -311,3 +311,34 @@ def test_root_shuffle_preserves_seeded_rotation_stream(
         links.append((0 if not i else n + i - 1, i + 1))
     training_subtrees.anneal_tree(links, [0] * len(links), n, 13)
     assert checked > 0
+
+
+def test_rotation_projections_keep_uncut_bonds_and_unit_axes() -> None:
+    from flagquantum.simulation.tensor_network.contraction import (
+        _pair_steps_from_dynamic_path,
+    )
+
+    operands = (
+        ("a", (8, 3, 4), (1, 2, 2)),
+        ("b", (3, 7), (2, 2)),
+        ("c", (4, 7, 8), (2, 2, 1)),
+    )
+    inputs = training_rotations._rotation_inputs(operands)
+    path = _pair_steps_from_dynamic_path(inputs.leaves, (), ((0, 1), (0, 1)))
+    for cut in (frozenset({3}), frozenset({4, 8}), frozenset()):
+        tree = training_rotations._rotation_tree(path, operands, cut)
+        assert tree is not None
+        for i, (node, original) in enumerate(
+            zip(tree.leaves, inputs.leaves, strict=True)
+        ):
+            assert (node is original) == cut.isdisjoint(original.labels)
+            assert node.labels == tuple(k for k in original.labels if k not in cut)
+            assert tuple(node.tensor.shape) == tuple(
+                1 if k == 8 else 2 for k in node.labels
+            )
+            assert tree.masks[i] == sum(inputs.bits.get(k, 0) for k in node.labels)
+        assert tree.masks[-1] == 0
+        tree.masks[0] = -1
+        tree.leaves.clear()
+    assert training_rotations._rotation_inputs(operands) is inputs
+    assert inputs.masks[0] == 3

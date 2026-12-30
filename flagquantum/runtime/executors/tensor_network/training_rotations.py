@@ -2,6 +2,7 @@
 
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, replace
+from functools import lru_cache
 
 import torch
 
@@ -32,6 +33,32 @@ class _RotationTree:
     changed: bool
 
 
+@dataclass(frozen=True)
+class _RotationInputs:
+    leaves: tuple[_SearchNode, ...]
+    masks: tuple[int, ...]
+    positions: dict[int, list[int]]
+    bits: dict[int, int]
+
+
+@lru_cache(maxsize=2)
+def _rotation_inputs(
+    operands: tuple[tuple[str, tuple[int, ...], tuple[int, ...]], ...],
+) -> _RotationInputs:
+    """Index shape-only leaves once for all projections of a binary grid."""
+    positions: dict[int, list[int]] = {}
+    bits: dict[int, int] = {}
+    leaves = []
+    for i, (name, labels, shape) in enumerate(operands):
+        leaves.append(_SearchNode(_DryRunTensor(shape, torch.float32), labels, name))
+        for label, dim in zip(labels, shape, strict=True):
+            positions.setdefault(label, []).append(i)
+            if dim == 2 and label not in bits:
+                bits[label] = 1 << len(bits)
+    masks = tuple(sum(bits.get(k, 0) for k in node.labels) for node in leaves)
+    return _RotationInputs(tuple(leaves), masks, positions, bits)
+
+
 def _rotation_tree(
     path: tuple[PairContractionStep, ...],
     operands: tuple[tuple[str, tuple[int, ...], tuple[int, ...]], ...],
@@ -47,28 +74,22 @@ def _rotation_tree(
     n = len(operands)
     if n > _EIGHT_RANK_LIMIT or len(path) != n - 1 or not path:
         return None
-    leaves = [
-        _SearchNode(
-            tensor=_DryRunTensor(
-                tuple(d for k, d in zip(labels, shape, strict=True) if k not in cut),
-                torch.float32,
-            ),
-            labels=tuple(k for k in labels if k not in cut),
-            name=name,
-        )
-        for name, labels, shape in operands
-    ]
-    bits: dict[int, int] = {}
-    for node in leaves:
-        for label, dim in zip(node.labels, node.tensor.shape, strict=True):
-            if dim == 2 and label not in bits:
-                bits[label] = 1 << len(bits)
+    # Bond numbers need not be dense after a cut. Preserve the original
+    # bit positions so untouched leaves and their masks stay reusable.
+    inputs = _rotation_inputs(operands)
+    leaves = list(inputs.leaves)
+    initial = list(inputs.masks)
+    for i in {i for label in cut for i in inputs.positions.get(label, ())}:
+        name, labels, shape = operands[i]
+        kept = tuple(k for k in labels if k not in cut)
+        dims = tuple(d for k, d in zip(labels, shape, strict=True) if k not in cut)
+        leaves[i] = _SearchNode(_DryRunTensor(dims, torch.float32), kept, name)
+        initial[i] = sum(inputs.bits.get(k, 0) for k in kept)
     ids = {node.name: i for i, node in enumerate(leaves)}
     if len(ids) != n or any(
         len(set(node.labels)) != len(node.labels) for node in leaves
     ):
         return None
-    initial = [sum(bits.get(k, 0) for k in node.labels) for node in leaves]
     tree = [(-1, -1)] * n
     for step in path:
         name = f"({step.left},{step.right})"

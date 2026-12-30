@@ -9,7 +9,6 @@ from flagquantum.simulation.tensor_network.models import DEFAULT_WRITE_WEIGHT
 _Links = list[tuple[int, int]]
 
 
-@lru_cache(maxsize=128)
 def _splits(subset: int) -> tuple[tuple[int, int], ...]:
     """Visit each unordered bipartition once, larger bit mask first."""
     parts = []
@@ -18,6 +17,18 @@ def _splits(subset: int) -> tuple[tuple[int, int], ...]:
         parts.append((left, subset ^ left))
         left = (left - 1) & subset
     return tuple(parts)
+
+
+@lru_cache(maxsize=8)
+def _groups(
+    width: int,
+) -> tuple[tuple[int, int, int, tuple[tuple[int, int], ...]], ...]:
+    """Share subset order and child indices across all frontiers of one width."""
+    return tuple(
+        (group, rest, group ^ rest, _splits(group))
+        for group in range(1, 1 << width)
+        if (rest := group & (group - 1))
+    )
 
 
 @lru_cache(maxsize=512)
@@ -40,26 +51,28 @@ def _solve_frontier(frontier: tuple[int, ...], peak: int) -> tuple[int, int, byt
 
     # A binary bond crossing the subset occurs once, an internal bond
     # occurs twice. The boundary therefore depends only on the subset.
-    for group in range(1, full + 1):
-        rest = group & (group - 1)
-        if not rest:
-            continue
-        boundary[group] = boundary[rest] ^ boundary[group ^ rest]
+    for group, rest, bit, partitions in _groups(len(frontier)):
+        boundary[group] = boundary[rest] ^ boundary[bit]
         rank = ranks[group] = boundary[group].bit_count()
         size = 1 << rank
         if size > peak:
             continue
-        penalty = DEFAULT_WRITE_WEIGHT * size
-        for a, b in _splits(group):
-            if cost[a] < 0 or cost[b] < 0:
+        # Every split writes the same output. Charge it only after finding
+        # the cheapest feasible children, preserving the first equal split.
+        best = -1
+        for a, b in partitions:
+            left = cost[a]
+            if left < 0 or cost[b] < 0:
                 continue
             # Twice the union rank equals both child ranks plus their XOR rank.
             products = 1 << ((ranks[a] + ranks[b] + rank) // 2)
-            total = cost[a] + cost[b] + products + penalty
-            if cost[group] < 0 or total < cost[group]:
-                cost[group] = total
+            total = left + cost[b] + products
+            if best < 0 or total < best:
+                best = total
                 work[group] = work[a] + work[b] + products
                 split[group] = a
+        if best >= 0:
+            cost[group] = best + DEFAULT_WRITE_WEIGHT * size
 
     return cost[full], work[full], bytes(split)
 
