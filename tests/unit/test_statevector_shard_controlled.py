@@ -251,3 +251,87 @@ def test_split_replay_only_prefetches_independent_tail(
         submit.assert_called_once_with(state, None, 17)
     if prefix is None:
         next_exchange.assert_called_once_with(sweep)
+
+
+@pytest.mark.triton
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
+@pytest.mark.parametrize("bridge", [False, True])
+def test_controlled_product_matches_dense_tile(bridge: bool) -> None:
+    from flagquantum.simulation.kernels.triton.statevector.aot.catalog import (
+        artifact_kind,
+    )
+    from flagquantum.simulation.kernels.triton.statevector.aot.launch import (
+        pack_quad_bits,
+    )
+
+    device = torch.device("cuda:0")
+    gen = torch.Generator(device=device).manual_seed(585)
+    state = torch.randn(
+        (1, 1 << 14), dtype=torch.complex64, device=device, generator=gen
+    )
+    kind = artifact_kind(
+        "shard-bridge-controlled" if bridge else "shard-tile8-controlled"
+    )
+    if aot.function(device, kind) is None:
+        pytest.skip("requires controlled shard artifacts")
+    bits = (9, 1, 4, 2, 7, 10, 6, 3)
+
+    def matrix(size: int) -> torch.Tensor:
+        return (
+            torch.randn((size, size), dtype=state.dtype, device=device, generator=gen)
+            / 2
+        )
+
+    factors = tuple(
+        matrix(4) if bridge and i < 4 else torch.block_diag(matrix(2), matrix(2))
+        for i in range(6 if bridge else 4)
+    )
+    expected = state.clone()
+    launch_tile(expected, bits, factors)
+    args = (state, *factors, state) if bridge else (state, *factors)
+    assert aot.launch(kind, args, pack_quad_bits(bits), state.numel() // 2048)
+    torch.testing.assert_close(state, expected, atol=2e-5, rtol=2e-5)
+
+
+@pytest.mark.triton
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
+@pytest.mark.parametrize("width", [2, 3])
+def test_split_receive_matches_unpacked_pairs(width: int) -> None:
+    from flagquantum.simulation.statevector.triton.sharding import (
+        receive_split,
+        resolve_shard_kernel,
+    )
+
+    device = torch.device("cuda:0")
+    gen = torch.Generator(device=device).manual_seed(618)
+    state = torch.randn(1 << 13, dtype=torch.complex64, device=device, generator=gen)
+    fn = resolve_shard_kernel(device, "shard-split2" if width == 2 else "shard-split3")
+    if fn is None:
+        pytest.skip("requires split receive artifacts on SM80")
+    # Sector bit zero is the target. Reversing the sector order retains
+    # sector zero, so one input to the first pair lives in the output.
+    count = 1 << width
+    log = 13 - width
+    recv = torch.randn(
+        (count - 1, 1 << log), dtype=state.dtype, device=device, generator=gen
+    )
+    full = torch.cat((state[: 1 << log].view(1, -1), recv.flip(0)))
+    inverse = sum((count - 1 - i) << (3 * i) for i in range(count))
+    c, s, rc, rs = struct.unpack(
+        "ffff", struct.pack("iiii", *_rotation(0.25), *_rotation(-0.5))
+    )
+    # The first position is the high address bit and the low pattern bit.
+    address_order = [0, 2, 1, 3] if width == 2 else [0, 4, 2, 6, 1, 5, 3, 7]
+    lo, hi = full[address_order].chunk(2)
+    control = torch.arange(1 << log, device=device) % 2 == 1
+    u = torch.where(control, c * lo - s * hi, lo)
+    v = torch.where(control, -s * lo - c * hi, hi)
+    expected = torch.cat((rc * u - 1j * rs * v, rc * v - 1j * rs * u)).flatten()
+    positions = (12, 11, 10 if width == 3 else 0)
+    receive_split(
+        fn,
+        recv,
+        state,
+        (inverse, *positions, 0, 0, *_rotation(0.25), *_rotation(-0.5), log),
+    )
+    torch.testing.assert_close(state, expected, atol=3e-6, rtol=3e-6)
