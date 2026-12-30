@@ -2,7 +2,8 @@
 
     torchrun --standalone --nproc-per-node=4 -m benchmarks.runners.tn.grid_training
 
-For two hosts use torchrun with four workers per host and a common rendezvous.
+For two hosts use four or eight workers per host and a common rendezvous.
+Pass --deep for the 64- and 100-qubit single-slice replay cases on 16 GPUs.
 Run the same script on both revisions. Compare all six losses and final angles
 in each JSON row across revisions before comparing timings. The in-run check
 only tests agreement across workers and repeats. This is a development
@@ -11,6 +12,7 @@ benchmark, not a certification of capacity expansion.
 
 from __future__ import annotations
 
+import argparse
 import json
 import math
 import os
@@ -33,6 +35,14 @@ _CASES = (
     (169, 6, 29, 0.0),
     (225, 6, 29, 0.0),
     (289, 6, 29, 0.0),
+)
+
+
+_DEEP_CASES = (
+    (64, 12, 103, 0.3),
+    (100, 10, 7, 0.2),
+    (64, 12, 59, 0.3),
+    (64, 12, 21, 0.3),
 )
 
 
@@ -126,6 +136,10 @@ def _measure(
         call_seconds=[s[0] for s in samples],
         partitions=partitions,
         task_identity=result.task_plan_identity,
+        tasks_by_rank=result.summary()["tasks_by_rank"],
+        local_cuda_graph_replays=result.step_records[-1]["reverse"][
+            "local_cuda_graph_replays"
+        ],
         losses=reference[:steps].tolist(),
         angles=reference[steps:].tolist(),
         scalability_claim_allowed=False,
@@ -133,11 +147,16 @@ def _measure(
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--deep", action="store_true", help="run the 10- and 12-layer grids"
+    )
+    args = parser.parse_args()
     device = torch.device("cuda", int(os.environ["LOCAL_RANK"]))
     torch.cuda.set_device(device)
     dist.init_process_group("nccl", device_id=device)
     try:
-        for case in _CASES:
+        for case in (_DEEP_CASES if args.deep else _CASES):
             row = _measure(device, *case)
             if dist.get_rank() == 0:
                 print(json.dumps(row, allow_nan=False), flush=True)
