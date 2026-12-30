@@ -37,15 +37,24 @@ def _forward_svd_policy(
     """Limit automatic FP64 Gram routing to measured no-grad forwards."""
     # The local matrix is bounded by 2 * max_bond on either side,
     # independent of chain length. Keep the ordinary inter-cut gauges.
-    long_chain = False
+    multi_cut = False
     if sweep_layout is not None:
         backend, ranks, sites = sweep_layout
-        long_chain = backend == "nccl" and ranks in (2, 4, 8) and sites >= 24
+        # A cut can exceed the cap only with at least bit_length(cap)
+        # physical sites on each side. One more site admits a second cut.
+        multi_cut = backend == "nccl" and (
+            (ranks in (2, 4, 8) and sites >= 24)
+            or (
+                ranks == 2
+                and type(max_bond) is int
+                and sites > 2 * max_bond.bit_length()
+            )
+        )
     measured = canonical_sweeps and (
         max_bond in (8, 16, 32, 64, 128, 256, 512)
         or ((parity_sectors or dense_center) and max_bond == 1024)
         or (
-            long_chain
+            multi_cut
             and type(max_bond) is int
             and 96 <= max_bond <= 1024
             and max_bond % 32 == 0

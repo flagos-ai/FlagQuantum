@@ -628,6 +628,15 @@ def test_capped_forward_driver_guards(monkeypatch: pytest.MonkeyPatch) -> None:
                 assert resolve(cap=1024, sweeps=True, layout=layout, batch=2) == "gesvd"
         for layout in (("gloo", 4, 24), ("nccl", 3, 24), ("nccl", 8, 23)):
             assert resolve(cap=1024, sweeps=True, layout=layout) == "gesvd"
+        for cap, sites in ((96, 15), (320, 19), (640, 21), (768, 21), (1024, 23)):
+            layout = ("nccl", 2, sites)
+            expected = "auto" if cap <= 512 else "gram_eigh_fp64"
+            assert resolve(cap=cap, sweeps=True, layout=layout) == expected
+            assert (
+                resolve(cap=cap, sweeps=True, layout=("nccl", 2, sites - 1)) == "gesvd"
+            )
+            assert resolve(cap=cap, sweeps=True, layout=("gloo", 2, sites)) == "gesvd"
+            assert resolve(cap=cap, sweeps=True, layout=layout, budget=0.0) == "gesvd"
         layout = ("nccl", 2, 32)
         for cap in (96, 160, 192, 320, 384, 640, 768, 992):
             expected = "auto" if cap <= 512 else "gram_eigh_fp64"

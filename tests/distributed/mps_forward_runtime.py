@@ -751,7 +751,9 @@ def check_independent_sweeps(
 
 
 @torch.no_grad()
-def check_boundary_gauges(device: torch.device, *, sites: int = 14) -> None:
+def check_boundary_gauges(
+    device: torch.device, *, sites: int = 14, reverse: bool = False
+) -> None:
     """Exercise both transfer directions and overlap on a connected chain."""
     import random
     from unittest.mock import patch
@@ -761,36 +763,39 @@ def check_boundary_gauges(device: torch.device, *, sites: int = 14) -> None:
         return
     rng = random.Random(407)
     circuit = Circuit(sites, device=device, dtype=torch.complex128)
-    for layer in range(9):
+    depth = 10 if reverse else 9
+    for layer in range(depth):
         for site in range(sites):
             circuit.rx(site, rng.uniform(-2, 2))
             circuit.ry(site, rng.uniform(-2, 2))
         for cut in range(sites - 1):
             # A change of axis inside the tail must stop early execution.
-            gate = circuit.ryy if layer == 7 and cut >= sites - 4 else circuit.rzz
+            switch = layer == depth - 2 and cut >= sites - 4
+            gate = circuit.ryy if switch else circuit.rzz
+            cut = sites - 2 - cut if reverse else cut
             gate(cut + 1, cut, rng.uniform(1.1, 2))
     opts = dict(
         device=device,
         dtype=torch.complex128,
-        max_bond=64,
+        max_bond=96 if reverse else 64,
         canonical_center=3,
         canonical_truncation=True,
     )
     advances = []
-    advance = mps_forward._advance_right_tail
+    advance = mps_forward._advance_sweep_tail
 
     def observe(*args):
         advance(*args)
         early = args[-1]
-        # The added interior projection and its exact neighbor must
-        # still consume the updated site in ordinary gate order.
-        assert all(min(args[1][pos].wires) >= sites - 6 for pos in early)
+        for pos in early:
+            cut = min(args[1][pos].wires)
+            assert cut < 5 if reverse else cut >= sites - 6
         advances.append(len(early))
 
     ownership = mps_forward.initial_mps_ownership(sites, world)
     with (
         patch.object(mps_forward, "_balance_sweep_storage", return_value=ownership),
-        patch.object(mps_forward, "_advance_right_tail", observe),
+        patch.object(mps_forward, "_advance_sweep_tail", observe),
     ):
         actual = execute_torch_distributed_mps_forward(circuit, **opts)
     reference = execute_torch_distributed_mps_forward(
@@ -798,7 +803,7 @@ def check_boundary_gauges(device: torch.device, *, sites: int = 14) -> None:
     )
     assert actual.partition_history == reference.partition_history
     assert actual.canonicalization.residual < 1e-9
-    if world == 2 and dist.get_rank() == 1:
+    if world == 2 and dist.get_rank() == int(not reverse):
         assert 2 in advances and max(advances) == 5, advances
     if world == 3:
         methods = {
@@ -807,14 +812,8 @@ def check_boundary_gauges(device: torch.device, *, sites: int = 14) -> None:
             if r["source"] == "rank_boundary_gate"
         }
         assert {"identity_left_gauge", "identity_right_gauge"} <= methods
-        assert (
-            actual.summary()["communication_messages"]
-            < reference.summary()["communication_messages"]
-        )
-        assert (
-            actual.summary()["communication_bytes"]
-            < reference.summary()["communication_bytes"]
-        )
+        for key in ("communication_messages", "communication_bytes"):
+            assert actual.summary()[key] < reference.summary()[key]
     for a, b in zip(
         actual.truncation_records, reference.truncation_records, strict=True
     ):
@@ -1003,6 +1002,7 @@ def main() -> None:
         check_exact_tail_gauges(device)
         check_boundary_gauges(device)
         check_boundary_gauges(device, sites=16)
+        check_boundary_gauges(device, sites=16, reverse=True)
         if device.type == "cuda":
             for batch in (2, 4):
                 check_cuda_multisample_gram(device, batch)

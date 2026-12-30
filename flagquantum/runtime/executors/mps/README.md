@@ -171,14 +171,16 @@ and keeps the weighted site. The left owner still reports the split.
 For a left identity this reverses the usual transfer direction, so the
 executor suppresses prefetch of the right site.
 
-At a truncating boundary the right owner can advance exact tail gates
-while waiting for the projected site. The planner scans past contiguous
-full-width pairs whose projections preserve the bond dimensions. Those
-projections and the first exact rotation that consumes their result stay
-pending. Later same-axis rotations commute with that exact rotation and
-preserve the right isometry seen by the pending projections. A change of
-axis in the tail, another owner or an incompatible bond shape stops the
-scan. Projection order and logical gate reports are unchanged.
+At a truncating boundary, the right owner can advance exact gates while
+waiting for the projected site in an ascending sweep. In a descending
+sweep the left owner can advance them before receiving the right input.
+The scan can cross a pending projection when the current bond is already
+at the cap and twice the smaller outer dimension exceeds the cap. This
+includes intermediate caps such as 96. The projection and its first exact
+neighbor stay in order. Later same-axis rotations commute with that
+neighbor and preserve the isometry of the exterior. An axis change
+within the exact tail, another owner or an incompatible shape stops the
+scan. No extra messages are needed.
 
 ### Single-sample center projections
 
@@ -289,12 +291,41 @@ supply an explicit `FactorizationWorkspacePolicy` with the same driver.
 On NVIDIA A100-SXM4-40GB, complete single-sample sweeps can automatically
 use the FP64 Gram eigensolver at caps 8, 16, 32, 64, 128, 256 and 512.
 On 2, 4 or 8 NCCL ranks with at least 24 sites, the same single-sample
-A100 policy also covers multiples of 32 from 96 through 1024. Each pair
+A100 policy also covers multiples of 32 from 96 through 1024. On two
+NCCL ranks this range also applies to shorter sweeps when
+`sites > 2 * max_bond.bit_length()`. Each side of a potentially
+truncating cut must have at least `max_bond.bit_length()` qubits.
+One additional site permits a second such cut. Each pair
 matrix has at most twice the cap on each axis, regardless of chain length.
 Above cap 512 the executor explicitly selects FP64 Gram for these sweeps.
 This can increase peak solver memory. A rejected or failed solve keeps the
 direct SVD fallback. Projections remain ordered. Compare the same solver policy across
 rank counts to measure scaling.
+
+[Two A100s](https://github.com/flagos-ai/FlagQuantum/actions/runs/52691365697/job/163068858422),
+complex64, one canonical sample, seed 407. The
+[probe](https://github.com/flagos-ai/FlagQuantum/blob/e3d08a558954d0722ed5b21e3ca00d5b1a154751/tests/distributed/mps_auto_gpu.py)
+uses RX and RY followed by RZZ on every adjacent cut. Each latency is
+the median of four synchronized maximum-rank samples after two warmups,
+alternating mode order. Prior uses the earlier solver and tail scan.
+Driver changes only solver selection. The last case already had the
+same solver. Cuts count distinct bonds that underwent truncation.
+
+Sites/layers/cap | Order | Cuts | Prior ms | Driver ms | New ms | Prior/new | Extra peak MiB
+---|---|---:|---:|---:|---:|---:|---:
+15/12/96 | descending | 2 | 184.93 | 90.07 | 86.77 | 2.131× | 1.70
+19/13/320 | descending | 2 | 600.90 | 176.75 | 173.14 | 3.471× | 8.00
+21/13/640 | ascending | 2 | 1102.55 | 287.71 | 285.09 | 3.867× | 36.63
+22/13/768 | alternate | 3 | 1910.70 | 449.28 | 445.29 | 4.291× | 127.12
+23/13/1024 | descending | 2 | 2150.70 | 709.68 | 705.55 | 3.048× | 162.28
+32/10/128 | descending | 17 | 281.32 | 281.49 | 277.87 | 1.012× | 0.38
+
+Normalized infidelity versus the prior pair stayed below 6e-11. No
+Gram fallback occurred in the diagnostic passes. Message and byte counts
+were unchanged. The extended scan alone gave 1.006–1.038× at fixed
+solver policy. The larger gains include solver selection. All three
+modes use two GPUs. Two-process Gloo timings were mixed, including a
+0.7% slowdown at 16 sites and cap 96.
 
 At caps 64 and 128, complete single-sample canonical sweeps on this A100
 can batch the alignment between projections. Each rank uses ordinary
