@@ -138,10 +138,13 @@ def _shared_sweep_plan(
     Keep batched projections in the original orientation. Only the samples
     of one boundary solve are independent, not consecutive projections.
     """
-    if ranks != 2 or batch not in (2, 4) or cap not in (128, 256, 512):
+    if ranks not in (1, 2) or batch not in (2, 4) or cap not in (128, 256, 512):
         return False, False
-    layers = _brickwork_sweeps(cuts, sites)
-    return layers, layers or _full_rotation_sweeps(cuts, sites)
+    if _brickwork_sweeps(cuts, sites):
+        # Only the central bond can exceed the cap at this chain length.
+        # Extra exchanges did not pay off on longer multi-cut layers.
+        return True, ranks == 2 and sites == 2 * cap.bit_length()
+    return False, ranks == 2 and _full_rotation_sweeps(cuts, sites)
 
 
 def _fits_exact_sweep(bonds: list[tuple[int, int]], sites: int, cap: int) -> bool:

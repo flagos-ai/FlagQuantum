@@ -379,7 +379,7 @@ def execute_torch_distributed_mps_forward(
                 max_bond=max_bond,
                 cutoff=cutoff,
                 global_error_budget=global_error_budget,
-                canonical_sweeps=ordered_sweep or share_splits,
+                canonical_sweeps=ordered_sweep or share_splits or batch_layers,
                 parity_sectors=sectors,
                 dense_center=square_gauges and not sectors,
                 sweep_layout=(backend, world_size, ir.n_wires),

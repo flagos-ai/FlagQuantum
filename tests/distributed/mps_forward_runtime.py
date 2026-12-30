@@ -22,6 +22,7 @@ from flagquantum.runtime.executors.mps.distributed_state import (
 from flagquantum.runtime.executors.mps.forward import (
     MPSFullMaterializationError,
     NonlocalMPSCompilationError,
+    TorchDistributedMPSForwardResult,
     execute_torch_distributed_mps_forward,
     gather_mps_for_validation,
 )
@@ -31,6 +32,19 @@ from flagquantum.simulation.mps.site_kernels import (
     reset_site_kernel_stats,
     site_kernel_cache_policy,
 )
+
+
+def _compare_states(
+    actual: TorchDistributedMPSForwardResult,
+    reference: TorchDistributedMPSForwardResult,
+) -> None:
+    state = gather_mps_for_validation(actual)
+    expected = gather_mps_for_validation(reference)
+    if dist.get_rank() == 0:
+        assert state is not None and expected is not None
+        torch.testing.assert_close(
+            state.to_statevector(), expected.to_statevector(), atol=1e-9, rtol=1e-9
+        )
 
 
 def circuit_for_world(world: int, *, device: torch.device) -> Circuit:
@@ -494,13 +508,7 @@ def check_exact_tail_gauges(device: torch.device) -> None:
         assert not any(
             r["method"].startswith("identity") for r in baseline.truncation_records
         )
-        a = gather_mps_for_validation(actual)
-        b = gather_mps_for_validation(baseline)
-        if dist.get_rank() == 0:
-            assert a is not None and b is not None
-            torch.testing.assert_close(
-                a.to_statevector(), b.to_statevector(), atol=1e-9, rtol=1e-9
-            )
+        _compare_states(actual, baseline)
 
 
 def _check_sweep_equivalence(
@@ -514,13 +522,7 @@ def _check_sweep_equivalence(
         for key in ("discarded_weight", "singular_value_gap"):
             if key in b:
                 assert abs(a[key] - b[key]) < 1e-9
-    state = gather_mps_for_validation(actual)
-    reference = gather_mps_for_validation(baseline)
-    if dist.get_rank() == 0:
-        assert state is not None and reference is not None
-        torch.testing.assert_close(
-            state.to_statevector(), reference.to_statevector(), atol=1e-9, rtol=1e-9
-        )
+    _compare_states(actual, baseline)
 
 
 @torch.no_grad()
@@ -639,13 +641,7 @@ def check_canonical_layers(
 
     for a, b in zip(losses(actual), losses(baseline), strict=True):
         assert a[0] == b[0] and abs(a[1] - b[1]) < 1e-9
-    state = gather_mps_for_validation(actual)
-    reference = gather_mps_for_validation(baseline)
-    if dist.get_rank() == 0:
-        assert state is not None and reference is not None
-        torch.testing.assert_close(
-            state.to_statevector(), reference.to_statevector(), atol=1e-9, rtol=1e-9
-        )
+    _compare_states(actual, baseline)
 
 
 @torch.no_grad()
@@ -814,13 +810,7 @@ def check_boundary_gauges(
     ):
         assert (a["bond"], a["rank"]) == (b["bond"], b["rank"])
         assert abs(a["discarded_weight"] - b["discarded_weight"]) < 1e-9
-    state = gather_mps_for_validation(actual)
-    expected = gather_mps_for_validation(reference)
-    if dist.get_rank() == 0:
-        assert state is not None and expected is not None
-        torch.testing.assert_close(
-            state.to_statevector(), expected.to_statevector(), atol=1e-9, rtol=1e-9
-        )
+    _compare_states(actual, reference)
 
 
 @torch.no_grad()
@@ -829,10 +819,10 @@ def check_shared_projection(device: torch.device) -> None:
 
     if dist.get_world_size() != 2:
         return
-    for batch in (2, 4):
+    for batch, layers in ((2, False), (4, False), (2, True), (4, True)):
         rng = random.Random(407)
         circuit = Circuit(16, bsz=batch, device=device, dtype=torch.complex128)
-        for layer in range(9):
+        for layer in range(18 if layers else 9):
             for q in range(16):
                 circuit.rx(
                     q,
@@ -841,7 +831,8 @@ def check_shared_projection(device: torch.device) -> None:
                     ),
                 )
                 circuit.ry(q, rng.uniform(-2, 2))
-            for cut in range(15):
+            cuts = range(layer % 2, 15, 2) if layers else range(15)
+            for cut in (reversed(cuts) if layers and layer % 4 >= 2 else cuts):
                 gate = circuit.ryy if layer == 7 else circuit.rzz
                 if layer == 8:
                     gate(cut, cut + 1, 1.3)
@@ -865,6 +856,13 @@ def check_shared_projection(device: torch.device) -> None:
         )
         assert reference.shared_boundary_splits == 0
         assert actual.summary()["shared_boundary_splits"] == 2
+        if layers:
+            assert actual.instruction_schedule_policy == "stationary_canonical_sweeps"
+            assert actual.boundary_messages < reference.boundary_messages
+            assert actual.canonicalization.residual < 1e-9
+            assert sum(r["method"] == "svd" for r in actual.truncation_records) == 2
+            _compare_states(actual, reference)
+            continue
         assert actual.boundary_messages == reference.boundary_messages + 6
         assert actual.boundary_bytes == reference.boundary_bytes + 48
         assert actual.partition_history == reference.partition_history
@@ -877,13 +875,7 @@ def check_shared_projection(device: torch.device) -> None:
             for key in ("discarded_weight", "singular_value_gap"):
                 if key in b:
                     assert abs(a[key] - b[key]) < 1e-9
-        state = gather_mps_for_validation(actual)
-        expected = gather_mps_for_validation(reference)
-        if dist.get_rank() == 0:
-            assert state is not None and expected is not None
-            torch.testing.assert_close(
-                state.to_statevector(), expected.to_statevector(), atol=1e-9, rtol=1e-9
-            )
+        _compare_states(actual, reference)
 
 
 @torch.no_grad()

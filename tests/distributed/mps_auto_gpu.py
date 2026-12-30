@@ -36,12 +36,6 @@ def compare(device):
     gpu = device.type == "cuda"
     original = forward._shared_sweep_plan
     single = dist.new_group([0])
-    advance = forward._CappedGateTransport.advance
-
-    def serial(self, *args, **kw):
-        self.share_splits = False
-        advance(self, *args, **kw)
-
     for n, depth, cap, batch in [
         (16, 20, 128, 2),
         (16, 20, 128, 4),
@@ -70,28 +64,27 @@ def compare(device):
                     ),
                 )
         ir = circuit.to_ir()
-        modes = ("direct", "one", "ordered", "parallel")
+        modes = ("one", "ordered", "parallel")
         samples = {m: [] for m in modes}
         states = {}
         stats = {}
         w = world
         group = None
-        for i in range(6 if gpu else 2):
+        for i in range(6):
             for m in (modes if i % 2 == 0 else modes[::-1]):
                 dist.barrier()
+                if not rank:
+                    print("BATCH_PROBE", n, batch, i, m, flush=True)
                 w = 1 if m == "one" else world
                 if rank >= w:
                     continue
                 group = single if w == 1 else None
                 forward._shared_sweep_plan = {
-                    "direct": lambda *args: (False, False),
-                    "one": lambda *args: (True, True),
-                    "ordered": lambda *args: (True, True),
+                    "one": original,
+                    "ordered": lambda *args: (True, False),
                     "parallel": original,
                 }[m]
-                forward._CappedGateTransport.advance = (
-                    serial if m == "ordered" else advance
-                )
+
                 policy = None
                 reset_mps_gram_eigh_stats()
                 if gpu:
@@ -113,9 +106,9 @@ def compare(device):
                 peak = torch.cuda.max_memory_allocated(device) if gpu else 0
                 latency = torch.tensor(ms, device=device, dtype=torch.float64)
                 dist.all_reduce(latency, op=dist.ReduceOp.MAX, group=group)
-                if i >= (2 if gpu else 0):
+                if i >= 2:
                     samples[m].append(latency.item())
-                if i == (5 if gpu else 1):
+                if i == 5:
                     s = r.summary()
                     counts = mps_gram_eigh_stats()
                     row = torch.tensor(
@@ -197,7 +190,7 @@ def compare(device):
                         cap=cap,
                         batch=batch,
                         stats=stats,
-                        infidelity={m: loss("direct", m) for m in modes[1:]},
+                        infidelity={m: loss("one", m) for m in modes[1:]},
                         same_solver=loss("ordered", "parallel"),
                     ),
                     allow_nan=False,
@@ -208,7 +201,6 @@ def compare(device):
     forward._shared_sweep_plan = original
     if not rank:
         dist.destroy_process_group(single)
-    forward._CappedGateTransport.advance = advance
 
 
 if __name__ == "__main__":
