@@ -27,6 +27,22 @@ class MatrixBatch(NamedTuple):
     pairs: tuple[_Pair, ...]
 
 
+def split_large_matrix_batches(
+    batches: tuple[MatrixBatch, ...],
+) -> tuple[MatrixBatch, ...]:
+    """Avoid packing large complex128 operands and output cotangents."""
+    result: list[MatrixBatch] = []
+    for batch in batches:
+        g, m, k, n = batch.shape
+        # Above 1 MiB per matrix the copies can cost more than separate
+        # launches. Pairs in a batch are independent in both directions.
+        if len(batch.pairs) > 1 and g * max(m * k, k * n, m * n) > 65536:
+            result.extend(MatrixBatch(batch.shape, (pair,)) for pair in batch.pairs)
+        else:
+            result.append(batch)
+    return tuple(result)
+
+
 def _ordered(shape: tuple[int, ...], axes: tuple[int, ...] | None) -> tuple[int, ...]:
     return shape if axes is None else tuple(shape[i] for i in axes)
 

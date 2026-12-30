@@ -1197,7 +1197,9 @@ def test_large_rows_use_one_capture_buffer(
     from flagquantum.runtime.executors.tensor_network import slice_replay as replay
 
     dag = Mock(
-        identity="dag", values=[Mock(nbytes=replay._LARGE_ROW_LIMIT, shape=(8,))]
+        identity="dag",
+        operations=[None] * 1024,
+        values=[Mock(nbytes=replay._LARGE_ROW_LIMIT, shape=(8,))],
     )
     reverse = Mock(identity="reverse", records=[Mock()])
     rows = torch.ones(count, 8, dtype=torch.complex128)
@@ -1212,10 +1214,35 @@ def test_large_rows_use_one_capture_buffer(
     monkeypatch.setattr(
         replay._Snapshot, "execute_rows", lambda self, dag, reverse, rows: rows.clone()
     )
+    monkeypatch.setattr(torch, "are_deterministic_algorithms_enabled", lambda: False)
+    planner = Mock(return_value=())
+    monkeypatch.setattr(replay, "plan_matrix_batches", planner)
     entry = replay._capture_slice(dag, reverse, (), (), rows, frozenset())
     assert entry is not None and entry.buffer.shape == (1, 8)
+    assert planner.call_count == int(count == 1)
     free -= 1
     assert replay._capture_slice(dag, reverse, (), (), rows, frozenset()) is None
+
+
+def test_large_matrix_batches_preserve_pair_order_and_small_groups() -> None:
+    from unittest.mock import Mock
+
+    from flagquantum.runtime.executors.tensor_network.matrix_replay import (
+        MatrixBatch,
+        split_large_matrix_batches,
+    )
+
+    pairs = (Mock(), Mock())
+    small = MatrixBatch((1, 256, 256, 256), pairs)
+    for shape in ((1, 512, 256, 1), (1, 1, 512, 256), (2, 256, 1, 256)):
+        large = MatrixBatch(shape, pairs)
+        split = tuple(MatrixBatch(shape, (pair,)) for pair in pairs)
+        assert split_large_matrix_batches((small, large, small)) == (
+            small,
+            *split,
+            small,
+        )
+        assert split_large_matrix_batches(split) == split
 
 
 def test_only_private_replay_releases_consumed_operands() -> None:

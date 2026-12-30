@@ -42,7 +42,12 @@ from .compiled_execution import (
 from .cpu_pair import cpu_pullback, matrix_pair_with_tape
 from .distributed_dag import DistributedTNContractionDAG
 from .finite_checks import _count_nonfinite_tensors
-from .matrix_replay import MatrixBatch, execute_matrix_batches, plan_matrix_batches
+from .matrix_replay import (
+    MatrixBatch,
+    execute_matrix_batches,
+    plan_matrix_batches,
+    split_large_matrix_batches,
+)
 from .reverse_dag import (
     DistributedTNReverseDAG,
     DistributedTNReverseRecord,
@@ -642,16 +647,25 @@ def _capture_slice(
     if stream_shared:
         width = group_width
         capture_rows = packed
+    large_single = (
+        bounded_rows
+        and len(packed) == 1
+        and packed.dtype == torch.complex128
+        and _PACKED_TAPE_LIMIT < tape_bytes <= _LARGE_ROW_LIMIT
+    )
     if (
         width == 1
         and len(packed) in (1, 2)
-        and tape_bytes <= _PACKED_TAPE_LIMIT
+        and (tape_bytes <= _PACKED_TAPE_LIMIT or large_single)
         and len(dag.operations) >= 1024
         and packed.dtype in (torch.float64, torch.complex128)
         and snapshot.schedule is not None
         and not torch.are_deterministic_algorithms_enabled()
     ):
-        snapshot = replace(snapshot, batches=plan_matrix_batches(dag, reverse))
+        batches = plan_matrix_batches(dag, reverse)
+        if large_single:
+            batches = split_large_matrix_batches(batches)
+        snapshot = replace(snapshot, batches=batches)
     buffer = capture_rows[:width].clone()
 
     def execute() -> torch.Tensor:
