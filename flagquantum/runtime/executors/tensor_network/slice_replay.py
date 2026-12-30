@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import nullcontext
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -957,6 +957,8 @@ def _packed_pullback(
     results: Sequence[torch.Tensor],
     packed: torch.Tensor,
     parameters: Sequence[torch.Tensor],
+    *,
+    gate_vjp: Callable[[torch.Tensor, torch.Tensor], torch.Tensor] | None = None,
 ) -> tuple[
     torch.Tensor, tuple[torch.Tensor | None, ...], int, int, torch.Tensor | None
 ]:
@@ -981,12 +983,17 @@ def _packed_pullback(
     # Enqueue the gate VJP before reading the device flag. This keeps
     # replay and backward on the same stream without a host wait between.
     finite = torch.isfinite(seeds).all()
-    gradients = torch.autograd.grad(
-        torch.vdot(seeds.flatten(), packed.flatten()).real,
-        parameters,
-        allow_unused=True,
-        retain_graph=True,
-    )
+    gradients: tuple[torch.Tensor | None, ...]
+    if gate_vjp is not None:
+        (angles,) = parameters
+        gradients = (gate_vjp(angles, seeds),)
+    else:
+        gradients = torch.autograd.grad(
+            torch.vdot(seeds.flatten(), packed.flatten()).real,
+            parameters,
+            allow_unused=True,
+            retain_graph=True,
+        )
     vector = _pack_scalar_gradients(total, parameters, gradients)
     if vector is None:
         seeds_finite, bad_gradients = _pullback_diagnostics(finite, gradients)

@@ -3,12 +3,19 @@
 from __future__ import annotations
 
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 import torch
 
-from flagquantum.compute.local.pytorch import cuda_current_stream_handle
+from flagquantum.compute.local.pytorch import (
+    CUDAGraphReplay,
+    capture_cuda_graph,
+    cuda_current_stream_handle,
+    cuda_free_bytes,
+    cuda_graph_device,
+    cuda_warmup_stream,
+)
 from flagquantum.simulation.tensor_network.models import (
     TensorNetworkExpectationPlan,
     TensorNetworkSlicingPlan,
@@ -19,6 +26,7 @@ from .slice_replay import (
     _replay_enabled,
     _run_packed,
     _shared_slice_inputs,
+    _warmup,
 )
 from .sliced_reverse import (
     SlicedTNExplicitReverseResult,
@@ -111,10 +119,20 @@ class _GridPacking:
         return cls(constants, table.unbind(), rotations=rotations)
 
     def pack(
-        self, grid: _GridLayout, cone: TrainingCone, angles: torch.Tensor
+        self,
+        grid: _GridLayout,
+        cone: TrainingCone,
+        angles: torch.Tensor,
+        *,
+        capture: bool = False,
     ) -> torch.Tensor:
         blocks, targets = grid.blocks(
-            cone.program, cone.device, angles, packing=True, rotations=self.rotations
+            cone.program,
+            cone.device,
+            angles,
+            packing=True,
+            rotations=self.rotations,
+            capture=capture,
         )
         ket = torch.cat([t.flatten() for t in blocks])
         bra = ket.conj_physical() if ket.is_complex() else ket
@@ -132,6 +150,63 @@ class _GridPacking:
 
 
 @dataclass(frozen=True)
+class _GateGraphs:
+    """Independent snapshots for gate preparation and its angle pullback."""
+
+    inputs: torch.Tensor
+    forward: CUDAGraphReplay
+    payload: torch.Tensor
+    reverse: CUDAGraphReplay
+
+    @classmethod
+    def capture(
+        cls,
+        packing: _GridPacking,
+        grid: _GridLayout,
+        cone: TrainingCone,
+        angles: torch.Tensor,
+    ) -> _GateGraphs | None:
+        inputs = angles.detach().clone()
+
+        def prepare() -> torch.Tensor:
+            return packing.pack(grid, cone, inputs, capture=True)
+
+        payload = packing.constants.new_zeros(len(inputs) + packing.indices[0].numel())
+
+        def pullback() -> torch.Tensor:
+            # Recompute from this step's angles so the reverse graph neither
+            # aliases forward scratch nor depends on a live autograd tape.
+            current = payload[: len(inputs)].real.contiguous().requires_grad_()
+            packed = packing.pack(grid, cone, current, capture=True)
+            seed = payload[len(inputs) :]
+            (gradient,) = torch.autograd.grad(
+                (seed.conj() * packed.flatten()).real.sum(), (current,)
+            )
+            return gradient
+
+        # Both captures use the same gate shapes. Reuse one warmup
+        # stream across grids to bound per-stream library workspaces.
+        device = angles.device
+        warm = _warmup.for_device(device)
+        with cuda_warmup_stream(warm):
+            prepare()
+            pullback()
+            warm.synchronize()
+        forward = capture_cuda_graph(device, (inputs,), prepare, warmed=True)
+        if forward is None:
+            return None
+        reverse = capture_cuda_graph(device, (payload,), pullback, warmed=True)
+        return None if reverse is None else cls(inputs, forward, payload, reverse)
+
+    def pack(self, angles: torch.Tensor) -> torch.Tensor:
+        return self.forward.replay(upload=(self.inputs, angles.detach()))
+
+    def vjp(self, angles: torch.Tensor, seeds: torch.Tensor) -> torch.Tensor:
+        values = torch.cat((angles.detach(), seeds.flatten()))
+        return self.reverse.replay(upload=(self.payload, values))
+
+
+@dataclass(frozen=True)
 class _GridCache:
     """Structural replay data and fixed constants, never angles or live gates."""
 
@@ -143,6 +218,9 @@ class _GridCache:
     slicing: TensorNetworkSlicingPlan
     shared: frozenset[str]
     placement: tuple[int, int] | None
+
+    gates: _GateGraphs | None = None
+    attempted: bool = False
 
     def bind(self, cone: TrainingCone) -> _GridReplay:
         return _GridReplay(cone, self.grid, self.schedule, self.packing, self.shared)
@@ -248,6 +326,29 @@ class _GridReplay:
             )
         return cls(cone, grid, schedule, packing, shared)
 
+    def _gate_graphs(self, angles: torch.Tensor, tape_bytes: int) -> _GateGraphs | None:
+        cached = _last_grid_cache.get()
+        if (
+            cached is None
+            or cached.packing is not self.packing
+            or self.stages is not None
+            or self.packing.rotations is None
+            or len(self.packing.indices) != 1
+            or tape_bytes > 64 * 1024**2
+            or not angles.is_cuda
+            or angles.dtype != torch.float64
+            or cached.stream != cuda_current_stream_handle(angles.device)
+        ):
+            return None
+        if cached.attempted:
+            return cached.gates
+        if cuda_free_bytes(angles.device) < 256 * 1024**2:
+            return None
+        with cuda_graph_device(angles.device, "cannot nest TN gate replay"):
+            gates = _GateGraphs.capture(self.packing, self.grid, self.cone, angles)
+        _last_grid_cache.set(replace(cached, gates=gates, attempted=True))
+        return gates
+
     def run(self, angles: torch.Tensor) -> SlicedTNExplicitReverseResult | None:
         sch = self.schedule.compact or self.schedule
         layout = sch.layout
@@ -261,7 +362,12 @@ class _GridReplay:
             )
         ):
             return None
-        packed = self.packing.pack(self.grid, self.cone, angles)
+        gates = self._gate_graphs(angles, layout.tape_bytes)
+        packed = (
+            self.packing.pack(self.grid, self.cone, angles)
+            if gates is None
+            else gates.pack(angles)
+        )
         if self.stages is not None:
             with torch.no_grad():
                 snapshot = self.stages.snapshot
@@ -285,7 +391,11 @@ class _GridReplay:
             snapshot, results, real, width = replay
         count = len(packed)
         value, gradients, bad, bad_grad, _ = _packed_pullback(
-            snapshot, results, packed, (angles,)
+            snapshot,
+            results,
+            packed,
+            (angles,),
+            gate_vjp=None if gates is None else gates.vjp,
         )
         return SlicedTNExplicitReverseResult(
             value=value.reshape(self.schedule.dag.values[-1].shape),

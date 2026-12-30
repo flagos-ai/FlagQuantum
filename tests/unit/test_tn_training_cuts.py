@@ -1,5 +1,7 @@
 """Automatic training cuts preserve the sliced expectation and its pullback."""
 
+from collections.abc import Callable
+from contextlib import nullcontext
 from contextvars import ContextVar
 from dataclasses import replace
 from unittest.mock import Mock
@@ -985,6 +987,55 @@ def test_grid_packing_preserves_cut_values_and_angle_gradients(
         atol=1e-12,
         rtol=1e-12,
     )
+
+    if family == "xyz":
+        from flagquantum.runtime.executors.tensor_network import grid_replay
+
+        # Run both capture bodies on CPU, including an intervening forward
+        # with different angles before consuming the first cotangent.
+        monkeypatch.setattr(grid_replay, "_warmup", Mock())
+        monkeypatch.setattr(grid_replay, "cuda_warmup_stream", lambda _: nullcontext())
+
+        def capture(
+            device: torch.device,
+            inputs: tuple[torch.Tensor, ...],
+            execute: Callable[[], torch.Tensor],
+            *,
+            warmed: bool,
+        ) -> Mock:
+            assert device == angles.device and warmed
+
+            def replay(*, upload: tuple[torch.Tensor, torch.Tensor]) -> torch.Tensor:
+                target, source = upload
+                assert target is inputs[0]
+                target.copy_(source)
+                return execute()
+
+            return Mock(replay=replay)
+
+        monkeypatch.setattr(grid_replay, "capture_cuda_graph", capture)
+        single = replace(packing, indices=packing.indices[:1])
+        graphs = grid_replay._GateGraphs.capture(single, grid, cone, angles)
+        assert graphs is not None
+        first = graphs.pack(angles)
+        second = graphs.pack(angles + 0.2)
+        assert not torch.equal(first, second)
+        for values, result, cotangent in (
+            (angles, first, seed[: first.numel()]),
+            (angles + 0.2, second, seed[first.numel() :]),
+        ):
+            eager = single.pack(grid, cone, values)
+            torch.testing.assert_close(result, eager)
+            (gradient,) = torch.autograd.grad(
+                torch.vdot(cotangent, eager.flatten()).real, values
+            )
+            torch.testing.assert_close(
+                graphs.vjp(values, cotangent), gradient, atol=1e-12, rtol=1e-12
+            )
+        monkeypatch.setattr(
+            grid_replay, "capture_cuda_graph", Mock(side_effect=[Mock(), None])
+        )
+        assert grid_replay._GateGraphs.capture(single, grid, cone, angles) is None
 
 
 @pytest.mark.parametrize("world", [2, 4])

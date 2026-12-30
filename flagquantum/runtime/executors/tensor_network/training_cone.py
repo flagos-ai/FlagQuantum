@@ -942,6 +942,7 @@ class _GridLayout:
         *,
         packing: bool = False,
         rotations: tuple[torch.Tensor, torch.Tensor] | None = None,
+        capture: bool = False,
     ) -> tuple[tuple[torch.Tensor, ...], torch.Tensor]:
         # Keep RY batches real until the packed complex upload. No
         # imaginary derivative is needed for a real angle and RY matrix.
@@ -970,6 +971,11 @@ class _GridLayout:
             _control_bonds(torch.cat((trace, cross))),
             torch.stack((right, right.flip(1)), dim=-1),
         )
+        if capture:
+            # A separate BLAS workspace per capture stream dwarfs these
+            # two-by-two traces. Sum the two target rows directly.
+            bra = torch.stack((target, target.flip(1)), dim=-1).conj()
+            return blocks, (target[:, :, :, None, None] * bra[:, :, None]).sum(1)
         return blocks, _target_traces(target.to(torch.complex128))
 
     def bind(
