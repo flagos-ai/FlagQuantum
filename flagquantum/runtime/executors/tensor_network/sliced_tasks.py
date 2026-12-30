@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from itertools import product
 
 from ....simulation.tensor_network.models import TensorNetworkSlicingPlan
@@ -80,6 +80,8 @@ class DistributedTNSliceTaskPlan:
             raise ValueError("TN slice task plan identity does not match its contents")
 
     def _payload(self) -> dict[str, object]:
+        # Assignments are immutable tuples of integer pairs. Only the
+        # record dictionaries need copying when publishing a summary.
         return {
             "version": self.version,
             "world_size": self.world_size,
@@ -87,7 +89,7 @@ class DistributedTNSliceTaskPlan:
             "node_count": self.node_count,
             "slicing_labels": self.slicing_labels,
             "slice_shape": self.slice_shape,
-            "tasks": tuple(asdict(task) for task in self.tasks),
+            "tasks": tuple(vars(task).copy() for task in self.tasks),
             "planning_only": self.planning_only,
         }
 
@@ -163,7 +165,7 @@ def plan_distributed_tn_slice_tasks(
         "node_count": int(world_size) // int(local_world_size),
         "slicing_labels": slicing.sliced_labels,
         "slice_shape": slicing.slice_shape,
-        "tasks": tuple(asdict(task) for task in tasks),
+        "tasks": tuple(vars(task).copy() for task in tasks),
         "planning_only": True,
     }
     plan = DistributedTNSliceTaskPlan(

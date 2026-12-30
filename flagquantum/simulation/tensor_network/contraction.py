@@ -48,7 +48,12 @@ def _slice_nodes(
     assignments: Mapping[int, int],
 ) -> tuple[_SliceNode, ...]:
     sliced_nodes: list[_SliceNode] = []
+    cuts = set(assignments)
     for node in nodes:
+        # Both node types are immutable. Most gates do not touch a cut.
+        if cuts.isdisjoint(node.labels):
+            sliced_nodes.append(node)
+            continue
         tensor = node.tensor
         labels = list(node.labels)
         for label, value in assignments.items():

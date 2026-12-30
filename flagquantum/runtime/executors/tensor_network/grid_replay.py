@@ -1,0 +1,257 @@
+"""Pack fixed training slices directly from differentiable gate batches."""
+
+from __future__ import annotations
+
+from contextvars import ContextVar
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+import torch
+
+from flagquantum.compute.local.pytorch import cuda_current_stream_handle
+from flagquantum.simulation.tensor_network.models import (
+    TensorNetworkExpectationPlan,
+    TensorNetworkSlicingPlan,
+)
+
+from .slice_replay import (
+    _packed_pullback,
+    _replay_enabled,
+    _run_packed,
+    _shared_slice_inputs,
+)
+from .sliced_reverse import (
+    SlicedTNExplicitReverseResult,
+    _last_schedule,
+    _SliceSchedule,
+)
+from .training_cone import TrainingCone, _GridLayout
+from .training_cuts import _training_layout
+
+if TYPE_CHECKING:
+    from .staged_replay import _StageReplay
+
+
+@dataclass(frozen=True)
+class _GridPacking:
+    """Offsets into [zero states, observables, ket, bra, target traces]."""
+
+    constants: torch.Tensor
+    indices: tuple[torch.Tensor, ...]
+    selectors: torch.Tensor | None = None
+
+    @classmethod
+    def build(
+        cls,
+        grid: _GridLayout,
+        plan: TensorNetworkExpectationPlan,
+        assignments: tuple[tuple[tuple[int, int], ...], ...],
+        indices: tuple[torch.Tensor, ...] | None = None,
+    ) -> _GridPacking:
+        nodes = plan.nodes
+        count = len(grid.permutation)
+        initial = grid.initial
+        tail = 2 * count + 1 + len(grid.observables)
+        fixed = (*nodes[:initial], *nodes[2 * count : tail])
+        constants = torch.cat([n.tensor.flatten() for n in fixed])
+        if indices is not None:
+            return cls(constants, indices)
+        # Invert the slot permutation to follow the producer batches, then
+        # read the resulting offsets in the contraction's original leaf order.
+        order = [0] * count
+        for slot, source in enumerate(grid.permutation):
+            order[source] = slot
+        offsets = [0] * len(nodes)
+        size = 0
+        live = order[initial:]
+        for i in (
+            *range(initial),
+            *range(2 * count, tail),
+            *live,
+            *(count + j for j in live),
+            *range(tail, len(nodes)),
+        ):
+            offsets[i] = size
+            size += nodes[i].tensor.numel()
+        # The bra of each computational zero state uses the same real data.
+        offsets[count : count + initial] = offsets[:initial]
+        rows: list[list[int]] = [[] for _ in assignments]
+        cuts = {label for label, _ in assignments[0]}
+        for node, start in zip(nodes, offsets, strict=True):
+            stop = start + node.tensor.numel()
+            if cuts.isdisjoint(node.labels):
+                for row in rows:
+                    row.extend(range(start, stop))
+                continue
+            base = torch.arange(start, stop, device="cpu").reshape(node.tensor.shape)
+            for row, assignment in zip(rows, assignments, strict=True):
+                view = base
+                selection = dict(assignment)
+                for axis in reversed(range(len(node.labels))):
+                    label = node.labels[axis]
+                    if label in selection:
+                        view = view.select(axis, selection[label])
+                row.extend(view.flatten().tolist())
+        table = torch.tensor(rows, dtype=torch.long, device=constants.device)
+        return cls(constants, table.unbind())
+
+    def pack(
+        self, grid: _GridLayout, cone: TrainingCone, angles: torch.Tensor
+    ) -> torch.Tensor:
+        blocks, targets = grid.blocks(cone.program, cone.device, angles, packing=True)
+        ket = torch.cat([t.flatten() for t in blocks])
+        bra = ket.conj_physical() if ket.is_complex() else ket
+        flat = torch.cat((self.constants, ket, bra, targets.flatten()))
+        # Gather each assignment separately so repeated source indices
+        # across rows do not contend in one scatter-add during backward.
+        if len(self.indices) == 1:
+            row = flat.index_select(0, self.indices[0]).unsqueeze(0)
+            return (
+                row
+                if self.selectors is None
+                else torch.cat((row, self.selectors), dim=-1)
+            )
+        return torch.stack([flat.index_select(0, row) for row in self.indices])
+
+
+@dataclass(frozen=True)
+class _GridIndices:
+    """Only integer gather offsets survive a call, never live gate values."""
+
+    grid: _GridLayout
+    schedule: _SliceSchedule
+    assignments: tuple[tuple[tuple[int, int], ...], ...]
+    stream: int | None
+    indices: tuple[torch.Tensor, ...]
+
+
+_last_indices: ContextVar[_GridIndices | None] = ContextVar(
+    "tn_grid_indices", default=None
+)
+
+
+@dataclass(frozen=True)
+class _GridReplay:
+    """Rank-local assignments, scoped to one public training call."""
+
+    cone: TrainingCone
+    grid: _GridLayout
+    schedule: _SliceSchedule
+    packing: _GridPacking
+    shared: frozenset[str]
+    stages: _StageReplay | None = None
+
+    @classmethod
+    def prepare(
+        cls,
+        cone: TrainingCone,
+        grid: _GridLayout,
+        plan: TensorNetworkExpectationPlan,
+        slicing: TensorNetworkSlicingPlan,
+        assignments: tuple[tuple[tuple[int, int], ...], ...],
+    ) -> _GridReplay | None:
+        schedule = _last_schedule.get()
+        if (
+            schedule is None
+            or schedule.batch_size != 1
+            or schedule.objective != "quality_multistart"
+            or len(assignments) * schedule.layout.elements > 262144
+            or slicing.canonicalize_unit_extent_labels
+            or slicing.contraction_path_source != "native_training"
+            or schedule.path != slicing.contraction_path
+            or schedule.outputs != plan.output_labels
+            or not assignments
+            or any(
+                tuple(k for k, _ in row) != slicing.sliced_labels for row in assignments
+            )
+            or not schedule.matches_source(
+                plan.nodes, _training_layout(plan.nodes), slicing.sliced_labels
+            )
+        ):
+            return None
+        # matches_source checked all labels, extents, names and dtypes.
+        # Reuse offsets only for the same producer order and local cuts.
+        # Keep CUDA buffers on their originating device and stream.
+        device = plan.nodes[0].tensor.device
+        stream = cuda_current_stream_handle(device) if device.type == "cuda" else None
+        cached = _last_indices.get()
+        indices = None
+        if (
+            cached is not None
+            and cached.grid is grid
+            and cached.schedule is schedule
+            and cached.assignments == assignments
+            and cached.indices[0].device == device
+            and cached.stream == stream
+        ):
+            indices = cached.indices
+        packing = _GridPacking.build(grid, plan, assignments, indices)
+        if packing.indices[0].numel() != schedule.layout.elements:
+            return None
+        if indices is None:
+            _last_indices.set(
+                _GridIndices(grid, schedule, assignments, stream, packing.indices)
+            )
+        shared = _shared_slice_inputs(
+            plan.nodes, (schedule.compact or schedule).layout, assignments
+        )
+        return cls(cone, grid, schedule, packing, shared)
+
+    def run(self, angles: torch.Tensor) -> SlicedTNExplicitReverseResult | None:
+        sch = self.schedule.compact or self.schedule
+        layout = sch.layout
+        if self.stages is None and (
+            not torch.is_grad_enabled()
+            or not _replay_enabled(
+                sch.dag,
+                self.packing.constants,
+                (self.packing.constants,),
+                layout.tape_bytes,
+            )
+        ):
+            return None
+        packed = self.packing.pack(self.grid, self.cone, angles)
+        if self.stages is not None:
+            with torch.no_grad():
+                snapshot = self.stages.snapshot
+                real = not self.stages.graphs.buffer.is_complex()
+                payload = packed.detach()
+                results = self.stages.run(
+                    payload.real.contiguous() if real else payload
+                )
+            width = self.stages.cuts.local_rows
+        else:
+            replay = _run_packed(
+                sch.dag,
+                sch.reverse,
+                layout.keys,
+                layout.shapes,
+                packed.detach(),
+                self.shared,
+            )
+            if replay is None:
+                return None
+            snapshot, results, real, width = replay
+        count = len(packed)
+        value, gradients, bad, bad_grad, _ = _packed_pullback(
+            snapshot, results, packed, (angles,)
+        )
+        return SlicedTNExplicitReverseResult(
+            value=value.reshape(self.schedule.dag.values[-1].shape),
+            parameter_gradients=gradients,
+            slice_count=count,
+            forward_operation_count=count * len(self.schedule.dag.operations),
+            reverse_operation_count=count * len(self.schedule.reverse.records),
+            nonfinite_cotangent_count=bad,
+            nonfinite_parameter_gradient_count=bad_grad,
+            saved_tape_bytes=0,
+            rematerialized_operation_count=0,
+            peak_slice_tensor_bytes=width * self.schedule.layout.input_bytes,
+            packed_gate_pullbacks=1,
+            cuda_graph_replays=(
+                count // width
+                if self.stages is None
+                else len(self.stages.graphs.graphs)
+            ),
+            real_batches=count // width if real else 0,
+        )
