@@ -49,6 +49,7 @@ from .compiled_layers import (
     require_layer_cache_drained,
 )
 from .distribution import (
+    _advance_disjoint_layer,
     _advance_right_tail,
     _balance_sweep_storage,
     _ForwardReport,
@@ -333,7 +334,6 @@ def execute_torch_distributed_mps_forward(
             ownership[rank], bsz, resolved_dtype, resolved_device
         )
         square_gauges = sectors = False
-        inference = truncation_gradient_policy == "unsupported"
         default_sweep = (
             full_sweeps
             and global_error_budget is None
@@ -355,6 +355,17 @@ def execute_torch_distributed_mps_forward(
             and backend in ("nccl", "gloo")
             and _full_rotation_sweeps(rotation_bonds, ir.n_wires)
         )
+        advance_layers = (
+            not canonical_truncation
+            and rotation_bonds is not None
+            and bsz == 1
+            and rebalance_threshold == 1.5
+            and factorization_workspace_policy is None
+            and global_error_budget is None
+            and not torch.is_grad_enabled()
+            and truncation_gradient_policy == "unsupported"
+            and backend in ("nccl", "gloo")
+        )
         paired_eigh = False
         if factorization_workspace_policy is None:
             driver, paired_eigh = _forward_svd_policy(
@@ -373,30 +384,24 @@ def execute_torch_distributed_mps_forward(
             factorization_workspace_policy = FactorizationWorkspacePolicy(
                 svd_driver=driver
             )
-        local_two_site_batches = (
-            _rank_local_two_site_batches(
-                ir.instructions,
-                ownership,
-                instruction_schedule,
-                rank,
-            )
-            if not compile_site_kernels
+        pipeline_boundary_batches_allowed = (
+            not compile_site_kernels
             and not plan_rebalances
             and rebalance_threshold == float("inf")
             and factorization_workspace_policy.memory_budget_bytes is None
+        )
+        local_two_site_batches = (
+            _rank_local_two_site_batches(
+                ir.instructions, ownership, instruction_schedule, rank
+            )
+            if pipeline_boundary_batches_allowed
             else {}
         )
         local_one_site_batches = (
             _rank_local_one_site_batches(
-                ir.instructions,
-                ownership,
-                instruction_schedule,
-                rank,
+                ir.instructions, ownership, instruction_schedule, rank
             )
-            if not compile_site_kernels
-            and not plan_rebalances
-            and rebalance_threshold == float("inf")
-            and factorization_workspace_policy.memory_budget_bytes is None
+            if pipeline_boundary_batches_allowed
             else {}
         )
         batched_one_site_members = {
@@ -405,49 +410,29 @@ def execute_torch_distributed_mps_forward(
         batched_two_site_members = {
             member for group in local_two_site_batches.values() for member in group[1:]
         }
-        pipeline_boundary_batches_allowed = (
-            not compile_site_kernels
-            and not plan_rebalances
-            and rebalance_threshold == float("inf")
-            and factorization_workspace_policy.memory_budget_bytes is None
-        )
         boundary_gate_batches: dict[int, tuple[int, ...]] = {}
-        if pipeline_boundary_batches_allowed and _can_pipeline_boundary_batches(
-            p2p_transport,
-            batch_size=bsz,
-            max_bond=max_bond,
-            element_size=torch.empty(
-                (),
-                dtype=resolved_dtype,
-            ).element_size(),
-            world_size=world_size,
-            rank=rank,
-            local_world_size=local_world_size,
-            include_cross_host=True,
-        ):
-            boundary_gate_batches = _rank_boundary_gate_batches(
-                ir.instructions,
-                ownership,
-                instruction_schedule,
-            )
-        elif pipeline_boundary_batches_allowed and _can_pipeline_boundary_batches(
-            p2p_transport,
-            batch_size=bsz,
-            max_bond=max_bond,
-            element_size=torch.empty(
-                (),
-                dtype=resolved_dtype,
-            ).element_size(),
-            world_size=world_size,
-            rank=rank,
-            local_world_size=local_world_size,
-        ):
-            boundary_gate_batches = _same_host_pipeline_boundary_gate_batches(
-                ir.instructions,
-                ownership,
-                instruction_schedule,
+        if pipeline_boundary_batches_allowed:
+            can_pipeline = partial(
+                _can_pipeline_boundary_batches,
+                p2p_transport,
+                batch_size=bsz,
+                max_bond=max_bond,
+                element_size=resolved_dtype.itemsize,
+                world_size=world_size,
+                rank=rank,
                 local_world_size=local_world_size,
             )
+            if can_pipeline(include_cross_host=True):
+                boundary_gate_batches = _rank_boundary_gate_batches(
+                    ir.instructions, ownership, instruction_schedule
+                )
+            elif can_pipeline():
+                boundary_gate_batches = _same_host_pipeline_boundary_gate_batches(
+                    ir.instructions,
+                    ownership,
+                    instruction_schedule,
+                    local_world_size=local_world_size,
+                )
         batched_boundary_members = {
             member for group in boundary_gate_batches.values() for member in group[1:]
         }
@@ -517,7 +502,7 @@ def execute_torch_distributed_mps_forward(
                 _SquareTransferTransport(rank, p2p_transport.process_group),
             )
             sweep.square_gauges = square_gauges
-            sweep.bidirectional = default_sweep and inference
+            sweep.bidirectional = default_sweep
             if sectors:
                 assert capped_transport is not None
                 capped_transport.parity_order = parity_order(
@@ -939,6 +924,18 @@ def execute_torch_distributed_mps_forward(
                     )
                     local_count += 1
             else:
+                if (
+                    advance_layers
+                    and capped_transport is not None
+                    and rank in owners
+                    and (
+                        planned_rebalance is None
+                        or two_site_gate_index >= planned_rebalance[0]
+                    )
+                ):
+                    _advance_disjoint_layer(
+                        state, ir.instructions, instruction_index, early
+                    )
                 matrix = pair_rotations.pop(instruction_index, None)
                 if matrix is None and (
                     capped_transport is None

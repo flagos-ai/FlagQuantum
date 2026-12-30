@@ -91,6 +91,48 @@ def _prefetch_context(
     return nullcontext()
 
 
+def _advance_disjoint_layer(
+    state: RankOwnedMPSState,
+    instructions: Sequence[Instruction],
+    index: int,
+    completed: dict[int, Mapping[str, Any]],
+) -> None:
+    """Compute the local part of a brickwork layer before blocking on its edge.
+
+    Local splits only read the two input tensors. A stride of two keeps each
+    pair disjoint from the boundary and every preceding pair. The main loop
+    consumes split diagnostics in circuit order.
+    """
+    local = state.local_tensors
+    left = min(instructions[index].wires)
+    step = -2 if left in local else 2
+    for pos in range(index + 1, min(index + 129, len(instructions))):
+        left += step
+        gate = instructions[pos]
+        if (
+            left not in local
+            or left + 1 not in local
+            or gate.wires
+            not in (
+                (left, left + 1),
+                (left + 1, left),
+            )
+        ):
+            break
+        ref = local[left]
+        pair, info = apply_rank_local_mps_instruction(
+            gate,
+            (ref, local[left + 1]),
+            state.config,
+            bsz=1,
+            dtype=ref.dtype,
+            device=ref.device,
+        )
+        assert info is not None
+        local[left], local[left + 1] = pair
+        completed[pos] = info
+
+
 def _advance_right_tail(
     state: RankOwnedMPSState,
     instructions: Sequence[Instruction],
