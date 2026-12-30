@@ -1,0 +1,93 @@
+"""Choose the local half-shard axis without changing rank ownership."""
+
+from __future__ import annotations
+
+from dataclasses import replace
+from itertools import groupby
+from typing import TYPE_CHECKING
+
+from ...environment import get_bool
+from ...program_cache import remap_instruction_qubits
+from .residency import _rename
+
+if TYPE_CHECKING:
+    from flagquantum.core.ir.circuit import CircuitIR
+
+    from ...layout import PersistentStatevectorLayoutPlan
+
+
+def _axis(ir: CircuitIR, plan: PersistentStatevectorLayoutPlan) -> int:
+    """Prefer axes untouched by early work on the arriving half."""
+    local = plan.n_qubits - plan.rank_bits
+    segments = {s.start_instruction: s for s in plan.segments}
+    cost = [0, 0, 0]
+    remote = [0, 0, 0]
+    for index, boundary in groupby(plan.swaps, key=lambda s: s.before_instruction):
+        swaps = tuple(boundary)
+        segment = segments.get(index)
+        axes = {s.local_physical_qubit for s in swaps}
+        if segment is None or len(axes) != len(swaps) or len(axes) not in (2, 3):
+            return 0
+        # A permutation of the first three slots preserves direct triples.
+        # Reject any pair that could become direct or cease to be direct.
+        if axes == {0, 1, 2}:
+            continue
+        if len(axes) == 2 and max(axes) < 3:
+            return 0
+        cross = any(s.sharded_physical_qubit == local for s in swaps)
+        for axis in axes:
+            if axis < 3:
+                # The initial rank selection may be a local projection.
+                if index != plan.swaps[0].before_instruction:
+                    remote[axis] += int(cross)
+                cost[axis] += 24
+        # A half can run only until an operation touches the leading bit.
+        # Look farther ahead for slower inter-host waves. Rank operands
+        # end a local interval even if the persistent layout is unchanged.
+        pending = {0, 1, 2}
+        stop = min(segment.stop_instruction, index + (72 if cross else 24))
+        for j in range(index, stop):
+            positions = tuple(
+                segment.logical_to_physical[q] for q in ir.instructions[j].wires
+            )
+            if any(q >= local for q in positions):
+                break
+            for q in positions:
+                if q in pending:
+                    cost[q] += (72 if cross else 24) - (j - index)
+                    pending.remove(q)
+            if not pending:
+                break
+    chosen = min(range(3), key=cost.__getitem__)
+    # A split adds peer messages. Require two more remote boundaries
+    # whose exchanged positions leave the leading axis free.
+    return chosen if remote[0] - remote[chosen] >= 2 else 0
+
+
+def place_pipeline_axis(
+    ir: CircuitIR,
+    order: tuple[int, ...],
+    plan: PersistentStatevectorLayoutPlan,
+) -> tuple[CircuitIR, tuple[int, ...], PersistentStatevectorLayoutPlan]:
+    """Keep the measured 27-bit shard geometry below compact buffer selection."""
+    if (
+        plan.rank_bits != 3
+        or plan.n_qubits - plan.rank_bits != 27
+        or ir.dtype != "complex64"
+        or not get_bool("FQ_STATEVECTOR_JOINT_PIPELINE", True)
+        or not get_bool("FQ_STATEVECTOR_SECTOR_COPY", True)
+        or not get_bool("FQ_STATEVECTOR_SHARD_COST", True)
+    ):
+        return ir, order, plan
+    axis = _axis(ir, plan)
+    if not axis:
+        return ir, order, plan
+    permutation = list(range(plan.n_qubits))
+    permutation[0], permutation[axis] = axis, 0
+    p, placed, mapped = _rename(order, plan, tuple(permutation))
+    scheduled = replace(
+        ir,
+        instructions=tuple(remap_instruction_qubits(g, p) for g in ir.instructions),
+        metadata={**ir.metadata, "statevector_logical_to_physical_wires": placed},
+    )
+    return scheduled, placed, mapped
