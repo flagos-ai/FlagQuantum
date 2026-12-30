@@ -57,6 +57,11 @@ def test_grid_rejects_diverging_final_parameters(
 def test_grid_suite_selection() -> None:
     assert grid._cases([]) == grid._CASES
     assert grid._cases(["--deep"]) == grid._DEEP_CASES
+    scaling = grid._cases(["--scaling"])
+    assert scaling == ((100, 9, 398, 0.25), (64, 11, 397, 0.3))
+    assert grid._cases(["--scaling", "--reverse"]) == scaling[::-1]
+    with pytest.raises(SystemExit):
+        grid._cases(["--scaling", "--deep"])
     streamed = grid._cases(["--streamed"])
     assert len(set(streamed)) == len(streamed) == 5
     assert {case[0] for case in streamed} == {64, 100}

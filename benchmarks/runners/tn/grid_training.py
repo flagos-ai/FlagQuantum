@@ -4,6 +4,7 @@
 
 For two hosts use four or eight workers per host and a common rendezvous.
 Pass --deep for the 64- and 100-qubit single-slice replay cases on 16 GPUs.
+Pass --scaling for the same sparse grids on eight and sixteen workers.
 Pass --streamed for sixteen slices on four or eight workers. Use --reverse
 on a second launch to check whether the topology order affects the result.
 Run the same script on both revisions. Compare all six losses and final angles
@@ -46,6 +47,9 @@ _DEEP_CASES = (
     (64, 12, 59, 0.3),
     (64, 12, 21, 0.3),
 )
+
+
+_SCALING_CASES = ((100, 9, 398, 0.25), (64, 11, 397, 0.3))
 
 
 _STREAMED_CASES = (
@@ -169,13 +173,21 @@ def _measure(
 def _cases(argv: list[str] | None = None) -> tuple[tuple[int, int, int, float], ...]:
     parser = argparse.ArgumentParser(description=__doc__)
     group = parser.add_mutually_exclusive_group()
-    group.add_argument(
-        "--deep", action="store_true", help="run the 10- and 12-layer grids"
-    )
-    group.add_argument("--streamed", action="store_true", help="run multi-slice grids")
+    for flag, suite, help_text in (
+        ("--deep", _DEEP_CASES, "run the 10- and 12-layer grids"),
+        ("--streamed", _STREAMED_CASES, "run multi-slice grids"),
+        (
+            "--scaling",
+            _SCALING_CASES,
+            "compare sparse grids on eight and sixteen workers",
+        ),
+    ):
+        group.add_argument(
+            flag, dest="suite", action="store_const", const=suite, help=help_text
+        )
     parser.add_argument("--reverse", action="store_true", help="reverse the case order")
     args = parser.parse_args(argv)
-    cases = _STREAMED_CASES if args.streamed else _DEEP_CASES if args.deep else _CASES
+    cases: tuple[tuple[int, int, int, float], ...] = args.suite or _CASES
     return cases[::-1] if args.reverse else cases
 
 
