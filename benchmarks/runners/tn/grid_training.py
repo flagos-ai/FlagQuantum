@@ -1,0 +1,145 @@
+"""Measure the default distributed TN trainer on mixed rotation grids.
+
+    torchrun --standalone --nproc-per-node=4 -m benchmarks.runners.tn.grid_training
+
+For two hosts use torchrun with four workers per host and a common rendezvous.
+Run the same script on both revisions. Compare all six losses and final angles
+in each JSON row across revisions before comparing timings. The in-run check
+only tests agreement across workers and repeats. This is a development
+benchmark, not a certification of capacity expansion.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import os
+import random
+import statistics
+import time
+from collections.abc import Iterator
+from typing import Any
+
+import torch
+import torch.distributed as dist
+
+from flagquantum import Circuit
+from flagquantum.experimental.distributed import train_distributed_tensor_network
+
+_CASES = (
+    (144, 7, 81, 0.1),
+    (144, 7, 33, 0.1),
+    (144, 7, 7, 0.1),
+    (169, 6, 29, 0.0),
+    (225, 6, 29, 0.0),
+    (289, 6, 29, 0.0),
+)
+
+
+def _pairs(side: int, layer: int) -> Iterator[tuple[int, int]]:
+    for line in range(side):
+        for j in range((layer // 2) % 2, side - 1, 2):
+            if layer % 2:
+                yield j * side + line, (j + 1) * side + line
+            else:
+                yield line * side + j, line * side + j + 1
+
+
+def _grid(
+    device: torch.device, qubits: int, depth: int, seed: int, drop: float
+) -> tuple[Circuit, list[torch.Tensor]]:
+    rng = random.Random(seed)
+    circuit = Circuit(qubits, device=device, dtype=torch.complex128)
+    parameters = []
+    for layer in range(depth):
+        for wire in range(qubits):
+            angle = torch.tensor(
+                rng.uniform(-0.24, 0.24),
+                device=device,
+                dtype=torch.float64,
+                requires_grad=True,
+            )
+            parameters.append(angle)
+            rng.choice((circuit.rx, circuit.ry, circuit.rz))(wire, theta=angle)
+        for control, target in _pairs(math.isqrt(qubits), layer):
+            if layer in (0, depth - 1) or rng.random() >= drop:
+                circuit.cx(control, target)
+    return circuit, parameters
+
+
+def _measure(
+    device: torch.device, qubits: int, depth: int, seed: int, drop: float
+) -> dict[str, Any]:
+    observable = dict.fromkeys(range(qubits), "z")
+    samples = []
+    partitions = []
+    steps = 6
+    reference = torch.empty(qubits * depth + steps, device=device, dtype=torch.float64)
+    for iteration in range(16):
+        circuit, parameters = _grid(device, qubits, depth, seed, drop)
+        dist.barrier()
+        torch.cuda.synchronize(device)
+        torch.cuda.reset_peak_memory_stats(device)
+        start = time.perf_counter()
+        result = train_distributed_tensor_network(
+            circuit, parameters, steps=steps, observable=observable
+        )
+        torch.cuda.synchronize(device)
+        elapsed = time.perf_counter() - start
+        peak = torch.cuda.max_memory_allocated(device)
+        actual = torch.cat(
+            (reference.new_tensor(result.losses), torch.stack(parameters).detach())
+        )
+        if iteration == 0:
+            reference.copy_(actual)
+            dist.broadcast(reference, 0)
+        sample = reference.new_tensor(
+            [
+                elapsed,
+                peak,
+                (actual - reference).abs().max().nan_to_num(nan=math.inf).item(),
+                result.nonfinite_parameter_gradient_count,
+            ]
+        )
+        dist.all_reduce(sample, op=dist.ReduceOp.MAX)
+        seconds, allocated, error, bad = sample.tolist()
+        if not math.isfinite(error) or error >= 1e-12 or bad:
+            raise RuntimeError("grid training diverged across workers or repeats")
+        samples.append((seconds, int(allocated), error))
+        partitions.append(
+            result.step_records[-1]["reverse"].get("partition", "independent")
+        )
+        del circuit, parameters, actual
+    return dict(
+        qubits=qubits,
+        depth=depth,
+        seed=seed,
+        drop=drop,
+        world=dist.get_world_size(),
+        nodes=result.node_count,
+        gpu=torch.cuda.get_device_name(device),
+        torch_version=torch.__version__,
+        first_seconds=samples[0][0],
+        warm_ms_per_step=1000 * statistics.median(s[0] for s in samples[1:]) / steps,
+        peak_allocated_bytes=max(s[1] for s in samples),
+        max_error=max(s[2] for s in samples),
+        call_seconds=[s[0] for s in samples],
+        partitions=partitions,
+        task_identity=result.task_plan_identity,
+        losses=reference[:steps].tolist(),
+        angles=reference[steps:].tolist(),
+        scalability_claim_allowed=False,
+    )
+
+
+if __name__ == "__main__":
+    device = torch.device("cuda", int(os.environ["LOCAL_RANK"]))
+    torch.cuda.set_device(device)
+    dist.init_process_group("nccl", device_id=device)
+    try:
+        for case in _CASES:
+            row = _measure(device, *case)
+            if dist.get_rank() == 0:
+                print(json.dumps(row, allow_nan=False), flush=True)
+    finally:
+        dist.destroy_process_group()

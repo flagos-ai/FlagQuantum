@@ -61,16 +61,10 @@ _last_segments: ContextVar[_CapturedGrid | None] = ContextVar(
 )
 
 
-@dataclass
-class _StageReplay:
-    """Only local graphs survive the call. Rebind the group and timing events."""
-
+class _RankSums:
     graphs: _GraphSegments
-    snapshot: _Snapshot
-    cuts: _StagedCuts
-    identity: str
     group: Any
-    events: list[tuple[CUDAEvent, CUDAEvent]] = field(default_factory=list)
+    events: list[tuple[CUDAEvent, CUDAEvent]]
 
     def _exchange(self, tensor: torch.Tensor) -> None:
         start, end = cuda_timing_event(), cuda_timing_event()
@@ -91,6 +85,18 @@ class _StageReplay:
             elapsed: Callable[[CUDAEvent], float] = start.elapsed_time
             milliseconds += elapsed(end)
         return milliseconds / 1000.0
+
+
+@dataclass
+class _StageReplay(_RankSums):
+    """Only local graphs survive the call. Rebind the group and timing events."""
+
+    graphs: _GraphSegments
+    snapshot: _Snapshot
+    cuts: _StagedCuts
+    identity: str
+    group: Any
+    events: list[tuple[CUDAEvent, CUDAEvent]] = field(default_factory=list)
 
 
 _last_unpartitionable: ContextVar[
@@ -185,12 +191,14 @@ def _stage_link_budget_ms(
     return max(1.0, min(128.0, saved / (2_000_000_000 * chunks)))
 
 
-def _fast_stage_link(device: torch.device, group: Any, budget_ms: float = 1.0) -> bool:
-    """Require an 8 MiB FP64 sum within the work budget on every rank."""
+def _fast_stage_link(
+    device: torch.device, group: Any, budget_ms: float = 1.0, *, elements: int = 1 << 20
+) -> bool:
+    """Require a representative FP64 sum within the work budget on every rank."""
     # Placement alone cannot tell whether NCCL selected a fast link.
     # Warm the actual message size before timing to exclude lazy setup.
     stream = cuda_current_stream(device)
-    data = torch.zeros(1 << 20, dtype=torch.float64, device=device)
+    data = torch.zeros(elements, dtype=torch.float64, device=device)
     start, end = cuda_timing_event(), cuda_timing_event()
     dist.all_reduce(data, group=group)
     record_cuda_event(start, stream)

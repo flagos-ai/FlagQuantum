@@ -279,8 +279,17 @@ def _adjoint_product(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
     if a.is_cuda and a.dtype == torch.complex128 and a.shape[0] == 1:
         _, m, k = a.shape
         n = b.shape[2]
-        square = m == n == 256 and k in (16384, 32768, 65536, 131072, 262144)
-        parts = 16 if square else _RIGHT_SPLITS.get((m, k, n))
+        square = m == n == 256 and k in (
+            2048,
+            4096,
+            8192,
+            16384,
+            32768,
+            65536,
+            131072,
+            262144,
+        )
+        parts = (8 if k == 2048 else 16) if square else _RIGHT_SPLITS.get((m, k, n))
         if (
             parts is not None
             and (

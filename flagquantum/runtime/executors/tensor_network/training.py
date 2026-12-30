@@ -41,6 +41,7 @@ from flagquantum.simulation.tensor_network.observables import (
     _bind_expectation,
 )
 
+from .branch_replay import prepare_branches
 from .chain_replay import prepare_chain
 from .distributed_optimizer import (
     _ScalarUpdates,
@@ -559,6 +560,7 @@ def train_distributed_tensor_network(
                 cached_grid = None
             else:
                 cached_slicing = cached_grid.slicing
+    initial = None
     if chain is not None:
         # The interval plan owns placement. Avoid searching for cuts
         # and constructing a slice DAG that will never be executed.
@@ -568,7 +570,20 @@ def train_distributed_tensor_network(
         ket_count = 0
     else:
         if cached_slicing is not None and batch is not None and cone is not None:
-            cone._check_omitted()
+            if (
+                cached_grid is not None
+                and updates is not None
+                and batch.omitted_in_optimizer
+            ):
+                # The grid validated distinct scalar leaves without hooks.
+                # Pack once in optimizer order for both replay and owner SGD.
+                with torch.no_grad():
+                    initial = torch.stack(parameters)
+                if not bool(torch.isfinite(initial).all()):
+                    cone._check_omitted()
+                    initial = None
+            else:
+                cone._check_omitted()
             expectation = batch.grid.template
             ket_count = len(batch.grid.permutation)
             slicing = cached_slicing
@@ -710,10 +725,40 @@ def train_distributed_tensor_network(
             placement=(rank, world_size),
         )
     stages = replay.stages if replay is not None else None
+    if (
+        stages is None
+        and chain is None
+        and factor
+        and (node_count == 1 or (node_count == 2 and world_size == 8))
+        and world_size in (4, 8)
+        and step_count >= 4
+        and slice_batch_size == 1
+        and parameters[0].is_cuda
+        and _collective_backend(process_group) == "nccl"
+        and slicing.n_slices == world_size
+        and 1024 <= len(slicing.contraction_path) <= 4096
+        and slicing.contraction_path_source == "native_training"
+    ):
+        replay = prepare_branches(
+            replay,
+            expectation,
+            slicing,
+            cone,
+            batch if updates is not None else None,
+            tuple(t.assignments for t in tasks.tasks if t.owner_rank == rank),
+            rank,
+            world_size,
+            process_group,
+            parameters[0].device,
+            node_count=node_count,
+            initial=initial,
+        )
+    branches = replay.branches if replay is not None else None
     if stages is not None:
         tasks_by_rank = dict.fromkeys(range(world_size), stages.cuts.local_rows)
     if updates is not None and (chain is not None or replay is not None):
         updates.replay_parameters = parameters
+        updates.initial = initial
     try:
         for step in range(start_step, step_count):
             # Planning already materialized the initial parameter values. Only
@@ -723,7 +768,13 @@ def train_distributed_tensor_network(
                 if batch is not None and cone is not None:
                     angles: torch.Tensor | None
                     values = None if updates is None else updates.values
-                    if values is not None and (chain is not None or replay is not None):
+                    if step == 0 and replay is not None:
+                        values = initial
+                    if step == 0 and branches is not None:
+                        angles = branches.initial_angles
+                    elif values is not None and (
+                        chain is not None or replay is not None
+                    ):
                         # The replay only sees packed inputs. The
                         # first step checked the leaves and no caller hooks
                         # run between owner gathers.
@@ -830,6 +881,16 @@ def train_distributed_tensor_network(
                     site_interval=(rank * span, (rank + 1) * span),
                     boundary_payload_bytes=chain.payload_bytes,
                     boundary_collective_seconds=chain.seconds(),
+                )
+            if branches is not None:
+                step_records[-1]["reverse"].update(
+                    partition="shared_subtrees",
+                    boundary_payload_bytes=sum(
+                        t.nbytes for t in branches.graphs.boundaries
+                    ),
+                    boundary_collective_seconds=branches.seconds(),
+                    branch_count=len(branches.plan.roots),
+                    owned_branch_count=branches.plan.owners.count(rank),
                 )
             if stages is not None:
                 step_records[-1]["reverse"][
