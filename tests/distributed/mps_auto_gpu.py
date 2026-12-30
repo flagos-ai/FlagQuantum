@@ -29,30 +29,23 @@ def compare(device):
     rank, world = dist.get_rank(), dist.get_world_size()
     single = dist.new_group([0])
     gpu = device.type == "cuda"
-    from flagquantum.runtime.executors.mps import canonicalization as canon
+    from flagquantum.runtime.executors.mps import lookahead
 
-    original = fw._TruncationSweep
-
-    class Ordered(original):
-        @property
-        def square_gauges(self):
-            return False
-
-        @square_gauges.setter
-        def square_gauges(self, value):
-            pass
-
-    square = canon.square_site_gauge
-    hits = [0]
+    original = fw._projected_layer_work
+    advance = lookahead._advance_disjoint_layer
+    hits = [0, 0]
 
     def count(*args, **kwargs):
-        result = square(*args, **kwargs)
-        hits[0] += result is not None
-        return result
+        before = len(args[3])
+        advance(*args, **kwargs)
+        if kwargs.get("projected"):
+            hits[int(min(args[1][args[2]].wires) in args[0].local_tensors)] += (
+                len(args[3]) - before
+            )
 
     modes = ("one", "old", "new")
     for n, depth, cap, order in [
-        (32, 16, 32, "ascending"),
+        (32, 16, 64, "ascending"),
         (64, 16, 64, "ascending"),
         (64, 16, 64, "descending"),
         (32, 18, 128, "ascending"),
@@ -79,9 +72,11 @@ def compare(device):
         for i in range(6):
             for m in (modes if i % 2 == 0 else modes[::-1]):
                 w = 1 if m == "one" else world
-                hits[0] = 0
-                canon.square_site_gauge = count if i == 5 else square
-                fw._TruncationSweep = Ordered if m == "old" else original
+                hits[:] = [0, 0]
+                lookahead._advance_disjoint_layer = count if i == 5 else advance
+                fw._projected_layer_work = (
+                    (lambda *a, **k: None) if m == "old" else original
+                )
                 dist.barrier()
                 if rank >= w:
                     continue
@@ -117,7 +112,7 @@ def compare(device):
                                 float(x["discarded_weight"])
                                 for x in r.truncation_records
                             ),
-                            hits[0],
+                            *hits,
                             peak,
                             s["communication_messages"],
                             s["communication_bytes"],
@@ -166,8 +161,8 @@ def compare(device):
                 flush=True,
             )
         dist.barrier()
-    canon.square_site_gauge = square
-    fw._TruncationSweep = original
+    fw._projected_layer_work = original
+    lookahead._advance_disjoint_layer = advance
     if not rank:
         dist.destroy_process_group(single)
 
