@@ -219,7 +219,7 @@ def _clifford_instructions(ir: CircuitIR) -> tuple[tuple[str, tuple[int, ...]], 
 
     translated: list[tuple[str, tuple[int, ...]]] = []
     for index, instruction in enumerate(ir.instructions):
-        # Instruction already canonicalizes names and normalizes wire tuples.
+        # Instruction already canonicalizes names and normalizes qubit tuples.
         opcode = instruction.name
         gate = _GATE_NAMES.get(opcode)
         if gate is not None:
