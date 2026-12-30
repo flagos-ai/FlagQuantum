@@ -658,13 +658,13 @@ def test_irregular_seven_layer_grid_keeps_complete_boundary_matchings(
         assert not _bounded_grid(
             replace(ir, instructions=ops[:index] + ops[index + 1 :])
         )
-    for world in (4, 8):
+    for world in (2, 4, 8):
         cone = training_cone(circuit, ((), (), tuple(range(144))), world)
         assert cone is not None and cone.cell_sweep
         plan, _ = cone.bind_expectation()
         labels = _default_sliced_labels(plan, slice_count=2, world_size=world)
         cuts = automatic_training_cuts(plan, labels)
-        assert cuts.n_slices == world
+        assert cuts.n_slices == max(4, world)
         assert len(cuts.contraction_path) == len(plan.nodes) - 1
         assert cuts.peak_size <= 1 << 23
         inputs = sum(node.tensor.numel() for node in plan.nodes)
@@ -672,9 +672,9 @@ def test_irregular_seven_layer_grid_keeps_complete_boundary_matchings(
         assert (inputs + writes) * cuts.element_size_bytes <= _STREAMED_COMPLEX_LIMIT
 
 
-@pytest.mark.parametrize("side", [9, 15])
+@pytest.mark.parametrize("side,world", [(9, 4), (15, 4), (15, 2)])
 def test_odd_rows_preserve_unmatched_corner_gradients(
-    side: int, monkeypatch: pytest.MonkeyPatch
+    side: int, world: int, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from flagquantum.runtime.executors.tensor_network.sliced_reverse import (
         execute_sliced_tn_explicit_reverse,
@@ -684,7 +684,7 @@ def test_odd_rows_preserve_unmatched_corner_gradients(
     # Incoming boundary controls are fixed zeros. The bottom-right corner
     # has the same gate families and matching phases as a standalone 3x3.
     circuit, params = _square_grid(side, 6, 3)
-    cone = training_cone(circuit, ((), (), tuple(range(side**2))), 4)
+    cone = training_cone(circuit, ((), (), tuple(range(side**2))), world)
     assert cone is not None and cone.fuse_pairs and not cone.cell_sweep
     for delta in (0.0, 0.25):
         small, angles = _square_grid(3, 6, 3)
@@ -698,7 +698,7 @@ def test_odd_rows_preserve_unmatched_corner_gradients(
         assert any(node.name.endswith(":crossing") for node in plan.nodes) == (
             side == 15
         )
-        labels = _default_sliced_labels(plan, slice_count=2, world_size=4)
+        labels = _default_sliced_labels(plan, slice_count=2, world_size=world)
         cuts = automatic_training_cuts(plan, labels, materialize=True)
         assert cuts.peak_size <= 1 << 20
         result = execute_sliced_tn_explicit_reverse(plan, cuts, params)

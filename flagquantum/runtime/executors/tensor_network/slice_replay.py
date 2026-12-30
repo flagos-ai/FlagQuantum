@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import nullcontext
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from itertools import groupby
 from threading import local
 
@@ -42,6 +42,7 @@ from .compiled_execution import (
 from .cpu_pair import cpu_pullback, matrix_pair_with_tape
 from .distributed_dag import DistributedTNContractionDAG
 from .finite_checks import _count_nonfinite_tensors
+from .matrix_replay import MatrixBatch, execute_matrix_batches, plan_matrix_batches
 from .reverse_dag import (
     DistributedTNReverseDAG,
     DistributedTNReverseRecord,
@@ -115,7 +116,15 @@ class _Snapshot:
 
     sums: _StageSums | None = None
 
+    batches: tuple[MatrixBatch, ...] = ()
+
     def _execution_order(self, reverse: DistributedTNReverseDAG) -> tuple[str, ...]:
+        if self.batches:
+            return tuple(
+                pair.record.reverse_id
+                for batch in reversed(self.batches)
+                for pair in batch.pairs
+            )
         if self.schedule is None:
             return tuple(record.reverse_id for record in reverse.records)
         return tuple(
@@ -140,6 +149,15 @@ class _Snapshot:
         reverse: DistributedTNReverseDAG,
         packed: torch.Tensor,
     ) -> torch.Tensor:
+        if self.batches:
+            output, gradients = execute_matrix_batches(
+                self.batches, self.inputs(packed), dag.output_value_id
+            )
+            if output.shape != self.output_shape:
+                raise RuntimeError("unexpected matrix replay output shape")
+            return _pack_cotangents(
+                [output, *(gradients[key] for key in self.keys)], torch.Size()
+            )
         # Carry the leading slice axis through all contractions. Same-shape
         # operation buckets stack on a separate axis before the slice axis.
         if self.sums is not None and (
@@ -329,6 +347,7 @@ class _Entry:
     graph: CUDAGraphReplay
     snapshot: _Snapshot
     local_rows: int
+    deterministic: bool = False
 
 
 _last: ContextVar[_Entry | None] = ContextVar("tn_local_slice_graph", default=None)
@@ -620,6 +639,16 @@ def _capture_slice(
     if stream_shared:
         width = group_width
         capture_rows = packed
+    if (
+        width == 1
+        and len(packed) in (1, 2)
+        and tape_bytes <= _PACKED_TAPE_LIMIT
+        and len(dag.operations) >= 1024
+        and packed.dtype in (torch.float64, torch.complex128)
+        and snapshot.schedule is not None
+        and not torch.are_deterministic_algorithms_enabled()
+    ):
+        snapshot = replace(snapshot, batches=plan_matrix_batches(dag, reverse))
     buffer = capture_rows[:width].clone()
 
     def execute() -> torch.Tensor:
@@ -645,7 +674,12 @@ def _capture_slice(
     if graph is None:
         return None
     return _Entry(
-        (dag.identity, reverse.identity, device), buffer, graph, snapshot, len(packed)
+        (dag.identity, reverse.identity, device),
+        buffer,
+        graph,
+        snapshot,
+        len(packed),
+        torch.are_deterministic_algorithms_enabled(),
     )
 
 
@@ -737,6 +771,8 @@ def _run_packed(
             or entry.key != (dag.identity, reverse.identity, device)
             or entry.buffer.dtype not in (packed.dtype, packed.real.dtype)
             or len(packed) % len(entry.buffer) != 0
+            or entry.deterministic != torch.are_deterministic_algorithms_enabled()
+            or (len(packed) > 2 and entry.snapshot.batches)
             # A smaller rank group may now own four rows. Reconsider width
             # once, even when the old graph still divides the new workload.
             or (len(packed) % 4 == 0 and entry.local_rows % 4 != 0)

@@ -67,14 +67,14 @@ Supply `sliced_labels` to pin a partition. A checkpoint directory, an explicit
 checkpoint memory budget or a slice batch size greater than one bypasses this
 automatic grid search.
 
-On four or eight ranks the planner can recognize a seven-layer 12 by 12 grid
+On two, four or eight ranks the planner can recognize a seven-layer 12 by 12 grid
 of single-qubit rotations and alternating horizontal and vertical CX matchings.
 The first and last matchings must be complete. Interior layers may omit links
 while retaining their orientation and order. The planner checks the resulting
 contraction tree against the same storage limits as the complete grid.
 
 For complete six-layer square grids with odd side lengths from 7 through 17,
-four or eight ranks can also use the folded global Z path. Each layer applies
+two, four or eight ranks can also use the folded global Z path. Each layer applies
 one RX, RY or RZ rotation per wire in row-major order. CX matchings alternate
 between horizontal and vertical lines. Start at offset zero for the first two
 layers, one for the next two and zero for the last two. Each line leaves one
@@ -82,7 +82,17 @@ site unmatched. Its rotation remains independent of the fused CX pairs.
 
 The planner can group more compatible contractions during single-slice CUDA
 replay by dropping size-one axes internally. The public result retains its
-original shape. On shallow grids, adding ranks may leave most small products
+original shape. For large single-use trees with binary axes, a single-row
+replay can also batch independent pairs with different label orders when their
+matrix dimensions agree. Ready pairs can wait for matching products from
+other levels of the tree. The planner keeps this order only if it reduces
+the number of batches. The reverse pass consumes the saved matrices in
+reverse batch order. When two slices are assigned to a rank, both can reuse
+the same single-row graph in sequence. This optimization requires a
+double-precision payload and excludes staged reductions, simultaneous
+multi-row capture and deterministic capture.
+
+On shallow grids, adding ranks may leave most small products
 on every rank, so compare synchronized step times at both rank counts.
 
 ## Scope of the recorded probe
