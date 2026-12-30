@@ -15,6 +15,8 @@ from flagquantum.simulation.pauli_propagation.sparse import SparsePauliPlan
 
 pytest.importorskip("numpy")
 
+pytestmark = pytest.mark.unit
+
 
 @pytest.mark.unit
 def test_affine_clifford_signs_and_partner_masks() -> None:
