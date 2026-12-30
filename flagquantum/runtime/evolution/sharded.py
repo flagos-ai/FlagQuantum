@@ -13,6 +13,7 @@ import torch.distributed as dist
 from flagquantum.errors import CapabilityError, PlanningError
 from flagquantum.simulation.dynamics.dqme.evolution import PreparedRK4, Problem
 from flagquantum.simulation.dynamics.dqme.generator import Domain, can_fuse
+from flagquantum.simulation.dynamics.dqme.parity import ParityHalo, preserves_parity
 from flagquantum.simulation.dynamics.dqme.shard import (
     Partition,
     evolve_local,
@@ -229,6 +230,7 @@ class Shard:
     fused_bytes: int
     policy: TierSearch | None = None
     probing: bool = False
+    parity: ParityHalo | None = None
 
     @property
     def local_bytes(self) -> int:
@@ -239,6 +241,11 @@ class Shard:
         return (
             _storage(self.part, self.block_bytes, self.scalar_bytes)
             + self.fused_bytes
+            + (
+                0
+                if self.parity is None
+                else self.parity.send.nbytes + self.parity.receive.nbytes
+            )
             + max(0, self.checkpoint_intervals - 1) * self.local_bytes
         )
 
@@ -252,7 +259,10 @@ class Shard:
         replay = max(0, self.checkpoint_intervals * stages - saved)
         if c.rank >= self.workers:
             calls = saved = replay = warmup = 0
+        wire = self.block_bytes if self.parity is None else self.block_bytes // 2
         info: dict[str, Any] = dict(
+            halo_encoding="dense" if self.parity is None else "fermion_parity",
+            halo_block_bytes=wire,
             world_size=c.world_size,
             active_ranks=self.workers,
             owns_hierarchy=c.rank < self.workers,
@@ -283,21 +293,17 @@ class Shard:
                 loss_seed_reduction="reduce_to_owner" if self.differentiable else None,
                 backward_exchanges=calls if self.differentiable else 0,
                 backward_send_bytes=(
-                    calls * sum(p.incoming) * self.block_bytes
-                    if self.differentiable
-                    else 0
+                    calls * sum(p.incoming) * wire if self.differentiable else 0
                 ),
                 backward_receive_bytes=(
-                    calls * sum(p.outgoing) * self.block_bytes
-                    if self.differentiable
-                    else 0
+                    calls * sum(p.outgoing) * wire if self.differentiable else 0
                 ),
                 backward_reductions=2 if self.differentiable else 0,
                 exchanges=calls,
                 warmup_exchanges=warmup,
                 exchanges_on_graph_reuse=calls - warmup if cuda_graph else None,
-                send_bytes=calls * sum(p.outgoing) * self.block_bytes,
-                receive_bytes=calls * sum(p.incoming) * self.block_bytes,
+                send_bytes=calls * sum(p.outgoing) * wire,
+                receive_bytes=calls * sum(p.incoming) * wire,
                 physical_broadcast_bytes=self.samples * self.block_bytes,
             ),
             distribution_semantics="sharded_across_ranks",
@@ -398,8 +404,10 @@ def prepare(
     # Reject incompatible modes together before the first variable exchange.
     mode = 2 if checkpointing == "auto" else int(checkpointing)
     mode += 3 * int(policy is not None)
+    pack = budget is None and policy is None and preserves_parity(p)
     request = torch.tensor(
         [
+            int(not pack),
             count,
             mode,
             -mode,
@@ -415,6 +423,7 @@ def prepare(
     )
     dist.all_reduce(request, op=dist.ReduceOp.MAX, group=ctx.process_group)
     (
+        dense,
         count,
         high,
         negative_low,
@@ -425,10 +434,11 @@ def prepare(
         rows,
         links,
     ) = request.tolist()
+    wire = block_bytes if dense else block_bytes // 2
     if estimate is not None:
         estimate.update(
-            peak_send_bytes_per_stage=sent * block_bytes,
-            peak_receive_bytes_per_stage=received * block_bytes,
+            peak_send_bytes_per_stage=sent * wire,
+            peak_receive_bytes_per_stage=received * wire,
             peak_rows_with_halo=rows,
             peak_local_links=links,
         )
@@ -450,6 +460,7 @@ def prepare(
         p.initial.element_size(),
         fused_bytes,
         policy,
+        parity=None if dense else ParityHalo.build(p, local),
     )
 
 
@@ -479,6 +490,7 @@ def _verify(
     probing: bool,
     workers: int | None = None,
     replay: bool = False,
+    packed: bool = False,
 ) -> bool:
     """Check identical physical inputs before variable-size collectives."""
     digest = hashlib.sha256(
@@ -488,6 +500,7 @@ def _verify(
                 training,
                 probing,
                 workers,
+                packed,
                 p.rk_tolerance,
                 p.mode_counts,
                 p.fermionic,
@@ -569,7 +582,10 @@ def run_shard(
         shard.probing,
         shard.workers,
         prepared is not None and prepared.replay is not None,
+        shard.parity is not None,
     )
+    if shard.parity is not None and not preserves_parity(p):
+        raise ValueError("DQME parity changed, rebuild the sharded plan")
     if prepared is not None and not reuse:
         prepared.replay = None
     differentiable = has_live_inputs(p)
@@ -622,6 +638,7 @@ def run_shard(
             exchange,
             capture=capture_interval if cuda_graph else None,
             prepared=prepared,
+            parity=shard.parity,
             checkpoint_intervals=shard.checkpoint_intervals if differentiable else 0,
             error_norm=global_error,
             rk_steps=rk_steps,

@@ -16,6 +16,7 @@ from flagquantum.simulation.numerics.matrix_free.hamiltonian import PauliSum
 
 if TYPE_CHECKING:
     from .graded import Transfer
+    from .parity import ParityHalo
     from .shard import Partition
 
 Operator: TypeAlias = torch.Tensor | PauliSum
@@ -397,7 +398,11 @@ class Generator:
         return flat.flatten(1) @ self.physical_matrix
 
     def local_derivative(
-        self, owned: torch.Tensor, finish: Callable[[], torch.Tensor] | None = None
+        self,
+        owned: torch.Tensor,
+        finish: Callable[[], torch.Tensor] | None = None,
+        *,
+        parity: ParityHalo | None = None,
     ) -> torch.Tensor:
         """Compute local terms while boundary rows are in flight."""
         if finish is not None and self.projection is not None:
@@ -415,8 +420,19 @@ class Generator:
             # extra pair of local products regardless of the reservoir count.
             interior = self.graded[0].project(owned.reshape(-1, d * d))
             halo = finish()
+            products = None
+            if parity is not None:
+                from ...kernels.triton.numerics.dqme import unpack_project
+
+                halo, products = unpack_project(
+                    halo, parity.receive, self.graded[0].projection
+                )
             out = self.graded[0].add(
-                out, halo.reshape(-1, d, d), rows=len(self.decay), interior=interior
+                out,
+                halo.reshape(-1, d, d),
+                rows=len(self.decay),
+                interior=interior,
+                products=products,
             )
             inputs = torch.cat((owned, halo))
             remaining = self.graded[1:]

@@ -91,10 +91,12 @@ class Transfer:
         *,
         rows: int | None = None,
         interior: torch.Tensor | None = None,
+        products: torch.Tensor | None = None,
     ) -> torch.Tensor:
         shape = (len(out) if rows is None else rows, *out.shape[1:])
         if self.projection is not None:
-            products = self.project(flat.flatten(1))
+            if products is None:
+                products = self.project(flat.flatten(1))
             if interior is None:
                 left, right = (x.reshape(shape) for x in products.chunk(2, dim=-1))
             else:

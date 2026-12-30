@@ -14,6 +14,7 @@ from ..integrators.adaptive import RK4Interval, adaptive_interval
 from .evolution import Capture, PreparedRK4, Problem, Step
 from .generator import Domain, Generator
 from .graded import block_count
+from .parity import ParityHalo
 
 
 @dataclass(frozen=True)
@@ -294,6 +295,7 @@ def evolve_local(
     exchange: Callable[[torch.Tensor], Callable[[], torch.Tensor]],
     *,
     capture: Capture | None = None,
+    parity: ParityHalo | None = None,
     prepared: PreparedRK4 | None = None,
     checkpoint_intervals: int = 0,
     error_norm: Callable[[torch.Tensor], torch.Tensor] | None = None,
@@ -347,6 +349,11 @@ def evolve_local(
                 if part.needs_vacuum:
                     halo[0] = p.initial
                 return gen.local_derivative(current, lambda: halo)
+            if parity is not None:
+                received = exchange(parity.pack(current))
+                if gen.graded[0].csr is not None and 0 < len(parity.receive) < 2**28:
+                    return gen.local_derivative(current, received, parity=parity)
+                return gen.local_derivative(current, lambda: parity.unpack(received()))
             finish = exchange(current.index_select(0, indices))
             return gen.local_derivative(current, finish)
 

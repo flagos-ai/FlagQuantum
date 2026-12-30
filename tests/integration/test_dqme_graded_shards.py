@@ -133,3 +133,61 @@ def test_aligned_vacuum_prefix_keeps_partition_cache_separate():
     assert aligned is not equal
     assert aligned.size == 42 < equal.size
     assert aligned.domain.total < equal.domain.total
+
+
+@pytest.mark.parametrize("world", [2, 4, 8])
+def test_parity_halo_roundtrip(world):
+    from dataclasses import replace
+    from itertools import product
+
+    from flagquantum.simulation.dynamics.dqme.parity import ParityHalo, preserves_parity
+
+    dot = fq.Register(1, name="dot")
+    n = fq.fermion.number(dot)
+    lead = d.FermionicBath(
+        eta_plus=[0.2], eta_minus=[0.1], gamma_plus=[0.8], gamma_minus=[0.8]
+    )
+    tunnel = d.Interaction(operator=fq.fermion.annihilate(dot), bath=lead)
+    dephase = d.Interaction(operator=n, bath=d.BosonicBath([0.1], [0.7]))
+    system = d.OpenQuantumSystem(
+        registers=[dot], hamiltonian=n, interactions=[tunnel, dephase, tunnel]
+    )
+    p = fq.plan(
+        system, initial_state={dot: 1}, times=[0.0, 0.1], solver=d.DQME(max_tier=3)
+    ).problem
+    assert preserves_parity(p)
+    flip, diagonal, _ = p.couplings
+    assert not preserves_parity(replace(p, hamiltonian=flip + flip.mH))
+    assert not preserves_parity(replace(p, couplings=(diagonal, diagonal, flip)))
+    assert not preserves_parity(replace(p, couplings=(flip, flip, flip)))
+    assert not preserves_parity(replace(p, require_gradients=True))
+    assert not preserves_parity(replace(p, initial=p.initial.clone().requires_grad_()))
+
+    # Enumerate the tiny reference independently in occupation-prefix order.
+    nodes = [
+        digits
+        for digits in product(range(2), range(2), range(4), range(2), range(2))
+        if sum(digits) <= 3
+    ]
+    assert len(nodes) == p.auxiliary_count
+    state = torch.randn(len(nodes), 2, 2, dtype=torch.complex128)
+    for row, digits in enumerate(nodes):
+        odd = (sum(digits) - digits[2]) % 2
+        state[row, 0, 1 - odd] = state[row, 1, odd] = 0
+    parts = [partition(p, i, world, align=True) for i in range(world)]
+    codecs = [ParityHalo.build(p, part) for part in parts]
+    sends = [
+        codec.pack(state[part.start : part.stop]).split(part.outgoing)
+        for codec, part in zip(codecs, parts, strict=True)
+    ]
+    for rank, codec in enumerate(codecs):
+        payload = torch.cat([send[rank] for send in sends])
+        expected = []
+        for part in parts:
+            offset = sum(part.outgoing[:rank])
+            expected.extend(
+                part.start + i
+                for i in part.indices[offset : offset + part.outgoing[rank]]
+            )
+        assert payload.numel() == 2 * len(expected)
+        assert torch.equal(codec.unpack(payload), state[expected])

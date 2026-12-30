@@ -299,6 +299,29 @@ Inspect `distribution_estimate` for `minimum_work_blocks`,
 `peak_rows_with_halo` and `peak_local_links`. These are separate maxima
 over ranks after partitioning, so they need not occur on the same rank.
 
+### Parity-preserving halo exchange
+
+For a single two-level system with fermionic or mixed reservoirs, the
+sharded solver can send two complex entries per boundary block. Even
+fermion occupation preserves the diagonal pattern of the initial density.
+Odd occupation places the entries on the other diagonal. The receiving
+rank infers this pattern from its hierarchy links. There is no precision
+conversion, tolerance cutoff or change in RK stages.
+
+This optimization requires fixed-tier inference from a diagonal initial
+density, a diagonal Hamiltonian, diagonal bosonic operators and purely
+off-diagonal fermionic operators. The planner checks exact zeros in the
+dense operators. All ranks must qualify. Training, collapse operators,
+explicit memory budgets and unsupported layouts retain dense exchange.
+Rebuild the plan after changing the model or initial state.
+
+Inspect a sharded plan with `plan.to_dict()`. The `halo_encoding` field is
+`"fermion_parity"` or `"dense"`. The `halo_block_bytes` field and the
+communication byte counts describe payloads. The `halo_bytes` field
+continues to describe the full reconstructed input buffer. On eligible
+Triton shards, the first coupling projection restores these inputs in
+the same kernel for use by the remaining interactions.
+
 ## Fermionic reservoirs in the direct hierarchy
 
 Extend the DQME proposal with one Core record,

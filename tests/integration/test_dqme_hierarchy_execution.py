@@ -571,3 +571,28 @@ def test_two_level_projection(width, dtype):
     loss = project(data, matrix).real.sum()
     grad = torch.autograd.grad(loss, matrix)[0]
     torch.testing.assert_close(grad, data.sum(0).conj()[:, None].expand_as(matrix))
+
+
+@pytest.mark.gpu
+@pytest.mark.triton
+@pytest.mark.skipif(
+    not torch.cuda.is_available() or torch.version.cuda is None,
+    reason="requires NVIDIA CUDA",
+)
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+def test_unpack_project_fermion_halo(dtype):
+    pytest.importorskip("triton")
+    from flagquantum.simulation.kernels.triton.numerics.dqme import unpack_project
+
+    rng = torch.Generator(device="cuda").manual_seed(31)
+    payload = torch.randn(1031, 2, device="cuda", dtype=dtype, generator=rng)
+    matrix = torch.randn(4, 8, device="cuda", dtype=dtype, generator=rng)
+    row = torch.arange(len(payload), device="cuda")
+    odd = row % 2
+    positions = torch.stack((4 * row + odd, 4 * row + 3 - odd), 1).flatten()
+    restored, products = unpack_project(payload, positions, matrix)
+    expected = payload.new_zeros(len(row), 2, 2)
+    expected[row, 0, odd] = payload[:, 0]
+    expected[row, 1, 1 - odd] = payload[:, 1]
+    torch.testing.assert_close(restored, expected, atol=0, rtol=0)
+    torch.testing.assert_close(products, expected.flatten(1) @ matrix)

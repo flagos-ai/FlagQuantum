@@ -76,3 +76,57 @@ if __name__ == "__main__":
                 )
                 torch.testing.assert_close(actual, ref)
                 assert build.call_count == (2 if iteration == 2 else 1)
+
+        # Verify actual wire shapes, including the dense fallback for an
+        # arbitrarily small coherence. Reference execution never exchanges.
+        dot = fq.Register(1, name="dot")
+        n = fq.fermion.number(dot)
+        system = d.OpenQuantumSystem(
+            registers=[dot],
+            hamiltonian=0.25 * n,
+            interactions=[
+                d.Interaction(operator=n, bath=d.BosonicBath([0.1], [0.8])),
+                d.Interaction(
+                    operator=fq.fermion.annihilate(dot),
+                    bath=d.FermionicBath(
+                        eta_plus=[0.2, 0.1],
+                        eta_minus=[0.1, 0.05],
+                        gamma_plus=[0.8, 1.1 - 0.2j],
+                        gamma_minus=[0.8, 1.1 + 0.2j],
+                    ),
+                ),
+            ],
+        )
+        for coherence in (0.0, 1e-14, 0.2):
+            inputs = dict(
+                initial_state=torch.tensor(
+                    [[0.8, coherence], [coherence, 0.2]], dtype=torch.complex128
+                ),
+                times=[0.0, 0.07, 0.15, 0.25],
+            )
+            ref = fq.run(system, solver=d.DQME(max_tier=3), **inputs)
+            p = fq.plan(
+                system, solver=d.DQME(max_tier=3, shard_hierarchy=True), **inputs
+            )
+            info = p.to_dict()
+            wire = 64 if coherence else 32
+            assert info["halo_block_bytes"] == wire
+            assert info["halo_encoding"] == ("dense" if coherence else "fermion_parity")
+            with patch.object(
+                torch.distributed,
+                "all_to_all_single",
+                wraps=torch.distributed.all_to_all_single,
+            ) as exchange:
+                actual = fq.run(p)
+                assert (
+                    sum(call.args[1].nbytes for call in exchange.call_args_list)
+                    == info["communication"]["send_bytes"]
+                    > 0
+                )
+            torch.testing.assert_close(
+                actual.density_matrices, ref.density_matrices, atol=1e-12, rtol=0
+            )
+            if not coherence:
+                p.problem.initial[0, 1] = 0.1
+                with pytest.raises(ValueError, match="parity changed"):
+                    fq.run(p)
