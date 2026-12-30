@@ -20,6 +20,7 @@ from ....simulation.mps.canonical_chain import (
 from ....simulation.mps.canonicalization import (
     absorb_left_canonical_transfer,
     absorb_right_canonical_transfer,
+    deferred_isometries,
     factor_left_canonical_site,
     factor_right_canonical_site,
     local_mixed_canonical_residual,
@@ -166,6 +167,24 @@ def _validate_canonical_inference(
         )
 
 
+def _defer_count(state: RankOwnedMPSState, wires: range, cap: int) -> int:
+    """Limit retained Householder data to the local end of a sending run."""
+    if len(wires) < 6 or wires[-1] + wires.step in state.local_tensors:
+        return 0
+    ref = _reference(state)
+    if (
+        ref.device.type not in ("cpu", "cuda")
+        or ref.dtype != torch.complex64
+        or cap not in (64, 128)
+    ):
+        return 0
+    n = min(
+        len(wires) - int(wires[0] not in state.local_tensors),
+        8 * 1024**2 // (2 * cap * cap * ref.element_size()),
+    )
+    return n if n >= 6 else 0
+
+
 class _TruncationSweep:
     """Track the interval outside which the MPS is already isometric.
 
@@ -281,9 +300,14 @@ class _TruncationSweep:
                         if self.bidirectional
                         else 0
                     )
+                deferred = (
+                    _defer_count(state, wires, self.cap)
+                    if self.bidirectional and not segment
+                    else 0
+                )
                 for wire, ready, _ in _local_steps(
                     state,
-                    wires,
+                    wires[:-deferred] if deferred else wires,
                     right=step is _right_step,
                     grouped=bool(segment) and len(wires) >= MIN_ALIGNMENT_SITES,
                     segment=segment,
@@ -305,6 +329,21 @@ class _TruncationSweep:
                     )
                     self.messages += count
                     self.bytes += size
+                if deferred:
+                    run = wires[-deferred:]
+                    peer = state.owner(run[-1] + run.step)
+
+                    def send(transfer: torch.Tensor, peer: int = peer) -> None:
+                        self.transport.send(transfer.unsqueeze(-1), dst=peer)
+                        self.messages += 1
+                        self.bytes += tensor_nbytes(transfer)
+
+                    outputs = deferred_isometries(
+                        [state.local_tensors[i] for i in run],
+                        right=step is _right_step,
+                        send=send,
+                    )
+                    state.local_tensors.update(zip(run, outputs, strict=True))
             self.first = self.last = left if self.weights_left else right
         else:
             # Neither side of a product expansion is guaranteed isometric.
@@ -451,11 +490,6 @@ def _finish_scalar_rows(
     return mps_center_norms(center.detach()).double()
 
 
-def _finish_segment(sweep: _TruncationSweep | None) -> int:
-    """Reuse the measured alignment policy on the path to the final center."""
-    return sweep.segment or 0 if sweep is not None else 0
-
-
 def canonicalize_rank_owned_mps(
     state: Any,
     *,
@@ -472,7 +506,9 @@ def canonicalize_rank_owned_mps(
     if not 0 <= target < state.n_qubits:
         raise ValueError(f"canonical center must be in [0, {state.n_qubits - 1}]")
     local_messages = local_bytes = local_temporary = 0
-    segment = _finish_segment(truncation_sweep)
+    # Reuse the checked alignment width on the final path to the requested
+    # center. The same incoming edge must be absorbed before a local batch.
+    segment = (truncation_sweep.segment or 0) if truncation_sweep else 0
     grouped = bool(segment) or chain_enabled(_reference(state))
     # A sweep touches only local bonds and the two adjacent transfers.
     # Only a scalar incoming transfer may be deferred past independent sites.

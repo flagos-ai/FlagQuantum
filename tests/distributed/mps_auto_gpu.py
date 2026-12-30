@@ -41,7 +41,7 @@ def compare(device):
     rank, world = dist.get_rank(), dist.get_world_size()
     single = dist.new_group([0])
     gpu = device.type == "cuda"
-    enabled = sweep._finish_segment
+    enabled = sweep._defer_count
     width = sweep.alignment_width
     factor = sweep.try_alignment_segment
     prepare = _TruncationSweep.prepare
@@ -95,6 +95,11 @@ def compare(device):
 
                 totals = [0, 0]
 
+                def count(*args):
+                    n = enabled(*args)
+                    totals[0] += n
+                    return n
+
                 def checked(sites, **kw):
                     result = factor(sites, **kw)
                     totals[0] += len(sites)
@@ -102,8 +107,10 @@ def compare(device):
                         totals[1] += len(sites)
                     return result
 
-                sweep._finish_segment = enabled if m != "old" else (lambda _: 0)
-                sweep.alignment_width = width if gpu else (lambda site, cap: cap)
+                sweep._defer_count = (
+                    (count if i == 5 else enabled) if m != "old" else (lambda *_: 0)
+                )
+                sweep.alignment_width = width
                 sweep.try_alignment_segment = checked if i == 5 else factor
                 _TruncationSweep.prepare = route if i == 5 else prepare
                 rank_local._split_pair_matrix = profile if i == 5 else split
@@ -123,7 +130,6 @@ def compare(device):
                     dtype=torch.complex64,
                     max_bond=cap,
                     canonical_truncation=True,
-                    canonical_center=0 if order == "ascending" else None,
                     process_group=group,
                 )
                 if gpu:
@@ -182,7 +188,7 @@ def compare(device):
             c = states["old"]
             loss = 1 - abs(inner(a, b)) ** 2 / (inner(a, a).real * inner(b, b).real)
             print(
-                "MPS_FINISH "
+                "MPS_DEFER "
                 + json.dumps(
                     dict(
                         device=torch.cuda.get_device_name(device) if gpu else "cpu",
@@ -203,7 +209,7 @@ def compare(device):
                 flush=True,
             )
         dist.barrier()
-    sweep._finish_segment = enabled
+    sweep._defer_count = enabled
     sweep.alignment_width = width
     sweep.try_alignment_segment = factor
     _TruncationSweep.prepare = prepare
