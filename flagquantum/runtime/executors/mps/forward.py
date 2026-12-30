@@ -408,7 +408,6 @@ def execute_torch_distributed_mps_forward(
         boundary_gate_batches: dict[int, tuple[int, ...]] = {}
         if allow_batches:
             can_pipeline = partial(
-                _brickwork_sweeps,
                 _can_pipeline_boundary_batches,
                 p2p_transport,
                 batch_size=bsz,
