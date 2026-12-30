@@ -13,12 +13,11 @@ import torch
 
 from benchmarks.runners.tn.mps_effective import _chain
 from benchmarks.src.flagquantum_benchmarks.contract import write_json_atomic
-from flagquantum.simulation.mps.effective import centered_dmrg_actions
+from flagquantum.simulation.mps.dmrg import _solve_window, _split_driver
 from flagquantum.simulation.mps.factorization import _split_pair_matrix
 from flagquantum.simulation.mps.models import MPSConfig
 from flagquantum.simulation.mps.mpo import MPOEnvironment, _advance
 from flagquantum.simulation.numerics.matrix_free.lanczos import (
-    lowest_ritz_pair,
     validate_krylov_dim,
 )
 
@@ -33,6 +32,8 @@ def measure(
     driver: str,
     device: str,
     seed: int,
+    solver: str = "lanczos",
+    local_tolerance: float = 1e-5,
 ) -> dict[str, object]:
     """Time synchronized stages, with allocations measured above live inputs."""
     if bond < 2 or iterations < 1:
@@ -73,26 +74,31 @@ def measure(
     core = env.cores[i]
     advanced = timed("update", partial(_advance, left, site, core))
     del advanced, site
-    apply, verify = centered_dmrg_actions(env, i)
     theta = torch.einsum("apc,cqd->apqd", env.sites[i][0], env.sites[i + 1][0])
     if theta.shape != (bond, 2, 2, bond):
         raise RuntimeError("The requested external dimensions were not reached.")
     theta = theta / theta.norm()
     pair = timed(
-        "lanczos",
+        solver,
         partial(
-            lowest_ritz_pair,
-            apply,
+            _solve_window,
+            env,
+            i,
             theta,
             max_iterations=iterations,
             krylov_dim=krylov_dim,
-            tolerance=1e-5,
-            verify=verify,
+            tolerance=local_tolerance,
+            solver=solver,
         ),
     )
-    del apply, verify
+    hardware = torch.cuda.get_device_name() if like.is_cuda else "cpu"
+    resolved = (
+        _split_driver(hardware, like.dtype, 2 * bond, 2 * bond)
+        if driver == "auto"
+        else driver
+    )
     matrix = pair.vector.reshape(1, 2 * bond, 2 * bond)
-    config = MPSConfig(max_bond=bond, cutoff=0.0, svd_driver=driver)
+    config = MPSConfig(max_bond=bond, cutoff=0.0, svd_driver=resolved)
     u, v, info = timed(
         "split",
         lambda: _split_pair_matrix(
@@ -115,7 +121,8 @@ def measure(
         scalability_claim_allowed=False,
         model="tfim",
         precision="complex64",
-        local_tolerance=1e-5,
+        local_tolerance=local_tolerance,
+        solver=solver,
         sites=n,
         seed=seed,
         shape=list(theta.shape),
@@ -139,7 +146,11 @@ def main() -> None:
     parser.add_argument("--iterations", type=int, default=8)
     parser.add_argument("--krylov-dim", type=int)
     parser.add_argument(
-        "--svd-driver", choices=("gesvd", "gram_eigh_fp64"), default="gesvd"
+        "--solver", choices=("lanczos", "thick_restart", "davidson"), default="lanczos"
+    )
+    parser.add_argument("--local-tolerance", type=float)
+    parser.add_argument(
+        "--svd-driver", choices=("gesvd", "gram_eigh_fp64", "auto"), default="gesvd"
     )
     parser.add_argument("--seed", type=int, default=143)
     parser.add_argument("--output", required=True)
@@ -151,6 +162,8 @@ def main() -> None:
         args.svd_driver,
         args.device,
         args.seed,
+        args.solver,
+        args.local_tolerance if args.local_tolerance is not None else 1e-5,
     )
     write_json_atomic(args.output, result)
     print(json.dumps(result, allow_nan=False))

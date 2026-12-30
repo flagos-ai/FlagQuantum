@@ -44,7 +44,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--model", choices=("tfim", "heisenberg"), default="tfim")
     parser.add_argument(
-        "--svd-driver", choices=("gesvd", "gram_eigh_fp64"), default="gesvd"
+        "--svd-driver", choices=("gesvd", "gram_eigh_fp64", "auto"), default="gesvd"
     )
     parser.add_argument("--sites", type=int, default=8)
     parser.add_argument("--bond", type=int, default=16)
@@ -53,6 +53,11 @@ def main() -> None:
     parser.add_argument("--cutoff", type=float)
     parser.add_argument("--sweeps", type=int, default=6)
     parser.add_argument("--krylov-dim", type=int)
+    parser.add_argument(
+        "--solver", choices=("lanczos", "thick_restart", "davidson"), default="lanczos"
+    )
+    parser.add_argument("--local-tolerance", type=float)
+    parser.add_argument("--adaptive", action="store_true")
     parser.add_argument("--iterations", type=int, default=64)
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--device", choices=("cuda", "cpu"), default="cpu")
@@ -93,6 +98,8 @@ def main() -> None:
         max_sweeps=args.sweeps,
         max_iterations=args.iterations,
         krylov_dim=args.krylov_dim,
+        solver=args.solver,
+        adaptive=args.adaptive,
         seed=args.seed,
         svd_driver=args.svd_driver,
         device=args.device,
@@ -100,7 +107,11 @@ def main() -> None:
         dtype=dtype,
         cutoff=args.cutoff if args.cutoff is not None else (1e-6 if single else 1e-12),
         tolerance=1e-5 if single else 1e-8,
-        local_tolerance=1e-5 if single else 1e-10,
+        local_tolerance=(
+            args.local_tolerance
+            if args.local_tolerance is not None
+            else (1e-5 if single else 1e-10)
+        ),
     )
     if args.device == "cuda":
         torch.cuda.synchronize()

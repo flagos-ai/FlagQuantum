@@ -193,3 +193,18 @@ class MPOEnvironment:
                 )
             )
         return self._left[start], self._right[len(self.sites) - stop]
+
+    def local_energy_and_norm(self) -> tuple[float, float]:
+        """Close the cached suffix of a local_mpo after a right-to-left pass."""
+        if len(self.sites) < 2:
+            return local_energy_and_norm(self.sites, self.cores)
+        _, suffix = self.outside(0, 1)
+        site = self._site(0).transpose(1, 3)
+        first = self.cores[0].transpose(0, 1)
+        # The finished channel propagates the identity to the right boundary.
+        norm = _advance(suffix[:, :, -1:, :], site, first[:1])
+        energy = _advance(suffix, site, first)
+        numerator, squared = torch.stack((energy.real, norm.real)).flatten().tolist()
+        if not 0 < squared < float("inf"):
+            raise RuntimeError("Invalid DMRG state norm.")
+        return numerator / squared, squared
