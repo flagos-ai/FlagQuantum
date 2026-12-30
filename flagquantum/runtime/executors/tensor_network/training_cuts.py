@@ -34,6 +34,7 @@ from .slice_replay import (
     _PREPARED_GRID_LIMIT,
     _SINGLE_REAL_TAPE_LIMIT,
     _STREAMED_COMPLEX_LIMIT,
+    _streaming_saves_work,
 )
 from .training_rotations import (
     _DEFAULT_TRIALS,
@@ -408,7 +409,7 @@ def select_training_cuts(
     if (
         not sweep
         and path
-        and count in (2, 3)
+        and count in (2, 3, 4)
         and 1024 <= len(plan.nodes) <= _GENERAL_NODE_LIMIT
         and _path_score(path)[0] >= 65536
     ):
@@ -689,8 +690,8 @@ def _group_local_cuts(
     path: tuple[PairContractionStep, ...],
     cuts: tuple[int, ...],
     rank_bits: int,
-) -> tuple[int, ...]:
-    """Place the cheapest local group just before the rank-owned suffix."""
+) -> tuple[tuple[int, ...], int, bool]:
+    """Order local cuts, then price one group using the replay sharing threshold."""
     bits = {label: 1 << i for i, label in enumerate(cuts)}
     deps = {node.name: sum(bits.get(k, 0) for k in node.labels) for node in nodes}
     costs: Counter[int] = Counter()
@@ -708,7 +709,12 @@ def _group_local_cuts(
     count = min(2, len(cuts) - rank_bits)
     group = min(combinations(cuts, count), key=repeated)
     fixed = tuple(k for k in cuts if k not in group)
-    return fixed[:-rank_bits] + group + fixed[-rank_bits:]
+    ordered = fixed[:-rank_bits] + group + fixed[-rank_bits:]
+    total = sum(costs.values())
+    width = 1 << count
+    saved = (width - 1) * (total - repeated(group))
+    shared = _streaming_saves_work(width * total, saved)
+    return ordered, width * total - (saved if shared else 0), shared
 
 
 def _recover_grid_cuts(
@@ -897,6 +903,21 @@ def _column_cuts(
     return best or ((), ())
 
 
+def _dependent_pairs(
+    nodes: Sequence[TensorNetworkNode],
+    cuts: tuple[int, ...],
+    path: tuple[PairContractionStep, ...],
+) -> int:
+    """Count products that cannot be shared by subtree owners."""
+    labels = frozenset(cuts)
+    dependent = {n.name for n in nodes if not labels.isdisjoint(n.labels)}
+    leaves = len(dependent)
+    for step in path:
+        if step.left in dependent or step.right in dependent:
+            dependent.add(f"({step.left},{step.right})")
+    return len(dependent) - leaves
+
+
 def _grid_cuts(
     plan: TensorNetworkExpectationPlan,
     labels: tuple[int, ...],
@@ -916,7 +937,7 @@ def _grid_cuts(
     )
     if (
         (len(plan.nodes) > _PREPARED_GRID_LIMIT and not stage_seed)
-        or len(labels) not in (2, 3)
+        or len(labels) not in (2, 3, 4)
         or (small_grid and not prepared)
         or not any(x.name.endswith(":crossing") for x in plan.nodes)
     ):
@@ -960,7 +981,8 @@ def _grid_cuts(
     if small_grid and not stage_seed:
         tape_limit = _PACKED_TAPE_LIMIT
         # One additional cut still fits four assignments per rank.
-        counts = (*counts, 4)
+        if len(labels) < 4:
+            counts = (*counts, 4)
     # Changing the number of cuts only changes the projections.
     starts: list[tuple[tuple[PairContractionStep, ...], int]] = []
     for count in counts:
@@ -1027,9 +1049,18 @@ def _grid_cuts(
                 ):
                     peak, cost, writes = high, work, volume
                     cuts, path = trial, candidate
-        if small_grid and not stage_seed and count == 4:
-            # Only pay for wider exploration after both ordinary sweeps
-            # failed the packed tape check. Try to recover a cut as well.
+        if (
+            small_grid
+            and not stage_seed
+            and count == 4
+            and (
+                len(labels) < 4
+                or peak > peak_limit
+                or (writes + inputs) * size > tape_limit
+            )
+        ):
+            # Only a speculative fourth cut may be reduced to three.
+            # A required fourth cut keeps all sixteen ranks occupied.
             initial = (
                 starts[0][0]
                 if starts
@@ -1042,7 +1073,7 @@ def _grid_cuts(
             wider = []
             for order in _annealed_orders(initial, specs, plan.output_labels):
                 orders.append(order)
-                for bits in (3, 4):
+                for bits in range(max(3, len(labels)), 5):
                     trial, candidate = _project_cuts(
                         order, specs, plan.output_labels, eligible, bits, True
                     )
@@ -1161,7 +1192,19 @@ def _grid_cuts(
         return None
     # Projecting a prepared grid can expose a cheaper grouping at the
     # same rank count. Keep the peak, arithmetic and retained tape bounded.
-    if small_grid and not stage_seed and len(cuts) == len(labels) and peak >= 1 << 19:
+    streamed = (
+        small_grid
+        and not stage_seed
+        and size == 16
+        and len(labels) < len(cuts) == 4
+        and peak >= 1 << 22
+        and writes * size >= 1024**3
+    )
+    old_cuts, old_path = cuts, path
+    old_score = peak, cost, writes
+    if streamed or (
+        small_grid and not stage_seed and len(cuts) == len(labels) and peak >= 1 << 19
+    ):
         bonds, projected = _reselect_cuts(
             (cuts, path), specs, plan.output_labels, eligible
         )
@@ -1172,26 +1215,81 @@ def _grid_cuts(
         if _prefer_grid_projection((peak, cost, writes), projection_score):
             cuts, path = bonds, projected
             peak, cost, writes = projection_score
-    # The third and fifth cuts can be the first rows to fit their
-    # respective packed and streamed budgets. Refine these expensive
-    # rows before choosing which branches to share between assignments.
+    # On small single-row tapes, extra launches on every rank can outweigh
+    # arithmetic savings. Try adding the fourth bond after rotating three
+    # cuts on the column sweep. Require substantially less replicated work.
     if (
         small_grid
         and not stage_seed
         and size == 16
-        and len(cuts) in (3, 5)
+        and len(labels) == len(cuts) == 4
+        and peak <= 1 << 20
+        and cuts != old_cuts
+        and starts
+        and starts[-1][1] == DEFAULT_WRITE_WEIGHT
+    ):
+        prefix, partial = _project_cuts(
+            starts[-1][0], specs, plan.output_labels, eligible, 3, True
+        )
+        extra, candidate = _project_cuts(
+            partial,
+            specs,
+            plan.output_labels,
+            eligible - frozenset(prefix),
+            1,
+            True,
+            prior=frozenset(prefix),
+        )
+        if extra:
+            high, work, volume = _path_score(candidate)
+            if (
+                high <= peak
+                and work * 100 <= cost * 105
+                and volume * 4 <= writes * 5
+                and (volume + inputs) * size <= tape_limit
+                and 5 * _dependent_pairs(plan.nodes, prefix + extra, candidate)
+                <= 4 * _dependent_pairs(plan.nodes, cuts, path)
+            ):
+                cuts, path = prefix + extra, candidate
+                peak, cost, writes = high, work, volume
+    # Refine expensive packed and streamed rows before grouping assignments.
+    if (
+        small_grid
+        and not stage_seed
+        and size == 16
         and peak >= 1 << 22
-        and 256 * 1024**2 <= writes * size <= _STREAMED_COMPLEX_LIMIT
+        and (
+            (len(cuts) == 4 and writes * size >= 1024**3)
+            or (
+                len(cuts) in (3, 5)
+                and 256 * 1024**2 <= writes * size <= _STREAMED_COMPLEX_LIMIT
+            )
+        )
     ):
         path = _retune_grid_row(path, specs, plan.output_labels, cuts)
         peak, cost, writes = _path_score(path)
-    if (
+    if streamed and path is not old_path:
+        # A cheaper individual row may duplicate branches that used to
+        # be shared. Require savings both with and without local reuse.
+        prior, before, was_shared = _group_local_cuts(
+            plan.nodes, old_path, old_cuts, len(labels)
+        )
+        grouped, after, shared = _group_local_cuts(plan.nodes, path, cuts, len(labels))
+        # Avoid replacing one four-row replay with four independent
+        # launches. The cost model does not include this launch overhead.
+        lost_group = len(cuts) - len(labels) == 2 and was_shared and not shared
+        if cost > old_score[1] or after >= before or lost_group:
+            cuts, path = prior, old_path
+            peak, cost, writes = old_score
+        elif (writes + inputs) * size > _PACKED_TAPE_LIMIT:
+            cuts = grouped
+    elif (
         not stage_seed
         and small_grid
         and len(labels) < len(cuts) <= _WIDE_GRID_BITS
         and (writes + inputs) * size > _PACKED_TAPE_LIMIT
     ):
-        cuts = _group_local_cuts(plan.nodes, path, cuts, len(labels))
+        cuts, _, _ = _group_local_cuts(plan.nodes, path, cuts, len(labels))
     count = 1 << len(cuts)
     baseline = _path_score(sweep)[1]
     return TensorNetworkSlicingPlan(

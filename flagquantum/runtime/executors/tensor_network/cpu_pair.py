@@ -1,5 +1,6 @@
 """Lower regular training pairs to batched matrix products."""
 
+from contextvars import ContextVar
 from functools import lru_cache
 from math import prod
 from typing import NamedTuple
@@ -85,8 +86,36 @@ def _inverse(axes: tuple[int, ...] | None) -> tuple[int, ...] | None:
     return None if axes is None else tuple(axes.index(i) for i in range(len(axes)))
 
 
+# Only enabled while recording normalized grid training contractions.
+_grid_three_m: ContextVar[bool] = ContextVar("grid_three_m", default=False)
+
+
+def _three_m_product(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
+    """Gauss complex multiplication using three real GEMMs during replay."""
+    # Form the sum product first so neither temporary sum overlaps x and y.
+    z = torch.bmm(a.real + a.imag, b.real + b.imag)
+    x = torch.bmm(a.real.contiguous(), b.real.contiguous())
+    y = torch.bmm(a.imag.contiguous(), b.imag.contiguous())
+    z.sub_(x).sub_(y)
+    return torch.complex(x.sub_(y), z)
+
+
 def _wide_row_product(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
-    """Use independent SM80 matrix products for two very wide replay rows."""
+    """Specialize large replay products on measured GPU layouts."""
+    if (
+        _grid_three_m.get()
+        and a.dtype == torch.complex128
+        and not torch.is_grad_enabled()
+    ):
+        batch, m, k = a.shape
+        n = b.shape[2]
+        # Bound temporary storage and amortize real/imaginary packing.
+        if (
+            min(m, k, n) >= 64
+            and batch * m * k * n >= 2**26
+            and batch * max(m * k, k * n, m * n) <= 2**24
+        ):
+            return _three_m_product(a, b)
     if (
         a.is_cuda
         and a.dtype == torch.complex128

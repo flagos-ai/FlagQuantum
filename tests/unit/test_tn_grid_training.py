@@ -52,3 +52,14 @@ def test_grid_rejects_diverging_final_parameters(
     with pytest.raises(RuntimeError, match="diverged"):
         grid._measure(torch.device("cpu"), 4, 3, 29, 0.1)
     assert calls == 2
+
+
+def test_grid_suite_selection() -> None:
+    assert grid._cases([]) == grid._CASES
+    assert grid._cases(["--deep"]) == grid._DEEP_CASES
+    streamed = grid._cases(["--streamed"])
+    assert len(set(streamed)) == len(streamed) == 5
+    assert {case[0] for case in streamed} == {64, 100}
+    assert grid._cases(["--reverse", "--streamed"]) == streamed[::-1]
+    with pytest.raises(SystemExit):
+        grid._cases(["--deep", "--streamed"])

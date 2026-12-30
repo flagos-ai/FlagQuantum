@@ -648,7 +648,7 @@ def training_cone(source: Any, axes: _Axes, world_size: int) -> TrainingCone | N
     cell_sweep = (
         folded
         and global_z
-        and world_size in (2, 4, 8)
+        and world_size in (2, 4, 8, 16)
         and len(active) == ir.n_wires
         and _bounded_grid(ir)
     )
@@ -695,7 +695,7 @@ def training_cone(source: Any, axes: _Axes, world_size: int) -> TrainingCone | N
     odd_grid = (
         width % 2 == 1
         and global_z
-        and world_size in (2, 4, 8)
+        and world_size in (2, 4, 8, 16)
         and _bounded_grid(ir, odd_rows=True)
     )
     matched = width - isqrt(width) if odd_grid else width

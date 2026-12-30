@@ -1,6 +1,7 @@
 """Batch independent replay pairs by matrix dimensions across DAG levels."""
 
 from collections import Counter
+from collections.abc import Callable
 from typing import NamedTuple
 
 import torch
@@ -25,6 +26,22 @@ _Shape = tuple[int, int, int, int]
 class MatrixBatch(NamedTuple):
     shape: _Shape
     pairs: tuple[_Pair, ...]
+
+
+def split_large_matrix_batches(
+    batches: tuple[MatrixBatch, ...],
+) -> tuple[MatrixBatch, ...]:
+    """Avoid packing large complex128 operands and output cotangents."""
+    result: list[MatrixBatch] = []
+    for batch in batches:
+        g, m, k, n = batch.shape
+        # Above 1 MiB per matrix the copies can cost more than separate
+        # launches. Pairs in a batch are independent in both directions.
+        if len(batch.pairs) > 1 and g * max(m * k, k * n, m * n) > 65536:
+            result.extend(MatrixBatch(batch.shape, (pair,)) for pair in batch.pairs)
+        else:
+            result.append(batch)
+    return tuple(result)
 
 
 def _ordered(shape: tuple[int, ...], axes: tuple[int, ...] | None) -> tuple[int, ...]:
@@ -231,13 +248,43 @@ def _backward(
         grad[b] = _permute(db.view(pair.right), _inverse(pair.layout.right))
 
 
+def shared_matrix_batches(
+    batches: tuple[MatrixBatch, ...], shared_inputs: frozenset[str]
+) -> tuple[MatrixBatch, ...]:
+    """Keep only pairs whose two operands are common to every local row."""
+    shared = set(shared_inputs)
+    fixed = []
+    for batch in batches:
+        pairs = tuple(
+            pair
+            for pair in batch.pairs
+            if shared.issuperset(pair.record.input_value_ids)
+        )
+        if pairs:
+            shared.update(pair.record.output_value_id for pair in pairs)
+            fixed.append(MatrixBatch(batch.shape, pairs))
+    return split_large_matrix_batches(tuple(fixed))
+
+
+def forward_matrix_batches(
+    batches: tuple[MatrixBatch, ...], tape: dict[str, torch.Tensor]
+) -> Callable[[dict[str, torch.Tensor]], None]:
+    """Leave boundary values in tape and consume their summed seeds once."""
+    saved = [_forward(batch, tape) for batch in batches]
+
+    def backward(grad: dict[str, torch.Tensor]) -> None:
+        for batch in reversed(batches):
+            _backward(batch, grad, *saved.pop())
+
+    return backward
+
+
 def execute_matrix_batches(
     batches: tuple[MatrixBatch, ...], tape: dict[str, torch.Tensor], root: str
 ) -> tuple[torch.Tensor, dict[str, torch.Tensor]]:
     """Consume the input dictionary and release saved matrices at last use."""
-    saved = [_forward(batch, tape) for batch in batches]
+    backward = forward_matrix_batches(batches, tape)
     output = tape.pop(root)
     grad = {root: torch.ones_like(output)}
-    for batch in reversed(batches):
-        _backward(batch, grad, *saved.pop())
+    backward(grad)
     return output, grad

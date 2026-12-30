@@ -26,6 +26,7 @@ from typing import Any
 import torch
 import torch.distributed as dist
 
+from flagquantum.compute.local.pytorch import cuda_device_properties, cuda_free_bytes
 from flagquantum.runtime.distributed import placement as _placement
 from flagquantum.runtime.distributed.scope_state import (
     _collective_backend,
@@ -43,6 +44,7 @@ from flagquantum.simulation.tensor_network.observables import (
 
 from .branch_replay import prepare_branches
 from .chain_replay import prepare_chain
+from .cpu_pair import _grid_three_m
 from .distributed_optimizer import (
     _ScalarUpdates,
     execute_rank_owned_tn_sgd_step,
@@ -724,13 +726,27 @@ def train_distributed_tensor_network(
             tuple(t.assignments for t in tasks.tasks if t.owner_rank == rank),
             placement=(rank, world_size),
         )
+    # The initial sliced pullback and later packed grid steps share one graph.
+    # Choose the same arithmetic before either path can record it.
+    use_three_m = (
+        batch is not None
+        and chain is None
+        and parameters[0].is_cuda
+        and step_count >= 4
+        and parameters[0].dtype == torch.float64
+        and not torch.are_deterministic_algorithms_enabled()
+        and cuda_device_properties(parameters[0].device).name == "NVIDIA H800"
+        and cuda_free_bytes(parameters[0].device) >= 16 * 1024**3
+    )
     stages = replay.stages if replay is not None else None
     if (
         stages is None
         and chain is None
         and factor
-        and (node_count == 1 or (node_count == 2 and world_size == 8))
-        and world_size in (4, 8)
+        and (
+            (node_count == 1 and world_size in (4, 8))
+            or (node_count == 2 and world_size in (8, 16))
+        )
         and step_count >= 4
         and slice_batch_size == 1
         and parameters[0].is_cuda
@@ -752,6 +768,7 @@ def train_distributed_tensor_network(
             parameters[0].device,
             node_count=node_count,
             initial=initial,
+            three_m=use_three_m,
         )
     branches = replay.branches if replay is not None else None
     if stages is not None:
@@ -759,6 +776,7 @@ def train_distributed_tensor_network(
     if updates is not None and (chain is not None or replay is not None):
         updates.replay_parameters = parameters
         updates.initial = initial
+    token = _grid_three_m.set(use_three_m)
     try:
         for step in range(start_step, step_count):
             # Planning already materialized the initial parameter values. Only
@@ -923,6 +941,7 @@ def train_distributed_tensor_network(
                     )
                 )
     finally:
+        _grid_three_m.reset(token)
         # If a later step fails, expose the last successful all-gather.
         if updates is not None:
             updates.publish(parameters)

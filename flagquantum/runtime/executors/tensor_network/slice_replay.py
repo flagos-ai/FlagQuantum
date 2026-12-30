@@ -39,10 +39,17 @@ from .compiled_execution import (
     _propagate_compiled_cotangents,
     _StageSums,
 )
-from .cpu_pair import cpu_pullback, matrix_pair_with_tape
+from .cpu_pair import _grid_three_m, cpu_pullback, matrix_pair_with_tape
 from .distributed_dag import DistributedTNContractionDAG
 from .finite_checks import _count_nonfinite_tensors
-from .matrix_replay import MatrixBatch, execute_matrix_batches, plan_matrix_batches
+from .matrix_replay import (
+    MatrixBatch,
+    execute_matrix_batches,
+    forward_matrix_batches,
+    plan_matrix_batches,
+    shared_matrix_batches,
+    split_large_matrix_batches,
+)
 from .reverse_dag import (
     DistributedTNReverseDAG,
     DistributedTNReverseRecord,
@@ -117,6 +124,7 @@ class _Snapshot:
     sums: _StageSums | None = None
 
     batches: tuple[MatrixBatch, ...] = ()
+    shared_batches: tuple[MatrixBatch, ...] = ()
 
     def _execution_order(self, reverse: DistributedTNReverseDAG) -> tuple[str, ...]:
         if self.batches:
@@ -262,12 +270,25 @@ class _Snapshot:
                     tape.pop(b),
                 )
 
-        for record in reversed(reverse.records):
-            if all(k in shared for k in record.input_value_ids):
-                fixed.append(record)
-                forward(record, shared)
-            else:
-                varying.append(record)
+        if self.shared_batches:
+            common = {
+                pair.record.output_value_id
+                for batch in self.shared_batches
+                for pair in batch.pairs
+            }
+            varying = [
+                op
+                for op in reversed(reverse.records)
+                if op.output_value_id not in common
+            ]
+            pullback = forward_matrix_batches(self.shared_batches, shared)
+        else:
+            for record in reversed(reverse.records):
+                if all(k in shared for k in record.input_value_ids):
+                    fixed.append(record)
+                    forward(record, shared)
+                else:
+                    varying.append(record)
         # The contraction tree has a single consumer per edge. Only the
         # roots crossing into a varying branch need a summed cotangent.
         boundary = tuple(k for op in varying for k in op.input_value_ids if k in shared)
@@ -291,7 +312,10 @@ class _Snapshot:
                 seed = grads.pop(key)
                 seeds[key] = seeds[key] + seed if key in seeds else seed
             results.append((value, grads))
-        backward(fixed, shared, seeds)
+        if self.shared_batches:
+            pullback(seeds)
+        else:
+            backward(fixed, shared, seeds)
         # Identical slices of a leaf refer to the same source tensor. Route
         # the sum through its first view and zero the duplicate VJP slots.
         zero_row = self.inputs(torch.zeros_like(rows[0]))
@@ -348,6 +372,7 @@ class _Entry:
     snapshot: _Snapshot
     local_rows: int
     deterministic: bool = False
+    three_m: bool = False
 
 
 _last: ContextVar[_Entry | None] = ContextVar("tn_local_slice_graph", default=None)
@@ -552,6 +577,11 @@ def _four_rows_fit(device: torch.device, row_bytes: int, shared_bytes: int) -> b
     )
 
 
+def _streaming_saves_work(total: int, saved: int) -> bool:
+    """Use the same minimum saving for planning and streamed capture."""
+    return total > 0 and 16 * saved >= total
+
+
 def _reuse_streamed_tree(
     dag: DistributedTNContractionDAG, shared_inputs: frozenset[str], width: int
 ) -> bool:
@@ -565,7 +595,7 @@ def _reuse_streamed_tree(
             shared.add(op.output_value_id)
             saved += cost
     # Each group still evaluates one copy of every common subtree.
-    return total > 0 and 16 * (width - 1) * saved >= width * total
+    return _streaming_saves_work(width * total, (width - 1) * saved)
 
 
 def _capture_slice(
@@ -582,12 +612,14 @@ def _capture_slice(
     # Budget one live row before considering sequential reuse. Keep the
     # full row count on the entry so the width check remains stable.
     capture_rows = packed[:1] if tape_bytes > _PACKED_TAPE_LIMIT else packed
-    grouped_rows = (
-        len(packed) in (2, 4, 8, 16)
+    # The large complex tape budget covers one live row, including
+    # when a wider process group leaves exactly one slice on each rank.
+    bounded_rows = (
+        len(packed) in (1, 2, 4, 8, 16)
         and packed.numel() <= 262144
         and all(len(v.shape) <= 25 for v in dag.values)
     )
-    width = _capture_width(capture_rows, tape_bytes, large_row=grouped_rows)
+    width = _capture_width(capture_rows, tape_bytes, large_row=bounded_rows)
     batchable = all(len(value.shape) <= 24 for value in dag.values)
     if width == 2 and not batchable:
         width = 1
@@ -631,7 +663,8 @@ def _capture_slice(
     group_width = min(4, len(packed))
     stream_shared = (
         _PACKED_TAPE_LIMIT < tape_bytes <= _LARGE_ROW_LIMIT
-        and grouped_rows
+        and bounded_rows
+        and len(packed) > 1
         and bool(shared_inputs)
         and packed.dtype == torch.complex128
         and _reuse_streamed_tree(dag, shared_inputs, group_width)
@@ -639,16 +672,35 @@ def _capture_slice(
     if stream_shared:
         width = group_width
         capture_rows = packed
+        if (
+            len(dag.operations) >= 1024
+            and not torch.are_deterministic_algorithms_enabled()
+        ):
+            fixed = shared_matrix_batches(
+                plan_matrix_batches(dag, reverse), shared_inputs
+            )
+            snapshot = replace(snapshot, shared_batches=fixed)
+    # A streamed group without enough shared work replays a single row
+    # repeatedly. Batch independent products inside that row, keeping the
+    # same per-matrix copy bound as a rank with one assignment.
+    large_row = (
+        bounded_rows
+        and len(packed) <= 4
+        and packed.dtype == torch.complex128
+        and _PACKED_TAPE_LIMIT < tape_bytes <= _LARGE_ROW_LIMIT
+    )
     if (
         width == 1
-        and len(packed) in (1, 2)
-        and tape_bytes <= _PACKED_TAPE_LIMIT
+        and (large_row or (len(packed) in (1, 2) and tape_bytes <= _PACKED_TAPE_LIMIT))
         and len(dag.operations) >= 1024
         and packed.dtype in (torch.float64, torch.complex128)
         and snapshot.schedule is not None
         and not torch.are_deterministic_algorithms_enabled()
     ):
-        snapshot = replace(snapshot, batches=plan_matrix_batches(dag, reverse))
+        batches = plan_matrix_batches(dag, reverse)
+        if large_row:
+            batches = split_large_matrix_batches(batches)
+        snapshot = replace(snapshot, batches=batches)
     buffer = capture_rows[:width].clone()
 
     def execute() -> torch.Tensor:
@@ -768,11 +820,16 @@ def _run_packed(
         entry = _last.get()
         if (
             entry is None
+            or entry.three_m != _grid_three_m.get()
             or entry.key != (dag.identity, reverse.identity, device)
             or entry.buffer.dtype not in (packed.dtype, packed.real.dtype)
             or len(packed) % len(entry.buffer) != 0
             or entry.deterministic != torch.are_deterministic_algorithms_enabled()
-            or (len(packed) > 2 and entry.snapshot.batches)
+            or (
+                len(packed) > 2
+                and len(packed) != entry.local_rows
+                and entry.snapshot.batches
+            )
             # A smaller rank group may now own four rows. Reconsider width
             # once, even when the old graph still divides the new workload.
             or (len(packed) % 4 == 0 and entry.local_rows % 4 != 0)
@@ -791,6 +848,7 @@ def _run_packed(
             entry = _capture_slice(dag, reverse, keys, shapes, packed, shared_inputs)
             if entry is None:
                 return None
+            entry = replace(entry, three_m=_grid_three_m.get())
             _last.set(entry)
         width = len(entry.buffer)
         results: list[torch.Tensor] = []

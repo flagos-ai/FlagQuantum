@@ -362,9 +362,7 @@ def test_incremental_savings_match_full_rescoring(
         if d == 2
     )
     # Inspect the projection before any subsequent tree rotations.
-    monkeypatch.setattr(
-        training_rotations, "_rotate_binary_path", lambda steps, *_: steps
-    )
+    monkeypatch.setattr(training_rotations, "_rotated_path", lambda *_: None)
     chosen, projected = training_rotations._project_cuts(
         path, specs, plan.output_labels, eligible, 8, False
     )
@@ -1599,7 +1597,15 @@ def test_group_local_cuts_preserves_expensive_branches(
         PairContractionStep(1, "2", "3", (12,), (13,), (12, 13), (2, 2), 10, 4),
         PairContractionStep(2, "(1,4)", "(2,3)", (11, 14), (12, 13), (), (), 100, 1),
     )
-    assert _group_local_cuts(nodes, path, (1, 2, 3, 4), rank_bits) == expected
+    ordered, cost, shared = _group_local_cuts(nodes, path, (1, 2, 3, 4), rank_bits)
+    assert ordered == expected and shared
+    assert cost == 1032 + (42 + 108) * (1 << (4 - rank_bits))
+
+    # If the common branch is too small to capture, charge it for every row.
+    expensive_root = (*path[:2], replace(path[2], estimated_cost=20000))
+    _, cost, shared = _group_local_cuts(nodes, expensive_root, (1, 2, 3, 4), rank_bits)
+    assert not shared
+    assert cost == (1032 + 42 + 20008) * (1 << (4 - rank_bits))
 
 
 def test_annealed_orders_share_only_the_starting_tree(
@@ -1615,6 +1621,7 @@ def test_annealed_orders_share_only_the_starting_tree(
         DEFAULT_WRITE_WEIGHT,
         TensorNetworkNode,
     )
+    from flagquantum.simulation.tensor_network.path_search import _path_score
 
     # Rank-eight inputs allow annealing moves even on this small ring.
     nodes = tuple(
@@ -1630,6 +1637,23 @@ def test_annealed_orders_share_only_the_starting_tree(
     orders = list(rotations._annealed_orders(path, specs, ()))
     prepare.assert_called_once()
     assert len(orders) == 4
+    # Exact scores must follow the rotated links, including trees where
+    # parents no longer have larger slots than all their descendants.
+    scores = []
+
+    def reject(peak: int, cost: int, writes: int) -> bool:
+        scores.append((peak, cost, writes))
+        return False
+
+    emit = Mock(wraps=rotations._emit_path)
+    monkeypatch.setattr(rotations, "_emit_path", emit)
+    assert not list(rotations._annealed_orders(path, specs, (), accept=reject))
+    emit.assert_not_called()
+    assert scores == [_path_score(order) for order in orders]
+    # A binary output bond cannot be cancelled by the XOR shortcut.
+    explicit = list(rotations._annealed_orders(path, specs, (0,), accept=reject))
+    assert len(explicit) == emit.call_count == 4
+    assert len(scores) == 4
     for seed, order in enumerate(orders):
         assert order == next(
             rotations._annealed_orders(path, specs, (), ((seed, DEFAULT_WRITE_WEIGHT),))
@@ -1671,8 +1695,15 @@ def _sparse_grid(side: int, depth: int, seed: int, drop: float) -> fq.Circuit:
 @pytest.mark.parametrize(
     "side, depth, seed, drop, world, peak_bits, products, writes",
     [
+        (8, 12, 103, 0.3, 16, 23, 4_600_000_000, 125_000_000),
+        (8, 12, 23, 0.3, 16, 23, 5_900_000_000, 79_000_000),
+        (10, 10, 7, 0.2, 16, 24, 13_000_000_000, 115_000_000),
+        (10, 10, 33, 0.25, 16, 23, 8_150_000_000, 55_000_000),
         (13, 6, 29, 0.0, 4, 18, 86_000_000, 2_900_000),
         (13, 6, 29, 0.0, 8, 18, 70_000_000, 2_500_000),
+        (13, 6, 29, 0.0, 16, 17, 59_000_000, 2_200_000),
+        (12, 7, 81, 0.1, 16, 19, 323_000_000, 4_000_000),
+        (12, 7, 33, 0.1, 16, 21, 2_030_000_000, 14_000_000),
         (12, 7, 81, 0.1, 8, 19, 560_000_000, 5_000_000),
         (12, 7, 33, 0.1, 8, 21, 3_000_000_000, 19_000_000),
     ],
@@ -1708,12 +1739,64 @@ def test_single_assignment_grid_projection(
     dag.validate()
 
 
+def test_fourth_grid_cut_preserves_shared_subtrees(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flagquantum.runtime.executors.tensor_network.training_cone import training_cone
+    from flagquantum.runtime.executors.tensor_network.training_cuts import (
+        _dependent_pairs,
+    )
+
+    monkeypatch.setattr(torch, "are_deterministic_algorithms_enabled", lambda: False)
+    cone = training_cone(
+        _sparse_grid(10, 9, 398, 0.25), ((), (), tuple(range(100))), 16
+    )
+    assert cone is not None
+    plan, _ = cone.bind_expectation()
+    labels = training._default_sliced_labels(plan, slice_count=2, world_size=16)
+    result = automatic_training_cuts(plan, labels, materialize=True)
+    cuts, path = result.sliced_labels, result.contraction_path
+    assert len(set(cuts)) == 4 and result.n_slices == 16
+    assert _dependent_pairs(plan.nodes, cuts, path) <= 70
+    assert result.peak_size <= 1 << 19
+    assert result.per_slice_cost <= 390_000_000
+    assert sum(s.intermediate_size for s in path) <= 6_700_000
+    _sliced_tn_dag(plan, result, tuple((k, 1) for k in cuts)).validate()
+
+
+def test_four_local_rows_keep_a_shared_replay(monkeypatch: pytest.MonkeyPatch) -> None:
+    from flagquantum.runtime.executors.tensor_network.training_cone import training_cone
+    from flagquantum.runtime.executors.tensor_network.training_cuts import (
+        _grid_cuts,
+        _group_local_cuts,
+    )
+
+    monkeypatch.setattr(torch, "are_deterministic_algorithms_enabled", lambda: False)
+    cone = training_cone(_sparse_grid(8, 12, 21, 0.3), ((), (), tuple(range(64))), 4)
+    assert cone is not None
+    plan, _ = cone.bind_expectation()
+    labels = training._default_sliced_labels(plan, slice_count=2, world_size=4)
+    result = _grid_cuts(plan, labels)
+    assert result is not None and result.n_slices == 16
+    _, _, shared = _group_local_cuts(
+        plan.nodes, result.contraction_path, result.sliced_labels, 2
+    )
+    assert shared
+    assert result.per_slice_cost < 8_300_000_000
+
+
 @pytest.mark.parametrize(
     "depth, seed, drop, world, slices, max_cost, tape_gib",
     [
+        (10, 29, 0.0, 16, 32, 104_000_000_000, 5),
+        (12, 103, 0.3, 16, 16, 5_000_000_000, 3),
+        (12, 59, 0.3, 16, 16, 7_200_000_000, 1),
+        (12, 29, 0.3, 16, 32, 3_500_000_000, 2),
         (11, 41, 0.2, 4, 32, 42_000_000_000, 2),
-        (12, 103, 0.3, 4, 16, 7_000_000_000, 3),
-        (12, 103, 0.3, 8, 16, 7_000_000_000, 3),
+        (12, 21, 0.3, 8, 16, 4_600_000_000, 1),
+        (12, 23, 0.3, 8, 16, 5_900_000_000, 2),
+        (12, 103, 0.3, 4, 16, 4_600_000_000, 2),
+        (12, 103, 0.3, 8, 16, 4_600_000_000, 2),
         (12, 59, 0.3, 8, 8, 24_000_000_000, 2),
         (12, 59, 0.3, 4, 16, 22_000_000_000, 2),
         (12, 29, 0.3, 4, 32, 8_000_000_000, 2),
@@ -1964,6 +2047,26 @@ def test_retuning_rejects_oversized_or_compute_heavy_rotations(
     assert training_rotations._retune_grid_row(path, (), (), (1, 2, 3)) == path
 
 
+def test_single_grid_stops_after_recovering_products(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flagquantum.runtime.executors.tensor_network import training_rotations as tr
+    from flagquantum.simulation.tensor_network.models import PairContractionStep
+
+    step = PairContractionStep(0, "a", "b", (), (), (), (), 1000, 32)
+    path = (step, step)
+    heavy = (replace(step, estimated_cost=1200, intermediate_size=16),) * 2
+    balanced = (replace(step, intermediate_size=24),) * 2
+    candidates = iter((path, heavy, path))
+    search = Mock(side_effect=[candidates, iter((balanced,))])
+    monkeypatch.setattr(tr, "_annealed_orders", search)
+    monkeypatch.setattr(tr, "_rotate_binary_path", Mock(return_value=heavy))
+
+    assert tr._retune_grid_row(path, (), (), (1, 2, 3, 4)) == balanced
+    assert list(candidates) == [path]
+    assert search.call_count == 2
+
+
 def test_gate_capture_reserves_contraction_workspace(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -2049,3 +2152,38 @@ def test_single_grid_replay_batches_across_unit_axes(
         results.append(snapshot.execute(dag, reverse, packed))
     assert launches[1] < launches[0]
     torch.testing.assert_close(results[0], results[1], atol=1e-12, rtol=1e-11)
+
+
+@pytest.mark.parametrize("reject", ["none", "peak", "work", "writes", "small", "early"])
+def test_large_three_cut_retry_requires_cheaper_tape(
+    monkeypatch: pytest.MonkeyPatch, reject: str
+) -> None:
+    from flagquantum.runtime.executors.tensor_network import training_rotations as tr
+    from flagquantum.simulation.tensor_network.models import PairContractionStep
+
+    size = 1 << 24
+    step = PairContractionStep(0, "a", "b", (), (), (), (), 1000, size)
+    path = (step,) * (3 if reject == "small" else 4)
+    candidate = (replace(step, intermediate_size=7 * size // 8),) * 4
+    refined = (replace(step, intermediate_size=3 * size // 4),) * 4
+    if reject == "peak":
+        refined = (replace(step, intermediate_size=size + 1),) + (
+            replace(step, intermediate_size=size // 2),
+        ) * 3
+    elif reject == "work":
+        refined = (replace(refined[0], estimated_cost=1001), *refined[1:])
+    elif reject == "writes":
+        refined = (replace(refined[0], intermediate_size=size), *refined[1:])
+    search = Mock(side_effect=[(candidate,) if reject == "early" else (), (candidate,)])
+    rotate = Mock(return_value=refined)
+    monkeypatch.setattr(tr, "_annealed_orders", search)
+    monkeypatch.setattr(tr, "_rotate_binary_path", rotate)
+    result = tr._retune_grid_row(path, (), (), (1, 2, 3))
+    if reject in ("small", "early"):
+        search.assert_called_once()
+        rotate.assert_not_called()
+        assert result == (candidate if reject == "early" else path)
+    else:
+        assert search.call_count == 2
+        rotate.assert_called_once()
+        assert result == (refined if reject == "none" else path)

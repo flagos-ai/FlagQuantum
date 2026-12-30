@@ -2,7 +2,10 @@
 
     torchrun --standalone --nproc-per-node=4 -m benchmarks.runners.tn.grid_training
 
-For two hosts use torchrun with four workers per host and a common rendezvous.
+For two hosts use four or eight workers per host and a common rendezvous.
+Pass --deep for the 64- and 100-qubit single-slice replay cases on 16 GPUs.
+Pass --streamed for sixteen slices on four or eight workers. Use --reverse
+on a second launch to check whether the topology order affects the result.
 Run the same script on both revisions. Compare all six losses and final angles
 in each JSON row across revisions before comparing timings. The in-run check
 only tests agreement across workers and repeats. This is a development
@@ -11,6 +14,7 @@ benchmark, not a certification of capacity expansion.
 
 from __future__ import annotations
 
+import argparse
 import json
 import math
 import os
@@ -33,6 +37,23 @@ _CASES = (
     (169, 6, 29, 0.0),
     (225, 6, 29, 0.0),
     (289, 6, 29, 0.0),
+)
+
+
+_DEEP_CASES = (
+    (64, 12, 103, 0.3),
+    (100, 10, 7, 0.2),
+    (64, 12, 59, 0.3),
+    (64, 12, 21, 0.3),
+)
+
+
+_STREAMED_CASES = (
+    (64, 12, 103, 0.3),
+    (64, 12, 21, 0.3),
+    (64, 12, 23, 0.3),
+    (64, 12, 45, 0.3),
+    (100, 10, 7, 0.2),
 )
 
 
@@ -110,6 +131,7 @@ def _measure(
             result.step_records[-1]["reverse"].get("partition", "independent")
         )
         del circuit, parameters, actual
+    summary = result.summary()
     return dict(
         qubits=qubits,
         depth=depth,
@@ -126,18 +148,44 @@ def _measure(
         call_seconds=[s[0] for s in samples],
         partitions=partitions,
         task_identity=result.task_plan_identity,
+        tasks_by_rank=summary["tasks_by_rank"],
+        world_size=summary["world_size"],
+        node_count=summary["node_count"],
+        local_world_size=summary["local_world_size"],
+        distribution_semantics=summary["distribution_semantics"],
+        parameter_owner_ranks=summary["parameter_owner_ranks"],
+        communication_bytes=summary["communication_bytes"],
+        local_memory_bytes_by_rank=summary["local_memory_bytes_by_rank"],
+        scalability_blockers=summary["scalability_blockers"],
+        local_cuda_graph_replays=result.step_records[-1]["reverse"][
+            "local_cuda_graph_replays"
+        ],
         losses=reference[:steps].tolist(),
         angles=reference[steps:].tolist(),
         scalability_claim_allowed=False,
     )
 
 
+def _cases(argv: list[str] | None = None) -> tuple[tuple[int, int, int, float], ...]:
+    parser = argparse.ArgumentParser(description=__doc__)
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument(
+        "--deep", action="store_true", help="run the 10- and 12-layer grids"
+    )
+    group.add_argument("--streamed", action="store_true", help="run multi-slice grids")
+    parser.add_argument("--reverse", action="store_true", help="reverse the case order")
+    args = parser.parse_args(argv)
+    cases = _STREAMED_CASES if args.streamed else _DEEP_CASES if args.deep else _CASES
+    return cases[::-1] if args.reverse else cases
+
+
 if __name__ == "__main__":
+    cases = _cases()
     device = torch.device("cuda", int(os.environ["LOCAL_RANK"]))
     torch.cuda.set_device(device)
     dist.init_process_group("nccl", device_id=device)
     try:
-        for case in _CASES:
+        for case in cases:
             row = _measure(device, *case)
             if dist.get_rank() == 0:
                 print(json.dumps(row, allow_nan=False), flush=True)
