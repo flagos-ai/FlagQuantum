@@ -799,7 +799,7 @@ def execute_torch_distributed_mps_forward(
             product = instruction_index in product_splits
             if sweep is not None and len(wires) == 2:
                 if shard_order:
-                    sweep.select_shard(shard_order, two_site_gate_index, state)
+                    sweep.select_block(shard_order, two_site_gate_index, state)
                 sweep.prepare(
                     state,
                     min(wires),

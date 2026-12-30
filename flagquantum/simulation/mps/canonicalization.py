@@ -125,15 +125,15 @@ def scale_independent_records(
     discarded weight at every projection. Its singular values in the full
     state carry the product of the other groups' norms.
     """
-    norms = [1.0] * len(records)
+    norms: dict[int, float] = {}
     cursors = [iter(group) for group in records]
-    for owner, reporter in order:
+    for start, reporter in order:
         record = next(cursors[reporter])
         if record["method"] != "svd":
             continue
-        scale = math.prod(norm for i, norm in enumerate(norms) if i != owner)
+        scale = math.prod(norm for i, norm in norms.items() if i != start)
         weight = float(record["discarded_weight"])
-        norms[owner] = max(norms[owner] - weight, 0.0)
+        norms[start] = max(norms.get(start, 1.0) - weight, 0.0)
         record["discarded_weight"] = scale * weight
         if "singular_value_gap" in record:
             record["singular_value_gap"] *= math.sqrt(scale)

@@ -374,28 +374,35 @@ def _independent_sweep_order(
         return None
     owners = [rank for rank, sites in enumerate(ownership) for _ in sites]
     dims = [1] * (len(owners) + 1)
-    joined: set[int] = set()
+    touched: set[int] = set()
+    projected: set[int] = set()
     active: set[int] = set()
-    reporters = []
-    for _, left in cuts:
-        owner = owners[left]
-        if owner != owners[left + 1] and owner not in joined:
-            if len(active) >= 2:
+    stop = len(cuts)
+    for index, (_, left) in enumerate(cuts):
+        if left not in touched:
+            # A first crossing between two existing blocks may couple
+            # their centers even when both endpoints have the same owner.
+            if len(active) >= 2 and left - 1 in touched and left + 1 in touched:
+                stop = index
                 break
-            joined.add(owner)
-            if len(joined) == len(ownership) - 1:
+            touched.add(left)
+            if len(touched) == len(owners) - 1:
                 return None
         width = 2 * min(dims[left], dims[left + 2])
         dims[left + 1] = min(width, cap)
         if width > cap:
-            active.add(owner)
-        reporters.append(owner)
-    roots = [0]
-    for rank in range(1, len(ownership)):
-        roots.append(roots[-1] if rank - 1 in joined else rank)
-    if len({roots[rank] for rank in active}) < 2:
+            projected.add(left)
+            active.add(owners[left])
+    if len(active) < 2:
         return None
-    return [(roots[rank], rank) for rank in reporters]
+    # Untouched cuts have bond one. Their right sites are the starts
+    # of independent intervals, including intervals inside one shard.
+    roots = [0]
+    for wire in range(1, len(owners)):
+        roots.append(roots[-1] if wire - 1 in touched else wire)
+    if len({roots[left] for left in projected}) < 2:
+        return None
+    return [(roots[left], owners[left]) for _, left in cuts[:stop]]
 
 
 def plan_mps_forward_schedule(
