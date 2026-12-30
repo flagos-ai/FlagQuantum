@@ -19,6 +19,7 @@ from flagquantum.simulation.tensor_network.models import (
 )
 
 from .branch_plan import BranchPlan, plan_branches
+from .cpu_pair import _grid_three_m
 from .grid_replay import _GridPacking, _GridReplay
 from .slice_replay import _PACKED_TAPE_LIMIT, _capture_width, _replay_enabled, _Snapshot
 from .sliced_reverse import _last_schedule, _slice_schedule, _SliceSchedule
@@ -47,6 +48,7 @@ class _Capture:
     plan: BranchPlan
     token: str
     graphs: _GraphSegments
+    three_m: bool = False
 
 
 _last: ContextVar[_Capture | None] = ContextVar("tn_branches", default=None)
@@ -79,6 +81,7 @@ def prepare_branches(
     *,
     node_count: int,
     initial: torch.Tensor | None = None,
+    three_m: bool = False,
 ) -> _GridReplay | None:
     """Agree on the grid, initial parameters and ownership before any rank sums."""
     fallback = replay
@@ -137,6 +140,7 @@ def prepare_branches(
         and cached.schedule is replay.schedule
         and cached.rank == rank
         and cached.world == world
+        and cached.three_m == three_m
     ):
         plan, token, graphs = cached.plan, cached.token, cached.graphs
     else:
@@ -160,6 +164,7 @@ def prepare_branches(
             replay.schedule.cuts,
             plan.roots,
             plan.owners,
+            three_m,
         )
         token = sha256(repr(identity).encode()).hexdigest()
     snapshot = _Snapshot(layout.keys, layout.shapes, torch.Size(dag.values[-1].shape))
@@ -189,13 +194,29 @@ def prepare_branches(
             # actual payload after all ranks agree on its shape, even when
             # cached graphs are rebound to a different process group.
             elements = 2 * sum(shape.numel() for shape in plan.shapes)
-            if not _fast_stage_link(device, group, 0.5, elements=elements):
+            # Large H800 grids can amortize two socket reductions even
+            # when the link misses the budget for smaller contractions.
+            large_grid = three_m and world == 16 and slicing.per_slice_cost >= 1 << 28
+            budget_ms = 2.5 if large_grid else 0.5
+            if not _fast_stage_link(device, group, budget_ms, elements=elements):
                 return fallback
         if graphs is None:
-            graphs = _capture_segments(packed, execute)
+            # Segment capture precedes the training loop and fixes all GEMMs.
+            mode = _grid_three_m.set(three_m)
+            try:
+                graphs = _capture_segments(packed, execute)
+            finally:
+                _grid_three_m.reset(mode)
             _last.set(
                 _Capture(
-                    replay.packing, replay.schedule, rank, world, plan, token, graphs
+                    replay.packing,
+                    replay.schedule,
+                    rank,
+                    world,
+                    plan,
+                    token,
+                    graphs,
+                    three_m,
                 )
             )
     return replace(

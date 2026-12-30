@@ -93,6 +93,7 @@ _GRAM_EIGH_DRIVERS = frozenset({"gram_eigh", "gram_eigh_fp64"})
 _AUTO_GRAM_SVD_MIN_DIM = 64
 _AUTO_GRAM_SVD_MAX_DIM = 1024
 _AUTO_GRAM_SVD_MAX_GRAM_ELEMENTS = 8_000_000
+_EXPLICIT_FP64_MAX_DIM = 8192
 
 
 def _z_sum_dense_weights(
@@ -251,7 +252,7 @@ def _auto_cuda_factorization_driver(matrix: torch.Tensor) -> str:
     return "gram_eigh_fp64"
 
 
-def _gram_eigh_eligible(matrix: torch.Tensor) -> bool:
+def _gram_eigh_eligible(matrix: torch.Tensor, *, explicit_fp64: bool = False) -> bool:
     if (
         not _is_cuda_tensor(matrix)
         or matrix.requires_grad
@@ -272,6 +273,14 @@ def _gram_eigh_eligible(matrix: torch.Tensor) -> bool:
         return False
     minor_dim = min(rows, columns)
     batch_items = int(matrix.numel()) // (rows * columns)
+    # Expand only the explicitly requested singleton path. Keep the budget
+    # for automatic routing and batches independent of the large-window tests.
+    if (
+        explicit_fp64
+        and batch_items == 1
+        and max(rows, columns) <= _EXPLICIT_FP64_MAX_DIM
+    ):
+        return True
     return batch_items * minor_dim * minor_dim <= _AUTO_GRAM_SVD_MAX_GRAM_ELEMENTS
 
 
@@ -292,7 +301,7 @@ def _resolve_mps_factorization_driver(
         )
     if resolved not in _GRAM_EIGH_DRIVERS:
         return resolved, False
-    if _gram_eigh_eligible(matrix):
+    if _gram_eigh_eligible(matrix, explicit_fp64=driver == "gram_eigh_fp64"):
         return resolved, True
     if not automatic or _is_cuda_tensor(matrix):
         _GRAM_EIGH_STATS["ineligible_requests"] += 1
@@ -371,8 +380,10 @@ def _gram_eigh_projected_svd(
                     rank_limit=rank_limit,
                 )
             raise
+        del gram
         eigenvalues = torch.flip(eigenvalues, dims=(-1,)).real
-        left = torch.flip(vectors, dims=(-1,))[..., :factor_rank]
+        left = torch.flip(vectors[..., -factor_rank:], dims=(-1,))
+        del vectors
         singular = torch.sqrt(torch.clamp(eigenvalues, min=0.0))
     else:
         gram = torch.matmul(work.conj().transpose(-2, -1), work)
@@ -391,9 +402,11 @@ def _gram_eigh_projected_svd(
                     rank_limit=rank_limit,
                 )
             raise
+        del gram
         eigenvalues = torch.flip(eigenvalues, dims=(-1,)).real
         singular = torch.sqrt(torch.clamp(eigenvalues, min=0.0))
-        retained_vectors = torch.flip(vectors, dims=(-1,))[..., :factor_rank]
+        retained_vectors = torch.flip(vectors[..., -factor_rank:], dims=(-1,))
+        del vectors
         projected = torch.matmul(work, retained_vectors)
         left, _ = torch.linalg.qr(projected, mode="reduced")
     right = torch.matmul(left.conj().transpose(-2, -1), work)
@@ -438,7 +451,9 @@ def _gram_eigh_projected_svd(
 
 
 def _projected_rank_limit(full_rank: int, *, config: MPSConfig) -> int | None:
-    if config.cutoff > 0.0 or config.max_bond is None:
+    # The cutoff can only lower the retained rank. Keep the complete spectrum
+    # for rank selection, the boundary gap and discarded weight.
+    if config.max_bond is None:
         return None
     requested = int(config.max_bond)
     if 1 <= requested < full_rank:
@@ -628,7 +643,8 @@ def _split_pair_matrix(
                     matrix,
                     use_fp64=resolved_driver == "gram_eigh_fp64",
                     rank_limit=_projected_rank_limit(full_rank, config=config),
-                    statistics=statistics,
+                    # A positive cutoff can reduce the rank below the cap.
+                    statistics=statistics if config.cutoff == 0 else None,
                 )
                 _GRAM_EIGH_STATS["selected"] += 1
                 if resolved_driver == "gram_eigh_fp64":

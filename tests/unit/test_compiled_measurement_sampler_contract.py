@@ -213,8 +213,14 @@ def test_embedded_profile_uses_record_targets_and_owns_samples(
     handle = object()
     calls = []
 
-    def prepare(text: str, seed: int | None) -> object:
-        assert text == "X 0\nM 0\nCX rec[-1] 1\nR 0\nM 0\nCX rec[-1] 2\nM 1\nM 2"
+    from flagquantum.simulation.stabilizer._embedded_sampler import _operations_text
+    from flagquantum.simulation.stabilizer.engine import _EngineOperation
+
+    def prepare(operations: tuple[_EngineOperation, ...], seed: int | None) -> object:
+        assert (
+            _operations_text(operations)
+            == "X 0\nM 0\nCX rec[-1] 1\nR 0\nM 0\nCX rec[-1] 2\nM 1\nM 2"
+        )
         assert seed == 7
         calls.append("prepare")
         return handle
@@ -229,7 +235,9 @@ def test_embedded_profile_uses_record_targets_and_owns_samples(
         calls.append("write")
         Path(filepath).write_bytes(b"\x05" * shots)
 
-    native = SimpleNamespace(prepare=prepare, sample=sample, write_b8=write_b8)
+    native = SimpleNamespace(
+        prepare_operations=prepare, sample=sample, write_b8=write_b8
+    )
     monkeypatch.setitem(
         sys.modules, "flagquantum.simulation.stabilizer._embedded_stim", native
     )

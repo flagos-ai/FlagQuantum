@@ -339,6 +339,13 @@ SEMANTICS: tuple[KernelSemantic, ...] = (
         "phase_estimation",
     ),
     _semantic(
+        "FQK-NUM-003",
+        "numerics.density.local_sandwich",
+        "numerics",
+        "Sum local operator sandwiches on a batched density matrix.",
+        "density_matrix_simulation",
+    ),
+    _semantic(
         "FQK-NUM-001",
         "numerics.matmul.complex_batched",
         "numerics",

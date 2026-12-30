@@ -155,6 +155,8 @@ def test_reject_invalid_hamiltonian(h: Hamiltonian) -> None:
         {"initial_state": "unknown"},
         {"dtype": torch.float32},
         {"device": "meta"},
+        {"svd_driver": "gram_eigh"},
+        {"svd_driver": "gram_eigh_fp64", "device": "cpu"},
     ],
 )
 def test_reject_invalid_options(kwargs: dict[str, object]) -> None:
@@ -179,6 +181,8 @@ def test_cli_reference_is_separate(
     data = json.loads(output.read_text())
     assert data["absolute_error"] < 1e-9
     assert data["converged"] and data["actual_device"] == "cpu"
+    assert data["svd_driver"] == "gesvd"
+    assert data["split_counts"] == {"gesvd": 6 * data["sweeps"]}
     assert data["schema"] == "flagquantum.dmrg_benchmark.v1"
 
 
@@ -311,3 +315,212 @@ def test_single_precision_ising_residuals() -> None:
     )
     assert result.converged and result.residual_history[-1] <= 1e-5
     assert all(site.dtype == torch.complex64 for site in result.state.tensors)
+
+
+@pytest.mark.gpu
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
+@pytest.mark.parametrize("cutoff", [0.0, 1e-6])
+def test_cuda_gram_truncation_readout(cutoff: float) -> None:
+    h = heisenberg_chain_hamiltonian(6)
+    result = fq.experimental.simulation.run_dmrg(
+        h,
+        n_qubits=6,
+        max_bond=2,
+        max_sweeps=2,
+        cutoff=cutoff,
+        device="cuda",
+        dtype=torch.complex64,
+        svd_driver="gram_eigh_fp64",
+        local_tolerance=1e-5,
+    )
+    assert result.svd_driver == "gram_eigh_fp64"
+    assert result.split_counts["gram_eigh_fp64"] > 0
+    assert sum(result.split_counts.values()) == 10 * result.sweeps
+    assert ("qr" in result.split_counts) == (cutoff == 0)
+    assert sum(result.discarded_weights) > 0
+    psi = (
+        result.state.to_statevector().flatten().to(device="cpu", dtype=torch.complex128)
+    )
+    psi = psi / psi.norm()
+    applied = h.matrix() @ psi
+    energy = torch.vdot(psi, applied).real.item()
+    assert result.energy == pytest.approx(energy, abs=1e-6)
+    assert result.energy_variance == pytest.approx(
+        (applied - energy * psi).norm().square().item(), abs=2e-6
+    )
+
+
+@pytest.mark.parametrize("size", [1, 0, -1, True, 2.5])
+def test_reject_invalid_krylov_dim(size: object) -> None:
+    with pytest.raises(ValueError, match="krylov_dim"):
+        fq.experimental.simulation.run_dmrg(
+            heisenberg_chain_hamiltonian(4), n_qubits=4, krylov_dim=size
+        )
+
+
+def test_warm_bond_cli(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from benchmarks.runners.tn import benchmark_dmrg
+
+    output = tmp_path / "restart.json"
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "benchmark_dmrg",
+            "--sites",
+            "6",
+            "--bond",
+            "4",
+            "--initial-bond",
+            "4",
+            "--krylov-dim",
+            "8",
+            "--cutoff",
+            "0",
+            "--exact",
+            "--output",
+            str(output),
+        ],
+    )
+    benchmark_dmrg.main()
+    data = json.loads(output.read_text())
+    assert data["krylov_dim"] == 8
+    assert data["initial_state"] == "mps" and data["initial_bond"] == 4
+    assert data["maximum_bond_dimension"] == 4
+    assert data["split_counts"]["qr"] and data["split_counts"]["gesvd"]
+    assert data["absolute_error"] < 1e-3
+
+
+@pytest.mark.parametrize("solver", ["thick_restart", "davidson"])
+@pytest.mark.parametrize(
+    "device",
+    [
+        "cpu",
+        pytest.param(
+            "cuda",
+            marks=pytest.mark.skipif(
+                not torch.cuda.is_available(), reason="requires CUDA"
+            ),
+        ),
+    ],
+)
+@pytest.mark.parametrize("dtype", [torch.complex128, torch.complex64])
+def test_adaptive_solver_accuracy(device: str, solver: str, dtype: torch.dtype) -> None:
+    single = dtype == torch.complex64
+    h = transverse_field_ising(8, field=0.7)
+    r = fq.experimental.simulation.run_dmrg(
+        h,
+        n_qubits=8,
+        max_bond=32,
+        solver=solver,
+        adaptive=True,
+        device=device,
+        dtype=dtype,
+        svd_driver="auto",
+        krylov_dim=8,
+        local_tolerance=1e-5 if single else 1e-9,
+        cutoff=1e-6 if single else 1e-12,
+    )
+    assert r.converged and r.energy == pytest.approx(h.ground_energy().item(), abs=1e-8)
+    assert r.solver == solver and r.adaptive and r.svd_driver == "auto"
+    assert r.bond_limits[0] == 8 and r.bond_limits[-2:] == (32, 32)
+    assert r.cutoffs[-2:] == (r.cutoff,) * 2
+    assert r.local_tolerances[-2:] == (r.local_tolerance,) * 2
+    assert r.residual_history[-1] <= r.local_tolerance
+    assert len(r.iteration_history) == r.sweeps
+    assert all(14 <= n <= 14 * r.max_iterations for n in r.iteration_history)
+    assert r.state.config.max_bond == 32
+    assert r.energy_variance < (1e-7 if single else 1e-14)
+
+
+@pytest.mark.parametrize("solver", ["thick_restart", "davidson"])
+def test_adaptive_tfim_free_fermion_reference(solver: str) -> None:
+    n = 12
+    r = fq.experimental.simulation.run_dmrg(
+        transverse_field_ising(n, field=0.7),
+        n_qubits=n,
+        max_bond=64,
+        adaptive=True,
+        solver=solver,
+        local_tolerance=1e-9,
+    )
+    matrix = 0.7 * torch.eye(n, dtype=torch.float64) + torch.diag(
+        torch.ones(n - 1, dtype=torch.float64), 1
+    )
+    assert r.converged
+    assert r.energy == pytest.approx(
+        -float(torch.linalg.svdvals(matrix).sum()), abs=1e-9
+    )
+
+
+def test_auto_driver_is_conservative() -> None:
+    from flagquantum.simulation.mps.dmrg import _split_driver
+
+    for name in ["cpu", "NVIDIA H800", "other"]:
+        assert _split_driver(name, torch.complex64, 8192, 8192) == "gesvd"
+    for rows, cols in [(2048, 2048), (4096, 8192), (9000, 9000)]:
+        assert _split_driver("NVIDIA A800", torch.complex64, rows, cols) == "gesvd"
+    assert _split_driver("NVIDIA A800", torch.complex128, 8192, 8192) == "gesvd"
+    assert (
+        _split_driver("NVIDIA A800-SXM4-80GB", torch.complex64, 4096, 4096)
+        == "gram_eigh_fp64"
+    )
+
+
+def test_solver_validation_and_short_schedule() -> None:
+    h = transverse_field_ising(4, field=0.7)
+    with pytest.raises(ValueError, match="solver"):
+        fq.experimental.simulation.run_dmrg(h, n_qubits=4, solver="unknown")
+    r = fq.experimental.simulation.run_dmrg(h, n_qubits=4, adaptive=True, max_sweeps=2)
+    assert r.bond_limits == (r.max_bond,) * 2
+    assert r.local_tolerances == (r.local_tolerance,) * 2
+
+
+def test_solver_cli(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from benchmarks.runners.tn import benchmark_dmrg
+
+    output = tmp_path / "adaptive.json"
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "benchmark_dmrg",
+            "--adaptive",
+            "--solver",
+            "davidson",
+            "--sites",
+            "6",
+            "--local-tolerance",
+            "1e-9",
+            "--svd-driver",
+            "auto",
+            "--exact",
+            "--output",
+            str(output),
+        ],
+    )
+    benchmark_dmrg.main()
+    row = json.loads(output.read_text())
+    assert row["solver"] == "davidson" and row["adaptive"]
+    assert row["local_tolerance"] == 1e-9
+    assert row["converged"] and row["absolute_error"] < 1e-9
+
+
+def test_adaptive_truncation_grows_cap_before_stopping() -> None:
+    from benchmarks.runners.tn.benchmark_dmrg import _initial_state
+
+    initial = _initial_state(10, 8, "cpu", torch.complex128, 143)
+    r = fq.experimental.simulation.run_dmrg(
+        heisenberg_chain_hamiltonian(10),
+        n_qubits=10,
+        solver="thick_restart",
+        adaptive=True,
+        max_bond=32,
+        initial_state=initial,
+        tolerance=1.0,
+    )
+    assert r.discarded_weights[0] > 0 and r.discarded_weights[1] > 0
+    assert r.bond_limits[:4] == (8, 16, 32, 32)
+    assert r.cutoffs[:4] == (1e-7, 1e-7, r.cutoff, r.cutoff)
+    assert r.converged and r.sweeps >= 4
+    assert initial.max_bond == 8

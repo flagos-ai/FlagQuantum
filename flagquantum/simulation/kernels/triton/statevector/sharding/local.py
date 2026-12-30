@@ -22,6 +22,8 @@ def apply_complex64_local_1q(
     shard_functions: Functions | None = None,
     tile_tail: tuple[torch.Tensor, ...] = (),
     tile_omitted: int = 0,
+    tile_controlled: bool = False,
+    tile_parent_mask: int | None = None,
     layer_dense: tuple[tuple[int, ...], torch.Tensor] | None = None,
     layer_word: tuple[tuple[int, ...], ...] = (),
     layer_matrices: tuple[torch.Tensor, ...] = (),
@@ -54,6 +56,8 @@ def apply_complex64_local_1q(
             (matrix, *tile_tail),
             shard_functions,
             omitted=tile_omitted,
+            controlled=tile_controlled,
+            parent_mask=tile_parent_mask,
         )
         return state
     if matrix.shape != (2, 2):

@@ -261,6 +261,13 @@ jobs:
           tests/unit/test_mps_gate_qr.py::test_packed_rotations_read_live_inputs
           tests/unit/test_mps_objective_pipeline.py::test_identity_replay_refreshes_inputs
           tests/unit/test_mps_site_kernels.py::test_eager_two_site_contraction_preserves_precision_with_tf32_enabled
+          tests/test_dmrg_u1.py::test_global_gram_projection
+          tests/test_dmrg_u1.py::test_gram_numerical_failure_uses_standard_split
+          tests/unit/test_density_local_products.py
+          tests/unit/test_statevector_shard_controlled.py
+          tests/team/simulation/test_pauli_batch.py
+          tests/team/simulation/test_sharded_pauli.py
+          tests/team/simulation/test_sparse_pauli.py
           tests/integration/test_dqme_reuse.py::test_graph_reuse_on_irregular_grid
           tests/integration/test_circuit_pauli.py::test_sparse_cuda_placement
           tests/integration/test_circuit_pauli.py::test_batched_tail_matches_full_order

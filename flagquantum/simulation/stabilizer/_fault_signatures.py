@@ -7,7 +7,6 @@ Pauli propagation module's conjugation rules remain the authority for every Clif
 
 from __future__ import annotations
 
-from functools import lru_cache
 from numbers import Integral
 
 from flagquantum.core.ir.circuit import CircuitIR, Instruction, ensure_circuit_ir
@@ -15,7 +14,6 @@ from flagquantum.core.operators.channels import KrausChannel
 from flagquantum.core.operators.schema import canonical_opcode, get_operator_schema
 from flagquantum.simulation.pauli_propagation.clifford import (
     _ADJOINT_GATES,
-    _conjugate_step,
 )
 
 from ...errors import CapabilityError
@@ -23,12 +21,8 @@ from .engine import (
     _GATE_NAMES,
     _declares_channel,
     _frame_weights,
+    _local_image,
 )
-
-
-@lru_cache(maxsize=256)
-def _local_image(gate: str, letters: str) -> tuple[str, int]:
-    return _conjugate_step(gate, tuple(range(len(letters))), letters, 0)
 
 
 def _reverse_gate(

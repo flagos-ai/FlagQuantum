@@ -315,6 +315,11 @@ def preparation_key(
         torch.is_inference_mode_enabled(),
         torch.get_default_dtype(),
         cuda_current_stream(device),
+        # Layout choice precedes replay and changes the prepared program.
+        (world_size, local_world_size) == (8, 4)
+        and ir.n_wires in (30, 32)
+        and get_bool("FQ_STATEVECTOR_JOINT_PIPELINE", True)
+        and get_bool("FQ_STATEVECTOR_SECTOR_COPY", True),
         get_bool("FQ_STATEVECTOR_HIERARCHICAL_EXCHANGE", True),
         get_bool("FQ_STATEVECTOR_HIERARCHICAL_PIPELINE", True),
         get_bool("FQ_STATEVECTOR_DIRECT_4BIT_EXCHANGE", False),

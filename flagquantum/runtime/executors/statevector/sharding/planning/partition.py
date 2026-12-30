@@ -26,6 +26,8 @@ class Tile:
     bits: tuple[int, ...]
     matrices: tuple[torch.Tensor, ...]
     omitted: int = 0
+    controlled: bool = False
+    parent_mask: int | None = None
 
 
 @dataclass(frozen=True)
@@ -281,6 +283,44 @@ def _half_order(tiles: tuple[Tile, ...], high: int) -> tuple[Tile, ...]:
     return (*early, *late)
 
 
+def _controlled_factor(
+    bits: tuple[int, ...],
+    indices: list[int],
+    word: Groups,
+    gates: tuple[Instruction, ...],
+) -> bool:
+    """A target-only unary or a same-direction control preserves both blocks."""
+    return len(bits) == 2 and all(
+        gates[i].matrix is None
+        and not gates[i].metadata
+        and (word[i] == bits[1:] or (word[i] == bits and is_controlled_pair(gates[i])))
+        for i in indices
+    )
+
+
+def _mark_controlled(
+    tile: Tile,
+    group: tuple[int, ...],
+    bits: list[tuple[int, ...]],
+    controlled: set[int],
+) -> Tile:
+    """Preserve the control position after aligning parents with connectors."""
+    if len(tile.bits) != 8:
+        return tile
+    if len(group) == 4 and controlled.issuperset(group):
+        return replace(tile, controlled=True)
+    if len(group) != 6 or not controlled.issuperset(group[4:]):
+        return tile
+    # Padded identities and dense parents lack a structural proof. In that
+    # case only the connectors can use the block-diagonal implementation.
+    mask = None
+    if controlled.issuperset(group[:4]):
+        mask = sum(
+            1 << i for i, j in enumerate(group[:4]) if tile.bits[2 * i] != bits[j][0]
+        )
+    return replace(tile, controlled=True, parent_mask=mask)
+
+
 def _compile(sweep: _ShardedForwardSweep, index: int) -> Partition:
     instructions = sweep.ir.instructions
     local = sweep.ir.n_wires - len(sweep.plan.sharded_qubits)
@@ -379,7 +419,23 @@ def _compile(sweep: _ShardedForwardSweep, index: int) -> Partition:
             )
             for tile, group in zip(tiles, order, strict=True)
         )
-    if overlap:
+    if sweep.partition_width == 8 and matrices[0].is_cuda:
+        gates = instructions[index:stop]
+        controlled = {
+            j
+            for j, indices in enumerate(groups)
+            if _controlled_factor(bits[j], indices, word, gates)
+        }
+        tiles = tuple(
+            _mark_controlled(tile, group, bits, controlled)
+            for tile, group in zip(tiles, order, strict=True)
+        )
+    previous = getattr(sweep, "last_exchange", None)
+    if overlap or (
+        previous is not None
+        and getattr(previous, "split", None) is not None
+        and index == previous.swaps[0].before_instruction + previous.consumed
+    ):
         tiles = _half_order(tiles, local - 1)
     return Partition(stop, tiles)
 
@@ -477,6 +533,8 @@ def try_partition(sweep: _ShardedForwardSweep, index: int) -> int | None:
                 shard_functions=sweep.shard_functions,
                 tile_tail=tile.matrices[1:],
                 tile_omitted=tile.omitted,
+                tile_controlled=tile.controlled,
+                tile_parent_mask=tile.parent_mask,
                 output=state,
             )
         feature = (

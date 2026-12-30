@@ -658,7 +658,7 @@ def test_irregular_seven_layer_grid_keeps_complete_boundary_matchings(
         assert not _bounded_grid(
             replace(ir, instructions=ops[:index] + ops[index + 1 :])
         )
-    for world in (2, 4, 8):
+    for world in (2, 4, 8, 16):
         cone = training_cone(circuit, ((), (), tuple(range(144))), world)
         assert cone is not None and cone.cell_sweep
         plan, _ = cone.bind_expectation()
@@ -672,7 +672,7 @@ def test_irregular_seven_layer_grid_keeps_complete_boundary_matchings(
         assert (inputs + writes) * cuts.element_size_bytes <= _STREAMED_COMPLEX_LIMIT
 
 
-@pytest.mark.parametrize("side,world", [(9, 4), (15, 4), (15, 2)])
+@pytest.mark.parametrize("side,world", [(9, 4), (15, 4), (15, 2), (15, 16)])
 def test_odd_rows_preserve_unmatched_corner_gradients(
     side: int, world: int, monkeypatch: pytest.MonkeyPatch
 ) -> None:

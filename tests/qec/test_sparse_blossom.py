@@ -290,3 +290,45 @@ def test_packed_examples_without_pymatching(
     path = Path(__file__).resolve().parents[2] / "examples" / "qec" / f"{name}.py"
     runpy.run_path(str(path), run_name="__main__")
     assert capsys.readouterr().out.strip() == "shots 64 batches 4 logical_failures 0"
+
+
+def test_parallel_matching_reuses_workers_after_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    graph = DecodingGraph(
+        9,
+        2,
+        (DecodingGraphEdge((0, 9), 0.1, (0,)), DecodingGraphEdge((8, 9), 0.2, (1,))),
+    )
+    monkeypatch.setenv("FQ_SPARSE_BLOSSOM_THREADS", "1")
+    serial = SparseBlossomDecoder(graph)
+    monkeypatch.setenv("FQ_SPARSE_BLOSSOM_THREADS", "4")
+    parallel = SparseBlossomDecoder(graph)
+    dense = torch.zeros((37, 9), dtype=torch.bool)
+    dense[::2, 0] = True
+    dense[::3, 8] = True
+    packed = _packed(dense)
+    for index in (0, 36):
+        broken = packed.clone()
+        broken[index, 0] |= 2
+        with pytest.raises(CapabilityError, match="No perfect matching"):
+            parallel.decode_packed_batch(broken)
+        assert torch.equal(parallel.decode_batch(dense), serial.decode_batch(dense))
+        assert torch.equal(
+            parallel.decode_packed_batch(packed), serial.decode_packed_batch(packed)
+        )
+        for batch, is_packed in ((dense, False), (packed, True)):
+            options = dict(
+                bit_packed_shots=is_packed, bit_packed_predictions=not is_packed
+            )
+            expected = serial.decode_batch_with_weights(batch, **options)
+            actual = parallel.decode_batch_with_weights(batch, **options)
+            for left, right in zip(expected, actual, strict=True):
+                assert torch.equal(left, right)
+
+
+@pytest.mark.parametrize("value", ["0", "-1", "33", "2x", ""])
+def test_matching_thread_limit(monkeypatch: pytest.MonkeyPatch, value: str) -> None:
+    monkeypatch.setenv("FQ_SPARSE_BLOSSOM_THREADS", value)
+    with pytest.raises(ValueError, match="FQ_SPARSE_BLOSSOM_THREADS"):
+        SparseBlossomDecoder(DecodingGraph(1, 1, (DecodingGraphEdge((0, 1), 0.1),)))

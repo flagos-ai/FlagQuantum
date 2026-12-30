@@ -32,13 +32,31 @@ from .torch.measurement import (
 from .torch.measurement import (
     _instrument_probabilities as _instrument_probabilities,
 )
+from .torch.packed import (
+    PackedDensity as PackedDensity,
+)
+from .torch.packed import (
+    packed_density_from_ir as packed_density_from_ir,
+)
+from .torch.packed_grad import packed_probabilities as packed_probabilities
+from .torch.probability_replay import (
+    prepare_probability_replay as prepare_probability_replay,
+)
+from .torch.replay import prepare_density_replay as prepare_density_replay
+from .torch.training import prepare_density_training as prepare_density_training
 
 __all__ = (
+    "PackedDensity",
+    "packed_probabilities",
+    "packed_density_from_ir",
+    "prepare_density_training",
     "apply_kraus_density",
     "apply_unitary_density",
     "density_matrix",
     "density_matrix_from_ir",
     "expectation_z_density",
     "expand_operator",
+    "prepare_density_replay",
+    "prepare_probability_replay",
     "reduced_density_matrix",
 )

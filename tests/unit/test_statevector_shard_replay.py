@@ -605,3 +605,123 @@ def test_tail_batch_uses_state_returned_by_exchange(out_of_place):
     assert torch.equal(sweep.shard_state.amplitudes, torch.full_like(old, 2))
     assert not old.any()
     assert sweep.cx_segment_scratch is (incoming if out_of_place else scratch)
+
+
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+def test_fixed_controlled_matrices_are_resolved_once_per_family(
+    monkeypatch: pytest.MonkeyPatch, dtype: torch.dtype
+) -> None:
+    from dataclasses import replace
+
+    from flagquantum.core.ir.circuit import Instruction
+    from flagquantum.runtime.executors.statevector.sharding.execution import replay
+
+    device = torch.device("cpu")
+    gates = (
+        fq.Circuit(3)
+        .rx(0, 0.1)
+        .cz(0, 2)
+        .cx(0, 1)
+        .rx(2, 0.5)
+        .cz(1, 0)
+        .cx(2, 1)
+        .to_ir()
+        .instructions
+    )
+    tagged = replace(gates[1], metadata={"tag": "distinct"})
+    calls: list[Instruction] = []
+
+    def resolve(
+        gate: Instruction, *, device: torch.device, dtype: torch.dtype
+    ) -> torch.Tensor:
+        calls.append(gate)
+        return _instruction_matrix(gate, device=device, dtype=dtype)
+
+    monkeypatch.setattr(replay, "_instruction_matrix", resolve)
+    matrices = literal_matrices((*gates, tagged), device, dtype=dtype)
+    assert calls == [gates[1], gates[2], tagged]
+    assert matrices[1] is matrices[4] and matrices[2] is matrices[5]
+    for gate, matrix in zip((*gates, tagged), matrices, strict=True):
+        torch.testing.assert_close(
+            matrix, _instruction_matrix(gate, device=device, dtype=dtype)
+        )
+
+
+def test_prepare_shard_kernels_uses_checked_sweep_cache(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flagquantum.simulation.statevector.triton import sharding
+
+    device = torch.device("cuda", 0)
+    cache: sharding.Functions = {}
+    calls: list[str] = []
+
+    def lookup(target: torch.device, kind: str) -> ct.c_void_p | None:
+        assert target == device
+        calls.append(kind)
+        return None if kind == "shard-single" else ct.c_void_p(1)
+
+    monkeypatch.setattr(sharding.shard_aot, "_resolve", lookup)
+    monkeypatch.setattr(sharding.aot, "_device_arch", lambda _: 90)
+    sharding.prepare_shard_kernels(device, cache)
+    assert not calls
+    monkeypatch.setattr(sharding.aot, "_device_arch", lambda _: 80)
+    sharding.prepare_shard_kernels(device, cache)
+    sharding.prepare_shard_kernels(device, cache)
+    assert cache["shard-single"] is None
+    assert cache["shard-tile8"] is not None
+    assert cache["factor-bridge"] is not None
+    assert len(calls) == len(cache)
+    assert not any(kind.endswith("-low") for kind in calls)
+
+
+@pytest.mark.parametrize(
+    ("local", "length", "forward", "expected"),
+    [
+        (8, 1024, True, True),
+        (4, 1024, True, False),
+        (8, 1023, True, False),
+        (8, 1024, False, False),
+    ],
+)
+def test_prepare_only_before_long_single_node_recording(
+    monkeypatch: pytest.MonkeyPatch,
+    local: int,
+    length: int,
+    forward: bool,
+    expected: bool,
+) -> None:
+    from unittest.mock import Mock
+
+    from flagquantum.runtime.executors.statevector.sharding.execution import (
+        graph,
+        prefix,
+        replay,
+    )
+    from flagquantum.simulation.statevector.triton import sharding
+
+    sweep = Mock(
+        rank=0,
+        auto_layout=True,
+        borrowed_graph=False,
+        world_size=8,
+        local_world_size=local,
+        forward_only=forward,
+        swaps_before={1: (0,)},
+        shard_functions={},
+        layers=SimpleNamespace(replay=None),
+        ir=SimpleNamespace(n_wires=32, instructions=range(length)),
+        shard_state=SimpleNamespace(amplitudes=torch.empty(0, dtype=torch.complex64)),
+    )
+    prepare = Mock()
+    monkeypatch.setattr(replay, "_key", lambda _: ())
+    monkeypatch.setattr(prefix, "initial_sectors", lambda _: None)
+    monkeypatch.setattr(graph, "try_graph", lambda *_: False)
+    monkeypatch.setattr(sharding, "prepare_shard_kernels", prepare)
+    monkeypatch.setattr(replay, "_record", Mock(side_effect=StopIteration))
+    with pytest.raises(StopIteration):
+        replay.run_steps(sweep)
+    if expected:
+        prepare.assert_called_once_with(torch.device("cpu"), sweep.shard_functions)
+    else:
+        prepare.assert_not_called()

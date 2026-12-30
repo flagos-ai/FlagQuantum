@@ -218,3 +218,42 @@ def test_long_stim_record_reads_only_new_rows(shots):
     sim.do(stim.Circuit("X_ERROR(1) 0\nM 0\nDETECTOR rec[-1]"))
     assert stream.push_stim(sim, (1,)) == shots
     assert stream.finish().all()
+
+
+def test_wide_matched_paths_use_certified_edges_only():
+    # Two unique direct paths cancel label 64. The third pair has a
+    # cheaper two-edge path. Detector 7 must match to the boundary.
+    edges = (
+        (0, 1, 1.0, (0, 64)),
+        (1, 2, 9.0, ()),
+        (2, 3, 1.0, (64,)),
+        (3, 4, 9.0, ()),
+        (4, 5, 1.0, (63,)),
+        (4, 6, 4.0, (2,)),
+        (5, 6, 1.0, ()),
+        (6, 7, 9.0, ()),
+        (7, 8, 1.0, (3,)),
+    )
+    for budget in (0, 100):
+        graph = ext.create_graph(8, 65, edges, budget)
+        stream = ext.create_stream(graph, 1, 2, 1, -1)
+        ext.push_packet(stream, bytes([0b11011111]), (8,), False)
+        result = ext.advance_stream(stream)[-1]
+        assert [i for i, bit in enumerate(result) if bit] == [0, 3, 63]
+
+
+@pytest.mark.parametrize("widths", [(64, 65, 71), (7, 129, 64), (128, 64, 8)])
+def test_packed_stream_word_boundaries(widths):
+    # Every event has one boundary correction with its own logical bit.
+    n = sum(widths)
+    edges = tuple((i, n, 1.0, (i,)) for i in range(n))
+    graph = ext.create_graph(n, n, edges, 2 * n)
+    stream = ext.create_stream(graph, 3, 2, 1, -1)
+    bits = np.random.default_rng(19).integers(0, 2, (3, n), dtype=np.uint8)
+    bits[0] = 0
+    bits[1] = 1
+    ext.push_packet(
+        stream, np.packbits(bits, axis=1, bitorder="little").tobytes(), widths, False
+    )
+    result = np.frombuffer(ext.advance_stream(stream)[-1], np.uint8)
+    np.testing.assert_array_equal(result.reshape(3, n), bits)

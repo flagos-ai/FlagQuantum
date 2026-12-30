@@ -159,11 +159,8 @@ def _prepare_sdk_sampler(
     stim = _stim()
     if stim.__version__ != "1.16.0":
         raise CapabilityError("prepared measurement sampling requires Stim 1.16.0")
-    engine_operations = tuple(
-        (name, tuple(stim.target_rec(w) if w < 0 else w for w in wires), arguments)
-        for name, wires, arguments in operations
-    )
-    circuit = _noisy_engine_circuit(engine_operations, ())
+    # The shared serializer encodes negative offsets as rec[...] targets.
+    circuit = _noisy_engine_circuit(operations, ())
     return cast(_SdkSampler, circuit.compile_sampler(seed=seed))
 
 
