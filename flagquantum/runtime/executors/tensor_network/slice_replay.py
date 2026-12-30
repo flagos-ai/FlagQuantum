@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
+from contextlib import nullcontext
 from contextvars import ContextVar
 from dataclasses import dataclass
 from itertools import groupby
@@ -15,13 +16,18 @@ from flagquantum.compute.local.pytorch import (
     CUDAPlatformRuntime,
     CUDAStream,
     capture_cuda_graph,
+    cuda_can_isolate_warmup,
     cuda_free_bytes,
     cuda_graph_device,
     cuda_stream_is_capturing,
+    cuda_warmup_pool,
     cuda_warmup_stream,
 )
 from flagquantum.simulation.tensor_network.contraction import _slice_nodes
-from flagquantum.simulation.tensor_network.models import TensorNetworkNode
+from flagquantum.simulation.tensor_network.models import (
+    DEFAULT_WRITE_WEIGHT,
+    TensorNetworkNode,
+)
 from flagquantum.simulation.tensor_network.stages import kahan_add, pair_equation
 
 from .compiled_execution import (
@@ -527,6 +533,22 @@ def _four_rows_fit(device: torch.device, row_bytes: int, shared_bytes: int) -> b
     )
 
 
+def _reuse_streamed_tree(
+    dag: DistributedTNContractionDAG, shared_inputs: frozenset[str], width: int
+) -> bool:
+    """Amortize the unrolled graph and boundary adjoints over enough saved work."""
+    shared = set(shared_inputs)
+    total = saved = 0
+    for op in dag.operations:
+        cost = op.estimated_cost + DEFAULT_WRITE_WEIGHT * op.intermediate_elements
+        total += cost
+        if shared.issuperset(op.input_value_ids):
+            shared.add(op.output_value_id)
+            saved += cost
+    # Each group still evaluates one copy of every common subtree.
+    return total > 0 and 16 * (width - 1) * saved >= width * total
+
+
 def _capture_slice(
     dag: DistributedTNContractionDAG,
     reverse: DistributedTNReverseDAG,
@@ -538,16 +560,17 @@ def _capture_slice(
     device = packed.device
     # Query driver memory on a cache miss only. Replays reuse the pool.
     tape_bytes = sum(value.nbytes for value in dag.values)
-    # Large contractions stream assignments through the same one-row
-    # graph. Only the flat leaf seeds survive between replays. Keep the
+    # Budget one live row before considering sequential reuse. Keep the
     # full row count on the entry so the width check remains stable.
     capture_rows = packed[:1] if tape_bytes > _PACKED_TAPE_LIMIT else packed
-    large_row = (
-        len(packed) in (4, 8)
+    grouped_rows = (
+        len(packed) in (2, 4, 8, 16)
         and packed.numel() <= 262144
         and all(len(v.shape) <= 25 for v in dag.values)
     )
-    width = _capture_width(capture_rows, tape_bytes, large_row=large_row)
+    width = _capture_width(
+        capture_rows, tape_bytes, large_row=grouped_rows and len(packed) >= 4
+    )
     batchable = all(len(value.shape) <= 24 for value in dag.values)
     if width == 2 and not batchable:
         width = 1
@@ -588,14 +611,16 @@ def _capture_slice(
         )
         if _four_rows_fit(device, row_bytes, shared):
             width = 4
+    group_width = min(4, len(packed))
     stream_shared = (
-        large_row
-        and _STREAMED_COMPLEX_LIMIT < tape_bytes <= _LARGE_ROW_LIMIT
+        _PACKED_TAPE_LIMIT < tape_bytes <= _LARGE_ROW_LIMIT
+        and grouped_rows
         and bool(shared_inputs)
         and packed.dtype == torch.complex128
+        and _reuse_streamed_tree(dag, shared_inputs, group_width)
     )
     if stream_shared:
-        width = 4
+        width = group_width
         capture_rows = packed
     buffer = capture_rows[:width].clone()
 
@@ -605,9 +630,19 @@ def _capture_slice(
         return snapshot.execute_rows(dag, reverse, buffer)
 
     warm = _warmup.for_device(device)
-    with cuda_warmup_stream(warm):
+    # Avoid retaining scratch from one shape in the default allocator
+    # when a subsequent grid needs the full driver memory budget.
+    isolate = (
+        device.type == "cuda"
+        and tape_bytes > _SMALL_TAPE_LIMIT
+        and cuda_can_isolate_warmup()
+    )
+    with (
+        cuda_warmup_stream(warm),
+        cuda_warmup_pool(device) if isolate else nullcontext(),
+    ):
         execute()
-    warm.synchronize()
+        warm.synchronize()
     graph = capture_cuda_graph(device, (buffer,), execute, warmed=True)
     if graph is None:
         return None
@@ -978,11 +1013,11 @@ def _shared_slice_inputs(
     assignments: Sequence[Sequence[tuple[int, int]]],
 ) -> frozenset[str]:
     # A one-row graph has no slice axis on which to share inputs.
-    # Large grouped captures share only within each four-row upload.
+    # Streamed captures share only within each upload of up to four rows.
     shared: frozenset[str] = frozenset()
     grouped = (
-        len(assignments) in (4, 8)
-        and _STREAMED_COMPLEX_LIMIT < layout.tape_bytes <= _LARGE_ROW_LIMIT
+        len(assignments) in (2, 4, 8, 16)
+        and _PACKED_TAPE_LIMIT < layout.tape_bytes <= _LARGE_ROW_LIMIT
     )
     if len(assignments) > 1 and (layout.tape_bytes <= _PACKED_TAPE_LIMIT or grouped):
         # Both callers validate the label order. Rank ownership can

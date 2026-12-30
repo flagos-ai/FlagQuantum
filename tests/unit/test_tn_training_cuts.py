@@ -583,7 +583,7 @@ def test_paired_row_order_preserves_grid_gradients(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from flagquantum.runtime.executors.tensor_network.training_cone import training_cone
-    from flagquantum.runtime.executors.tensor_network.training_cuts import (
+    from flagquantum.runtime.executors.tensor_network.training_rotations import (
         _rotate_binary_path,
     )
     from flagquantum.runtime.executors.tensor_network.training_sweep import (
@@ -638,7 +638,7 @@ def test_over_budget_grid_sweeps_pairs_of_rows(monkeypatch: pytest.MonkeyPatch) 
 
 
 def test_binary_rotations_revisit_changed_child_and_parent() -> None:
-    from flagquantum.runtime.executors.tensor_network.training_cuts import (
+    from flagquantum.runtime.executors.tensor_network.training_rotations import (
         _rotate_binary_path,
     )
     from flagquantum.simulation.tensor_network.contraction import (
@@ -1501,3 +1501,145 @@ def test_product_first_projection_on_random_chords() -> None:
     for g in out.parameter_gradients:
         assert g is not None
         torch.testing.assert_close(g, torch.full_like(g, 2**46), atol=0, rtol=0)
+
+
+@pytest.mark.parametrize("rank_bits,expected", [(2, (2, 3, 1, 4)), (3, (2, 1, 3, 4))])
+def test_group_local_cuts_preserves_expensive_branches(
+    rank_bits: int, expected: tuple[int, ...]
+) -> None:
+    from flagquantum.runtime.executors.tensor_network.training_cuts import (
+        _group_local_cuts,
+    )
+    from flagquantum.simulation.tensor_network.models import (
+        PairContractionStep,
+        TensorNetworkNode,
+    )
+
+    # Each leaf has a cut and an uncut bond. Either member of a pair
+    # invalidates its entire branch. Keep the expensive pair fixed.
+    nodes = tuple(
+        TensorNetworkNode(torch.ones(2, 2), (k, 10 + k), str(k)) for k in range(1, 5)
+    )
+    path = (
+        PairContractionStep(0, "1", "4", (11,), (14,), (11, 14), (2, 2), 1000, 4),
+        PairContractionStep(1, "2", "3", (12,), (13,), (12, 13), (2, 2), 10, 4),
+        PairContractionStep(2, "(1,4)", "(2,3)", (11, 14), (12, 13), (), (), 100, 1),
+    )
+    assert _group_local_cuts(nodes, path, (1, 2, 3, 4), rank_bits) == expected
+
+
+def test_annealed_orders_share_only_the_starting_tree(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flagquantum.runtime.executors.tensor_network import (
+        training_rotations as rotations,
+    )
+    from flagquantum.simulation.tensor_network.contraction import (
+        _pair_steps_from_dynamic_path,
+    )
+    from flagquantum.simulation.tensor_network.models import (
+        DEFAULT_WRITE_WEIGHT,
+        TensorNetworkNode,
+    )
+
+    # Rank-eight inputs allow annealing moves even on this small ring.
+    nodes = tuple(
+        TensorNetworkNode(
+            torch.empty((2,) * 8), tuple((4 * i + j) % 24 for j in range(8)), str(i)
+        )
+        for i in range(6)
+    )
+    specs = tuple((node.name, node.labels, tuple(node.tensor.shape)) for node in nodes)
+    path = _pair_steps_from_dynamic_path(nodes, (), [(0, 1)] * 5)
+    prepare = Mock(wraps=rotations._rotation_tree)
+    monkeypatch.setattr(rotations, "_rotation_tree", prepare)
+    orders = list(rotations._annealed_orders(path, specs, ()))
+    prepare.assert_called_once()
+    assert len(orders) == 4
+    for seed, order in enumerate(orders):
+        assert order == next(
+            rotations._annealed_orders(path, specs, (), ((seed, DEFAULT_WRITE_WEIGHT),))
+        )
+
+
+@pytest.mark.parametrize(
+    "depth, seed, drop, world, slices, max_cost, tape_gib",
+    [
+        (11, 41, 0.2, 4, 32, 42_000_000_000, 2),
+        (12, 29, 0.3, 4, 32, 8_000_000_000, 2),
+        (12, 47, 0.3, 4, 32, 7_000_000_000, 5),
+        (11, 59, 0.2, 4, 32, 8_000_000_000, 3),
+        (11, 77, 0.2, 4, 64, 4_000_000_000, 2),
+        (12, 90, 0.3, 4, 64, 9_000_000_000, 4),
+        (12, 90, 0.3, 8, 64, 9_000_000_000, 4),
+    ],
+)
+def test_sparse_grid_cuts_bound_work_and_tape(
+    depth: int,
+    seed: int,
+    drop: float,
+    world: int,
+    slices: int,
+    max_cost: int,
+    tape_gib: int,
+) -> None:
+    import random
+
+    from flagquantum.runtime.executors.tensor_network.training_cone import training_cone
+    from flagquantum.runtime.executors.tensor_network.training_cuts import _grid_cuts
+
+    rng = random.Random(seed)
+    circuit = fq.Circuit(64, device="cpu", dtype=torch.complex128)
+    for layer in range(depth):
+        for i in range(64):
+            angle = torch.tensor(
+                rng.uniform(-0.24, 0.24), dtype=torch.float64, requires_grad=True
+            )
+            rng.choice((circuit.rx, circuit.ry, circuit.rz))(i, theta=angle)
+        for line in range(8):
+            for j in range((layer // 2) % 2, 7, 2):
+                if layer not in (0, depth - 1) and rng.random() < drop:
+                    continue
+                start = j * 8 + line if layer % 2 else line * 8 + j
+                circuit.cx(start, start + (8 if layer % 2 else 1))
+    cone = training_cone(circuit, ((), (), tuple(range(64))), world)
+    assert cone is not None
+    plan, _ = cone.bind_expectation()
+    labels = training._default_sliced_labels(plan, slice_count=2, world_size=world)
+    result = _grid_cuts(plan, labels)
+    assert result is not None and result.n_slices == slices
+    assert result.peak_size <= 1 << 25 and result.per_slice_cost < max_cost
+    inputs = sum(n.tensor.numel() for n in plan.nodes)
+    writes = sum(step.intermediate_size for step in result.contraction_path)
+    assert (inputs + writes) * result.element_size_bytes <= tape_gib * 1024**3
+    assert (slices // world) * inputs <= 262144
+
+
+@pytest.mark.parametrize("inputs, max_bits", [(16384, 6), (16385, 5)])
+def test_grid_search_never_executes_oversized_seed(
+    inputs: int, max_bits: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from flagquantum.runtime.executors.tensor_network import training_cuts as cuts
+    from flagquantum.simulation.tensor_network.models import PairContractionStep
+
+    step = PairContractionStep(0, "a", "b", (), (), (), (), 1, 1)
+    oversized = replace(step, intermediate_size=1 << 26)
+    # Only the temporary search tree fits. Reprojection onto the allowed
+    # number of rows must pass the peak check again before it can run.
+    project = Mock(
+        side_effect=[
+            *(((), (oversized,)) for _ in range(5, max_bits + 1)),
+            (tuple(range(max_bits + 1)), (step,)),
+            (tuple(range(max_bits)), (oversized,)),
+        ]
+    )
+    monkeypatch.setattr(cuts, "_project_cuts", project)
+    monkeypatch.setattr(cuts, "_annealed_orders", Mock(return_value=()))
+    monkeypatch.setattr(cuts, "_restore_bonds", Mock(return_value=(step,)))
+    assert cuts._recover_grid_cuts(
+        [((step,), 8)], (), (), frozenset(range(7)), 1 << 25, inputs, 16, 2
+    ) == ((), ())
+    assert [c.args[4] for c in project.call_args_list] == [
+        *range(5, max_bits + 2),
+        max_bits,
+    ]

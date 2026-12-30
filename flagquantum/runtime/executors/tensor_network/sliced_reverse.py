@@ -680,7 +680,7 @@ def execute_sliced_tn_explicit_reverse(
         _task_assignments is not None
         and slicing.contraction_path_source == "native_training"
         and batch_size == 1
-        and 1 <= len(assignment_batches) <= 8
+        and (1 <= len(assignment_batches) <= 8 or len(assignment_batches) == 16)
         and not deferred_parameter_pullback
         and checkpoint_budget_bytes is None
         and output_cotangent is None
