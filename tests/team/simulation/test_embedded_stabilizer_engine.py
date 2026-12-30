@@ -194,8 +194,8 @@ def test_embedded_bridge_encodes_a_positioned_pauli_chain(
 ) -> None:
     from types import SimpleNamespace
 
-    def prepare(text: str, seed: int | None) -> object:
-        assert text.splitlines() == [
+    def prepare(operations: tuple[_EngineOperation, ...], seed: int | None) -> object:
+        assert _embedded_sampler._operations_text(operations).splitlines() == [
             "M 2",
             "PAULI_CHANNEL_1(0.125,0.0,0.0) 1",
             "E(0.0) X0",
@@ -207,7 +207,7 @@ def test_embedded_bridge_encodes_a_positioned_pauli_chain(
 
     def import_native(name: str) -> SimpleNamespace:
         assert name.endswith("._embedded_stim")
-        return SimpleNamespace(prepare=prepare)
+        return SimpleNamespace(prepare_operations=prepare)
 
     monkeypatch.setattr(_embedded_sampler, "import_module", import_native)
     _embedded_sampler._EmbeddedSampler(
@@ -221,3 +221,64 @@ def test_embedded_bridge_encodes_a_positioned_pauli_chain(
         53,
         4,
     )
+
+
+def test_pauli_plan_reuses_only_the_same_live_ir(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Reuse the circuit across axes, release it on collection and reject bad gates."""
+
+    import gc
+    import weakref
+
+    from flagquantum.simulation.pauli_propagation.clifford import _propagate_adjoint
+
+    steps_type = tuple[tuple[str, tuple[int, ...]], ...]
+    prepared: list[steps_type] = []
+
+    class Native:
+        @staticmethod
+        def prepare_pauli(steps: steps_type) -> steps_type:
+            prepared.append(steps)
+            return steps
+
+        pauli_before = staticmethod(_propagate_adjoint)
+
+    monkeypatch.setattr(engine, "_EMBEDDED_PAULI", True)
+    monkeypatch.setattr(engine, "_pauli_plan", None)
+    monkeypatch.setattr(_embedded_sampler, "_embedded_engine", lambda: Native)
+    ir = fq.Circuit(2).h(0).cx(0, 1).to_ir()
+    source = weakref.ref(ir)
+    assert engine.pauli_readout(ir, y=(0, 1)).expectation == -1
+    assert engine.pauli_readout(ir, z=(0, 1)).expectation == 1
+    assert len(prepared) == 1
+    with pytest.raises(CapabilityError):
+        engine.pauli_readout(fq.Circuit(2).t(0), z=(0,))
+    other = fq.Circuit(2).x(0).to_ir()
+    assert engine.pauli_readout(other, z=(0,)).expectation == -1
+    assert len(prepared) == 2
+    del ir
+    gc.collect()
+    assert source() is None
+    assert engine.pauli_readout(other, z=(0,)).expectation == -1
+    assert len(prepared) == 2
+    del other
+    gc.collect()
+    assert engine._pauli_plan is None
+
+
+@pytest.mark.skipif(not engine._EMBEDDED_PAULI, reason="requires embedded Stim build")
+def test_native_pauli_plan_preserves_order_and_checks_inputs() -> None:
+    """Repeated overlapping pairs must undo in reverse order after gate fusion."""
+
+    native = _embedded_sampler._embedded_engine()
+    plan = native.prepare_pauli((("CX", (0, 1)), ("CX", (1, 2))))
+    assert native.pauli_before(plan, "IIZ") == ("ZZZ", 0)
+    assert native.pauli_before(plan, "XII") == ("XXI", 0)
+    with pytest.raises(ValueError):
+        native.pauli_before(plan, "XZ")
+    with pytest.raises(ValueError):
+        native.pauli_before(plan, "IZT")
+    for bad in (("M", (0,)), ("CX", (0,)), ("H", (1 << 24,)), ("CX", (0, 0))):
+        with pytest.raises(ValueError):
+            native.prepare_pauli((bad,))

@@ -160,6 +160,9 @@ class _EmbeddedStream:
     ) -> None:
         self._native = import_module(f"{__package__}._embedded_stim")
         self._handle: object = self._native.prepare_dem(text, seed)
+        from ._gpu_events import _event_engine
+
+        self._gpu = _event_engine(self._native, self._handle, widths)
         self._widths = widths
 
     def sample(
@@ -170,6 +173,8 @@ class _EmbeddedStream:
         errors: torch.Tensor | None,
         return_errors: bool,
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor | None]:
+        if self._gpu is not None:
+            return self._gpu.run(shots, packed, errors, return_errors)
         replay = (
             None
             if errors is None

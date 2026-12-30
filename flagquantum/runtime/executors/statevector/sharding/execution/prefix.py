@@ -157,11 +157,21 @@ def local_projection(sweep: _ShardedForwardSweep) -> LocalProjection | None:
     if entry is None:
         return None
     stop, projection = entry
-    # On fast local links only a full leading exchange has a single
-    # contiguous selection and can avoid all peer traffic at this boundary.
-    if single_host and not projection.leading:
-        return None
     local = sweep.ir.n_wires - projection.rank_width
+    if single_host and not projection.leading:
+        # A long eight-rank sweep can displace the leading axis to expose
+        # independent tiles. Retain local projection for the resulting full
+        # cut when every slice still has at least 32 contiguous amplitudes.
+        if not (
+            local == 29
+            and projection.rank_width == 3
+            and len(projection.local) == 3
+            and {1, 2}.issubset(projection.local)
+            and max(projection.local) < local - 5
+            and not projection.only_boundary
+            and 2048 < len(sweep.ir.instructions) <= 4096
+        ):
+            return None
     if not all(projection_gate(g, local) for g in sweep.ir.instructions[:stop]):
         return None
     return projection

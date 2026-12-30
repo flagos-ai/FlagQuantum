@@ -96,3 +96,10 @@ replay snapshots, result bounds and no-replace publication. No pybind11,
 NumPy C API, setup.py changes or external Stim extension is used. Both new
 file hashes are in the existing source lock; all previous upstream bytes
 remain unchanged. Offline native build and installed acceptance are pending.
+
+## Exact Clifford Pauli readout
+
+The embedded profile builds a private circuit from validated Clifford tuples
+with Stim's safe_append. PauliStringRef::undo_circuit acts on a fresh packed
+Pauli for each readout. This uses the existing Stim 1.16.0 source closure,
+license and build flags unchanged. No SDK import or text parsing is involved.

@@ -7,6 +7,10 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <charconv>
+#include <cstdlib>
+#include <functional>
+#include <future>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -42,6 +46,7 @@ struct Matcher {
     size_t detectors;
     size_t observables;
     std::mutex mutex;
+    std::vector<std::unique_ptr<Matcher>> replicas;
 };
 
 // All Python-owned buffers stay alive through the argument tuple or local
@@ -95,7 +100,7 @@ std::unique_ptr<Matcher> make_matcher(
     }
     return std::unique_ptr<Matcher>(new Matcher{
         pm::Mwpm(pm::GraphFlooder(std::move(graph)), pm::SearchFlooder(std::move(search))),
-        detectors, observables, {}});
+        detectors, observables, {}, {}});
 }
 
 bool read_edges(PyObject* records, Py_ssize_t detectors, Py_ssize_t observables, std::vector<Edge>& edges) {
@@ -149,7 +154,19 @@ PyObject* create(PyObject*, PyObject* arguments) {
         if (!read_edges(records, detectors, observables, edges)) {
             return nullptr;
         }
+        size_t threads = 1;
+        if (const char* value = std::getenv("FQ_SPARSE_BLOSSOM_THREADS")) {
+            const char* end = value + std::strlen(value);
+            auto result = std::from_chars(value, end, threads);
+            if (result.ec != std::errc{} || result.ptr != end || threads < 1 || threads > 32) {
+                PyErr_SetString(PyExc_ValueError, "FQ_SPARSE_BLOSSOM_THREADS must be between 1 and 32.");
+                return nullptr;
+            }
+        }
         auto matcher = make_matcher(detectors, observables, edges);
+        for (size_t i = 1; i < threads; ++i) {
+            matcher->replicas.push_back(make_matcher(detectors, observables, edges));
+        }
         PyObject* capsule = PyCapsule_New(matcher.get(), capsule_name, dispose_matcher);
         if (capsule != nullptr) {
             matcher.release();
@@ -163,8 +180,15 @@ PyObject* create(PyObject*, PyObject* arguments) {
     }
 }
 
+struct Direct {
+    size_t other;
+    pm::weight_int weight;
+    std::vector<size_t> labels;
+};
+
 pm::MatchingResult decode_row(pm::Mwpm& solver, const std::vector<size_t>& events,
-                              uint8_t* wide = nullptr) {
+                              uint8_t* wide = nullptr,
+                              const std::vector<std::vector<Direct>>* direct = nullptr) {
     solver.flooder.queue.cur_time = 0;
     for (size_t detector : events) {
         solver.create_detection_event(&solver.flooder.graph.nodes[detector]);
@@ -190,6 +214,23 @@ pm::MatchingResult decode_row(pm::Mwpm& solver, const std::vector<size_t>& event
             if (node.region_that_arrived) {
                 solver.shatter_blossom_and_extract_match_edges(node.region_that_arrived_top, matches);
             }
+        }
+        // Wide windows only request label parity. Once Blossom has chosen
+        // the matching, a certified unique one-edge path needs no search.
+        if (direct && !direct->empty()) {
+            const auto* nodes = solver.flooder.graph.nodes.data();
+            std::erase_if(matches, [&](const pm::CompressedEdge& pair) {
+                if (!pair.loc_to) return false;
+                size_t first = pair.loc_from - nodes, second = pair.loc_to - nodes;
+                if (second < first) std::swap(first, second);
+                for (const auto& edge : (*direct)[first]) {
+                    if (edge.other != second) continue;
+                    result.weight += edge.weight;
+                    for (auto label : edge.labels) wide[label] ^= 1;
+                    return true;
+                }
+                return false;
+            });
         }
         solver.extract_paths_from_match_edges(matches, wide, result.weight);
         return result;
@@ -259,41 +300,64 @@ PyObject* decode_batch_impl(
             // A solver mutates its arenas even for a single decode. Acquire
             // and release this lock entirely outside the interpreter lock.
             std::lock_guard<std::mutex> lock(matcher->mutex);
-            std::vector<size_t> events;
-            events.reserve(matcher->detectors);
-            for (size_t shot = 0; shot < shots; ++shot) {
-                events.clear();
-                const auto* row = reinterpret_cast<const unsigned char*>(data);
-                const size_t remainder = matcher->detectors % 8;
-                if (packed_shots && remainder && (row[input_width - 1] >> remainder)) {
-                    throw std::invalid_argument("Unused packed detector padding bits must be zero.");
-                }
-                for (size_t detector = 0; detector < matcher->detectors; ++detector) {
-                    bool fired = packed_shots ? ((row[detector / 8] >> (detector % 8)) & 1) : row[detector] != 0;
-                    if (fired) {
-                        events.push_back(detector);
+            auto decode = [&](pm::Mwpm& solver, size_t begin, size_t end) {
+                std::vector<size_t> events;
+                events.reserve(matcher->detectors);
+                for (size_t shot = begin; shot < end; ++shot) {
+                    char* dest = predictions + shot * output_width;
+                    events.clear();
+                    const auto* row = reinterpret_cast<const unsigned char*>(data + shot * input_width);
+                    const size_t remainder = matcher->detectors % 8;
+                    if (packed_shots && remainder && (row[input_width - 1] >> remainder)) {
+                        throw std::invalid_argument("Unused packed detector padding bits must be zero.");
+                    }
+                    if (packed_shots) {
+                        // Visit only set bits, in the same detector order as dense input.
+                        for (size_t byte = 0; byte < input_width; ++byte) {
+                            unsigned bits = row[byte];
+                            while (bits) {
+                                events.push_back(byte * 8 + std::countr_zero(bits));
+                                bits &= bits - 1;
+                            }
+                        }
+                    } else {
+                        for (size_t detector = 0; detector < matcher->detectors; ++detector) {
+                            if (row[detector]) events.push_back(detector);
+                        }
+                    }
+                    auto result = decode_row(solver, events);
+                    auto mask = result.obs_mask;
+                    if (with_weights) {
+                        // Match upstream's rescaling of the quantized matching cost.
+                        double weight = static_cast<double>(result.weight) /
+                                        solver.flooder.graph.normalising_constant;
+                        std::memcpy(weight_data + shot * sizeof(double), &weight, sizeof(double));
+                    }
+                    if (packed_predictions) {
+                        // Extract bytes explicitly to preserve little-endian bit order on every host.
+                        for (size_t byte = 0; byte < output_width; ++byte) {
+                            *dest++ = static_cast<char>((mask >> (8 * byte)) & 0xff);
+                        }
+                    } else {
+                        for (size_t observable = 0; observable < matcher->observables; ++observable) {
+                            *dest++ = (mask >> observable) & 1;
+                        }
                     }
                 }
-                data += input_width;
-                auto result = decode_row(matcher->solver, events);
-                auto mask = result.obs_mask;
-                if (with_weights) {
-                    // Match upstream's rescaling of the quantized matching cost.
-                    double weight = static_cast<double>(result.weight) /
-                                    matcher->solver.flooder.graph.normalising_constant;
-                    std::memcpy(weight_data + shot * sizeof(double), &weight, sizeof(double));
-                }
-                if (packed_predictions) {
-                    // Extract bytes explicitly to preserve little-endian bit order on every host.
-                    for (size_t byte = 0; byte < output_width; ++byte) {
-                        *predictions++ = static_cast<char>((mask >> (8 * byte)) & 0xff);
-                    }
-                } else {
-                    for (size_t observable = 0; observable < matcher->observables; ++observable) {
-                        *predictions++ = (mask >> observable) & 1;
-                    }
-                }
+            };
+            // Each worker owns a solver and a disjoint range of output rows.
+            // Async futures join on destruction, including launch or solve failures.
+            const size_t workers = std::min(1 + matcher->replicas.size(), std::max<size_t>(1, shots / 8));
+            auto split = [=](size_t i) {
+                return (shots / workers) * i + std::min(i, shots % workers);
+            };
+            std::vector<std::future<void>> tasks;
+            for (size_t i = 1; i < workers; ++i) {
+                tasks.push_back(std::async(std::launch::async, decode,
+                    std::ref(matcher->replicas[i - 1]->solver), split(i), split(i + 1)));
             }
+            decode(matcher->solver, 0, split(1));
+            for (auto& task : tasks) task.get();
         }
         if (!with_weights) {
             return output;
@@ -349,10 +413,6 @@ struct Window {
     // short streams, with the same lifetime and eviction as the matcher.
     std::vector<std::vector<size_t>> groups;
     std::vector<size_t> touched;
-    struct Direct {
-        size_t other;
-        std::vector<size_t> labels;
-    };
     std::vector<std::vector<Direct>> direct;
 
     // Any alternative to a direct pair uses distinct incident edges at
@@ -369,7 +429,8 @@ struct Window {
         direct.resize(n);
         for (auto& e : edges) {
             if (e.second != n && e.weight < minimum[e.first] + minimum[e.second]) {
-                direct[e.first].push_back({e.second, std::move(e.observables)});
+                direct[e.first].push_back({
+                    e.second, static_cast<pm::weight_int>(2 * e.weight), std::move(e.observables)});
             }
         }
     }
@@ -612,7 +673,7 @@ struct Stream {
         ++part_solves;
         if (m.observables > observable_capacity) {
             prediction.assign(m.observables, 0);
-            decode_row(m.solver, events, prediction.data());
+            decode_row(m.solver, events, prediction.data(), &w.direct);
             const auto end = prediction.data() + prediction.size();
             auto cur = prediction.data();
             while (auto found = std::memchr(cur, 1, end - cur)) {
@@ -782,7 +843,24 @@ struct Stream {
 
     size_t shot_row(const uint8_t* row, size_t shot, size_t first, size_t width) {
         size_t fired = 0;
-        for (size_t pos = first; pos < first + width;) {
+        size_t pos = first;
+        // Read complete little-endian words without alignment assumptions.
+        // Non-byte-aligned rounds and the final partial word use the bit loop.
+        if constexpr (std::endian::native == std::endian::little) {
+            if (first % 8 == 0) {
+                while (first + width - pos >= 64) {
+                    uint64_t bits;
+                    std::memcpy(&bits, row + pos / 8, sizeof(bits));
+                    while (bits) {
+                        fire(shot, pos - first + std::countr_zero(bits));
+                        bits &= bits - 1;
+                        ++fired;
+                    }
+                    pos += 64;
+                }
+            }
+        }
+        while (pos < first + width) {
             auto shift = pos % 8;
             auto take = std::min(8 - shift, first + width - pos);
             unsigned bits = (row[pos / 8] >> shift) & ((1u << take) - 1);

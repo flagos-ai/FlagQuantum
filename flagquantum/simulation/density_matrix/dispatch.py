@@ -9,6 +9,10 @@ simulator never spells an execution device itself.
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from functools import lru_cache
+from typing import cast
+
 import torch
 
 from flagquantum.simulation.kernels.catalog import (
@@ -18,6 +22,7 @@ from flagquantum.simulation.kernels.catalog import (
     match_kernel_implementations,
 )
 from flagquantum.simulation.kernels.dispatch import (
+    _load_cataloged_kernel,
     _load_cataloged_tensor_kernel,
     _operand_kernel_axis,
     _require_cataloged_kernel,
@@ -115,6 +120,61 @@ def _apply_cataloged_density_matmul(
     implementation: KernelImplementation,
 ) -> torch.Tensor:
     return _load_cataloged_tensor_kernel(implementation)(left, right)
+
+
+@lru_cache(maxsize=8)
+def _local_density_launcher(
+    device: str, dtype: str, requires_backward: bool = False
+) -> Callable[..., torch.Tensor | None] | None:
+    """Resolve once per operand axis. The catalog contains only static metadata."""
+    implementation = _select_cataloged_kernel(
+        KernelRequest(
+            semantic_id="numerics.density.local_sandwich",
+            device=device,
+            dtype=dtype,
+            layout="contiguous_density",
+            direction="forward",
+            addressing=("local",),
+        ),
+        preferred_id=(
+            "FQKI-TRITON-NUM-003-C"
+            if dtype == "complex128"
+            else "FQKI-TRITON-NUM-003-A"
+        ),
+        requires_backward=requires_backward,
+    )
+    if implementation is None:
+        return None
+    return cast(
+        Callable[..., torch.Tensor | None], _load_cataloged_kernel(implementation)
+    )
+
+
+@lru_cache(maxsize=4)
+def _packed_density_launcher(
+    requires_backward: bool = False,
+    *,
+    dtype: str = "complex64",
+) -> Callable[..., None] | None:
+    implementation = _select_cataloged_kernel(
+        KernelRequest(
+            semantic_id="numerics.density.local_sandwich",
+            device="cuda",
+            dtype=dtype,
+            layout="packed_hermitian",
+            direction="forward",
+            addressing=("local",),
+        ),
+        preferred_id=(
+            "FQKI-TRITON-NUM-003-D"
+            if dtype == "complex128"
+            else "FQKI-TRITON-NUM-003-B"
+        ),
+        requires_backward=requires_backward,
+    )
+    if implementation is None:
+        return None
+    return cast(Callable[..., None], _load_cataloged_kernel(implementation))
 
 
 def _density_bmm(left: torch.Tensor, right: torch.Tensor) -> torch.Tensor:

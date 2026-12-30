@@ -496,20 +496,22 @@ def test_joint_consumer_order_and_barriers(monkeypatch, width):
 
 
 @pytest.mark.parametrize(
-    "local,compact",
+    "local,buffer_size",
     [
-        ((0, 3), False),
-        ((1, 4), False),
-        ((0, 3, 5), False),
-        ((1, 3, 5), False),
-        ((1, 4), True),
-        ((1, 3, 5), True),
+        ((0, 3), 32),
+        ((1, 4), 32),
+        ((0, 3, 5), 32),
+        ((1, 3, 5), 32),
+        ((1, 4), 28),
+        ((1, 3, 5), 28),
+        ((1, 4), 16),
+        ((1, 3, 5), 16),
     ],
 )
 @pytest.mark.parametrize("rank", range(8))
 @pytest.mark.parametrize("out_of_place", [False, True])
 def test_half_pipeline_peer_order_and_readiness(
-    local, compact, monkeypatch, rank, out_of_place
+    local, buffer_size, monkeypatch, rank, out_of_place
 ):
     monkeypatch.setenv("FQ_STATEVECTOR_JOINT_PIPELINE", "1")
     monkeypatch.setattr(shard_joint, "_MIN_PIPELINE_ELEMENTS", 1)
@@ -520,8 +522,9 @@ def test_half_pipeline_peer_order_and_readiness(
     plan = plans[rank]
     sweep = _sweep(rank)
     sweep.exchange_workspace = None
-    if compact:
-        sweep.layout_send_buffer = torch.empty((1, 16), dtype=torch.complex64)
+    compact = buffer_size == 16
+    if buffer_size != 32:
+        sweep.layout_send_buffer = torch.empty((1, buffer_size), dtype=torch.complex64)
         sweep.layout_receive_buffer = torch.empty_like(sweep.layout_send_buffer)
     original = sweep.shard_state.amplitudes
     scratch = torch.empty_like(original) if out_of_place else None
@@ -589,9 +592,9 @@ def test_half_pipeline_peer_order_and_readiness(
             "wait",
             "compute",
         ]
-        assert sweep.peak_scratch == 96 * original.element_size()
     else:
         assert events == ["post", "wait", "post", "compute", "wait", "compute"]
+    assert sweep.peak_scratch == (64 + 2 * buffer_size) * original.element_size()
     torch.testing.assert_close(original, result + 1)
     assert sweep.communication_bytes == 8 * (64 - (64 >> len(local)))
 
