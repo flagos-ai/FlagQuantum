@@ -726,6 +726,18 @@ def train_distributed_tensor_network(
             tuple(t.assignments for t in tasks.tasks if t.owner_rank == rank),
             placement=(rank, world_size),
         )
+    # The initial sliced pullback and later packed grid steps share one graph.
+    # Choose the same arithmetic before either path can record it.
+    use_three_m = (
+        batch is not None
+        and chain is None
+        and parameters[0].is_cuda
+        and step_count >= 4
+        and parameters[0].dtype == torch.float64
+        and not torch.are_deterministic_algorithms_enabled()
+        and cuda_device_properties(parameters[0].device).name == "NVIDIA H800"
+        and cuda_free_bytes(parameters[0].device) >= 16 * 1024**3
+    )
     stages = replay.stages if replay is not None else None
     if (
         stages is None
@@ -756,6 +768,7 @@ def train_distributed_tensor_network(
             parameters[0].device,
             node_count=node_count,
             initial=initial,
+            three_m=use_three_m,
         )
     branches = replay.branches if replay is not None else None
     if stages is not None:
@@ -763,18 +776,6 @@ def train_distributed_tensor_network(
     if updates is not None and (chain is not None or replay is not None):
         updates.replay_parameters = parameters
         updates.initial = initial
-    # The initial sliced pullback and later packed grid steps share one graph.
-    # Choose the same arithmetic before either path can record it.
-    use_three_m = (
-        batch is not None
-        and chain is None
-        and parameters[0].is_cuda
-        and step_count >= 4
-        and parameters[0].dtype == torch.float64
-        and not torch.are_deterministic_algorithms_enabled()
-        and cuda_device_properties(parameters[0].device).name == "NVIDIA H800"
-        and cuda_free_bytes(parameters[0].device) >= 16 * 1024**3
-    )
     token = _grid_three_m.set(use_three_m)
     try:
         for step in range(start_step, step_count):

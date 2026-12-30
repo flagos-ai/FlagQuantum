@@ -202,3 +202,78 @@ def test_cached_branches_check_current_group_before_sharing(
     assert probe.call_count == 2
     assert sizes == [192, 192, 8] * 2
     packing.pack.assert_not_called()
+
+
+def test_branch_capture_tracks_arithmetic_and_restores_context(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextlib import nullcontext
+    from contextvars import ContextVar
+    from unittest.mock import Mock
+
+    from flagquantum.runtime.executors.tensor_network import branch_replay as br
+    from flagquantum.runtime.executors.tensor_network.cpu_pair import _grid_three_m
+    from flagquantum.runtime.executors.tensor_network.grid_replay import _GridReplay
+
+    cone, batch, slicing, schedule, packing = (Mock() for _ in range(5))
+    batch.grid.real_rotations = False
+    batch.indices = torch.tensor([0])
+    batch.angles.return_value = torch.tensor([0.5], dtype=torch.float64)
+    slicing.canonicalize_unit_extent_labels = False
+    schedule.compact = None
+    schedule.layout.tape_bytes = 128
+    schedule.layout.elements = 1
+    schedule.layout.keys = ("leaf",)
+    schedule.source.inputs = (((3,), (2,)),)
+    schedule.cuts = (3,)
+    schedule.dag.values = [torch.tensor(0.0)]
+    packing.constants = torch.zeros(1, dtype=torch.complex128)
+    packing.pack.return_value = packing.constants.view(1, 1)
+    grid = _GridReplay(cone, batch.grid, schedule, packing, frozenset())
+    monkeypatch.setattr(br, "_last", ContextVar("capture_mode", default=None))
+    monkeypatch.setattr(br, "_replay_enabled", Mock(return_value=True))
+    monkeypatch.setattr(br, "cuda_graph_device", Mock(return_value=nullcontext()))
+    monkeypatch.setattr(br, "plan_branches", Mock(return_value=Mock()))
+    monkeypatch.setattr(br, "_capture_width", Mock(return_value=1))
+    agree = Mock(return_value=True)
+    monkeypatch.setattr(br, "_agree", agree)
+    modes = []
+
+    def capture(*args: object) -> object:
+        modes.append(_grid_three_m.get())
+        return Mock()
+
+    monkeypatch.setattr(br, "_capture_segments", capture)
+
+    def prepare(mode: bool) -> None:
+        out = br.prepare_branches(
+            grid,
+            Mock(),
+            slicing,
+            cone,
+            batch,
+            (((3, 0),),),
+            0,
+            8,
+            None,
+            torch.device("cpu"),
+            node_count=1,
+            three_m=mode,
+        )
+        assert out is not None and out.branches is not None
+
+    prepare(False)
+    prepare(True)
+    prepare(True)
+    assert modes == [False, True]
+    assert agree.call_args_list[0].args[0] != agree.call_args_list[1].args[0]
+    assert agree.call_args_list[1].args[0] == agree.call_args_list[2].args[0]
+    assert not _grid_three_m.get()
+    prepare(False)
+    assert modes == [False, True, False]
+    monkeypatch.setattr(
+        br, "_capture_segments", Mock(side_effect=RuntimeError("capture"))
+    )
+    with pytest.raises(RuntimeError, match="capture"):
+        prepare(True)
+    assert not _grid_three_m.get()
