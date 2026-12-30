@@ -144,6 +144,7 @@ class _ShardedForwardSweep:
     shard_state: StatevectorShardState
     borrowed_graph: bool
     joint_staging: torch.Tensor | None = None
+    pipeline_axis_changed: bool = False
     joint_reservation: tuple[torch.Tensor, torch.Tensor] | None = None
     layout_send_buffer: torch.Tensor | None
     layout_receive_buffer: torch.Tensor | None
@@ -355,6 +356,7 @@ class _ShardedForwardSweep:
             self.matrices = prepared.matrices
             self.layers = prepared.layers
             self.product_prefix = prepared.product_prefix
+            self.pipeline_axis_changed = prepared.pipeline_axis_changed
         else:
             if key is not None:
                 # Isolate the cached instruction dictionaries from source edits.
@@ -536,11 +538,13 @@ class _ShardedForwardSweep:
             ):
                 from .sharding.planning.pipeline_axis import place_pipeline_axis
 
+                original_plan = self.persistent_plan
                 self.ir, self.logical_to_physical, self.persistent_plan = (
                     place_pipeline_axis(
                         self.ir, self.logical_to_physical, self.persistent_plan
                     )
                 )
+                self.pipeline_axis_changed = self.persistent_plan is not original_plan
         cpu_key = None
         if (
             self.forward_only

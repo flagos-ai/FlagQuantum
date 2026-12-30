@@ -1142,6 +1142,18 @@ extra messages when both halves would contact every peer. Set
 `FQ_STATEVECTOR_JOINT_PIPELINE=1` on every rank to restore two waves
 for eligible exchanges. Scratch capacity and payload stay the same.
 
+For automatic merged complex64 forward execution on two hosts with four
+CUDA ranks each, 30- and 32-qubit plans can move the local split axis
+within the first three positions. The change must free the leading bit at
+two additional inter-host boundaries. Rank ownership stays fixed. At 32
+qubits the new split must also remain legal after the initial projection.
+For eligible compact transfers outside graph scope, each rank attempts
+two 2 GiB buffers only when at least 8 GiB is free after state allocation.
+The group uses them only on unanimous success. Otherwise it retains two
+1 GiB buffers. A successful rank can briefly allocate the larger pair
+before another rank declines. Unchanged plans skip this vote. Set
+`FQ_STATEVECTOR_JOINT_PIPELINE=0` on all workers to disable axis selection.
+
 On two hosts with four ranks each, a packed three-bit forward exchange
 can put all four cross-host peers in its first batch. This happens when
 the highest local address bit swaps with the rank bit selecting the host.

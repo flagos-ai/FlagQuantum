@@ -204,6 +204,8 @@ def prepare_storage(sweep: _ShardedForwardSweep, *, fresh: bool = False) -> None
     if (
         not fresh
         and scope is None
+        # Preserve existing compact plans without allocating or voting.
+        and sweep.pipeline_axis_changed
         and sweep.auto_layout
         and sweep.forward_only
         and sweep.world_size == 8

@@ -150,3 +150,96 @@ def test_joint_reservation_requires_unanimous_capacity(
         assert result[0].data_ptr() != result[1].data_ptr()
     else:
         assert result is None
+
+
+@pytest.mark.parametrize(
+    "changed, fresh", [(False, False), (True, False), (True, True)]
+)
+def test_only_newly_split_plans_vote_once(
+    monkeypatch: pytest.MonkeyPatch, changed: bool, fresh: bool
+) -> None:
+    from unittest.mock import Mock
+
+    import torch
+
+    from flagquantum.runtime.executors.statevector import local_execution
+    from flagquantum.runtime.executors.statevector.sharding.communication import joint
+    from flagquantum.runtime.executors.statevector.sharding.execution import (
+        cache,
+        graph,
+    )
+
+    ir, order, plan = _route(32)
+    sweep = Mock(
+        ir=ir,
+        logical_to_physical=order,
+        persistent_plan=plan,
+        auto_layout=True,
+        pipeline_axis_changed=changed,
+        product_plan=None,
+        forward_only=True,
+        world_size=8,
+        local_world_size=4,
+        rank=0,
+        process_group=None,
+    )
+    sweep.layers.replay = None
+    prepared = cache.PreparedForward.capture(sweep, ir)
+    assert prepared.pipeline_axis_changed is changed
+    state = Mock(is_cuda=True, shape=(1, 1 << 29), dtype=torch.complex64)
+    reserve = Mock(return_value=None)
+    monkeypatch.setattr(
+        local_execution, "use_compact_global_indices", Mock(return_value=True)
+    )
+    monkeypatch.setattr(
+        local_execution,
+        "initialize_statevector_shard",
+        Mock(return_value=Mock(amplitudes=state)),
+    )
+    monkeypatch.setattr(graph, "cuda_stream_is_capturing", Mock(return_value=False))
+    monkeypatch.setattr(graph, "_reserve_joint_halves", reserve)
+    monkeypatch.setattr(graph, "_projection_only", Mock(return_value=True))
+    monkeypatch.setattr(joint, "compact_joint_buffers", Mock(return_value=True))
+    monkeypatch.delenv("FQ_STATEVECTOR_SECTOR_COPY", raising=False)
+    graph.prepare_storage(sweep, fresh=fresh)
+    if changed and not fresh:
+        reserve.assert_called_once_with(state, None)
+    else:
+        reserve.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "option", ["FQ_STATEVECTOR_JOINT_PIPELINE", "FQ_STATEVECTOR_SECTOR_COPY"]
+)
+def test_prepared_layout_distinguishes_pipeline_settings(
+    monkeypatch: pytest.MonkeyPatch, option: str
+) -> None:
+    import torch
+
+    from flagquantum.runtime.executors.statevector.sharding.execution import cache
+
+    ir, order, plan = _route(32)
+    monkeypatch.setattr(cache, "cuda_stream_is_capturing", lambda _: False)
+    monkeypatch.setattr(cache, "cuda_current_stream", lambda _: 1)
+    monkeypatch.delenv("FQ_STATEVECTOR_PLAN_CACHE", raising=False)
+
+    def key() -> tuple[object, ...] | None:
+        with torch.no_grad():
+            return cache.preparation_key(
+                ir, torch.device("cuda:0"), torch.complex64, 8, 4, False, "canonical"
+            )
+
+    monkeypatch.setenv(option, "1")
+    original = key()
+    assert original is not None
+    monkeypatch.setenv(option, "0")
+    assert key() != original
+    assert place_pipeline_axis(ir, order, plan)[2] is plan
+
+
+def test_disabled_joint_exchange_keeps_default_layout(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("FQ_STATEVECTOR_JOINT_EXCHANGE", "0")
+    ir, order, plan = _route(32)
+    assert place_pipeline_axis(ir, order, plan)[2] is plan

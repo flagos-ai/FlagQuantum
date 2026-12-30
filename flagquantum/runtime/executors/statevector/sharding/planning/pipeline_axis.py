@@ -90,6 +90,10 @@ def place_pipeline_axis(
         or not get_bool("FQ_STATEVECTOR_SHARD_COST", True)
     ):
         return ir, order, plan
+    from ..communication.topology import joint_mode
+
+    if joint_mode() is False:
+        return ir, order, plan
     axis = _axis(ir, plan)
     if not axis:
         return ir, order, plan
