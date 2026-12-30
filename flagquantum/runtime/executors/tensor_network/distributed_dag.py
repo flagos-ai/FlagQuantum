@@ -166,6 +166,18 @@ class DistributedTNContractionDAG:
     planning_only: bool = True
 
     def validate(self) -> None:
+        self._validate_structure()
+        if self.identity != _dag_identity(self._identity_payload()):
+            raise ValueError("distributed TN DAG identity does not match its contents")
+
+    def _finalize(self) -> DistributedTNContractionDAG:
+        """Validate a fresh plan and serialize its final contents only once."""
+        if self.identity:
+            raise ValueError("cannot finalize a DAG that already has an identity")
+        self._validate_structure()
+        return replace(self, identity=_dag_identity(self._identity_payload()))
+
+    def _validate_structure(self) -> None:
         if self.version != TN_DAG_VERSION:
             raise ValueError(f"unsupported distributed TN DAG version {self.version!r}")
         if self.world_size <= 0:
@@ -212,8 +224,6 @@ class DistributedTNContractionDAG:
                     raise ValueError(
                         "distributed TN communication rank is out of range"
                     )
-        if self.identity != _dag_identity(self._identity_payload()):
-            raise ValueError("distributed TN DAG identity does not match its contents")
 
     def _identity_payload(self) -> dict[str, Any]:
         return {
@@ -401,20 +411,9 @@ def plan_distributed_tn_contraction_dag(
     if len(plan.nodes) - len(steps) != 1:
         raise ValueError("distributed TN DAG did not reduce to one output")
     output_value_id = values[-1].value_id
-    payload = {
-        "version": TN_DAG_VERSION,
-        "world_size": int(world_size),
-        "objective": str(objective),
-        "small_tensor_replication_bytes": int(small_tensor_replication_bytes),
-        "values": tuple(_layout_payload(value) for value in values),
-        "operations": tuple(vars(operation).copy() for operation in operations),
-        "communication_edges": tuple(vars(edge).copy() for edge in edges),
-        "output_value_id": output_value_id,
-        "planning_only": True,
-    }
     dag = DistributedTNContractionDAG(
         version=TN_DAG_VERSION,
-        identity=_dag_identity(payload),
+        identity="",
         world_size=int(world_size),
         objective=str(objective),
         small_tensor_replication_bytes=int(small_tensor_replication_bytes),
@@ -424,8 +423,7 @@ def plan_distributed_tn_contraction_dag(
         output_value_id=output_value_id,
         planning_only=True,
     )
-    dag.validate()
-    return dag
+    return dag._finalize()
 
 
 def _product(values: Sequence[int]) -> int:
@@ -540,12 +538,7 @@ def with_sharded_tn_intermediate(
         values=values,
         operations=operations,
     )
-    candidate = replace(
-        candidate,
-        identity=_dag_identity(candidate._identity_payload()),
-    )
-    candidate.validate()
-    return candidate
+    return candidate._finalize()
 
 
 def with_sharded_tn_input(
@@ -576,12 +569,7 @@ def with_sharded_tn_input(
         raise ValueError("distributed TN input shards exceed DAG world size")
     values = dag.values[:target_index] + (sharded,) + dag.values[target_index + 1 :]
     candidate = replace(dag, identity="", values=values)
-    candidate = replace(
-        candidate,
-        identity=_dag_identity(candidate._identity_payload()),
-    )
-    candidate.validate()
-    return candidate
+    return candidate._finalize()
 
 
 __all__ = (

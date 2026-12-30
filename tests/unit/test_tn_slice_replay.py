@@ -433,8 +433,12 @@ def test_pack_cotangents_keeps_gate_and_slice_order(
 def test_slice_planning_validates_the_forward_dag_once(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from dataclasses import replace
+    from unittest.mock import Mock
 
+    from flagquantum.runtime.executors.tensor_network import (
+        distributed_dag,
+        reverse_dag,
+    )
     from flagquantum.runtime.executors.tensor_network.distributed_dag import (
         DistributedTNContractionDAG,
     )
@@ -446,19 +450,31 @@ def test_slice_planning_validates_the_forward_dag_once(
     circuit = fq.Circuit(3)
     circuit.ry(0, theta=0.31).cx(0, 1)
     plan = build_tensor_network_expectation(circuit, z=[0])
-    validate = DistributedTNContractionDAG.validate
+
+    forward_hash = Mock(wraps=distributed_dag._dag_identity)
+    reverse_hash = Mock(wraps=reverse_dag._reverse_identity)
+    monkeypatch.setattr(distributed_dag, "_dag_identity", forward_hash)
+    monkeypatch.setattr(reverse_dag, "_reverse_identity", reverse_hash)
+    validate = DistributedTNContractionDAG._validate_structure
     calls = []
 
     def counted(dag: DistributedTNContractionDAG) -> None:
-        calls.append(dag.identity)
+        calls.append(dag.operations)
         validate(dag)
 
-    monkeypatch.setattr(DistributedTNContractionDAG, "validate", counted)
+    monkeypatch.setattr(DistributedTNContractionDAG, "_validate_structure", counted)
     token = _last_schedule.set(None)
     try:
         schedule = _slice_schedule(plan, None, 1, "quality_multistart")
         dag, reverse = schedule.dag, schedule.reverse
-        assert calls == [dag.identity]
+        assert calls == [dag.operations]
+        assert forward_hash.call_count == reverse_hash.call_count == 1
+        reverse.validate(dag)
+        assert forward_hash.call_count == reverse_hash.call_count == 2
+        with pytest.raises(ValueError, match="already has an identity"):
+            dag._finalize()
+        with pytest.raises(ValueError, match="duplicate value ids"):
+            replace(dag, identity="", values=dag.values * 2)._finalize()
         assert reverse == plan_explicit_tn_reverse_dag(dag)
         broken = replace(dag, identity="invalid")
         with pytest.raises(ValueError, match="identity does not match"):

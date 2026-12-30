@@ -284,6 +284,7 @@ class _SliceSchedule:
     source: _TrainingLayout | None = None
     cuts: tuple[int, ...] = ()
     compact: _SliceSchedule | None = None
+    single_grid: bool = False
 
     def matches_source(
         self,
@@ -311,11 +312,24 @@ _last_schedule: ContextVar[_SliceSchedule | None] = ContextVar(
 )
 
 
+def _compact_grid_axes(
+    path: tuple[PairContractionStep, ...],
+) -> bool:
+    """Amortize a second schedule only on long, small-product trees."""
+    return (
+        len(path) >= 1024
+        and max(step.intermediate_size for step in path) <= 1 << 22
+        and sum(1 in step.output_shape for step in path) >= len(path) // 4
+    )
+
+
 def _slice_schedule(
     plan: TensorNetworkContractionPlan | TensorNetworkExpectationPlan,
     path: tuple[PairContractionStep, ...] | None,
     batch_size: int,
     objective: str,
+    *,
+    single_grid: bool = False,
 ) -> _SliceSchedule:
     """Reuse the immutable DAGs for identical sliced layouts and pair paths."""
     inputs = tuple(
@@ -325,6 +339,7 @@ def _slice_schedule(
     cached = _last_schedule.get()
     if (
         cached is not None
+        and cached.single_grid == single_grid
         and cached.objective == objective
         and cached.batch_size == batch_size
         and cached.inputs == inputs
@@ -378,11 +393,24 @@ def _slice_schedule(
         dag,
         reverse,
         _ReplayLayout.from_dag(dag),
+        single_grid=single_grid,
+    )
+    # Independent grid slices often have the same products with different
+    # placements of singleton axes. Removing those axes lets the forward
+    # and reverse schedules batch them together. Only packed replay can
+    # consume a flat scalar in place of the public singleton output.
+    flatten = bool(
+        batch_size == 1
+        and path
+        and single_grid
+        and plan.nodes[0].tensor.dtype == torch.complex128
+        and any(node.name.endswith(":crossing") for node in plan.nodes)
+        and _compact_grid_axes(path)
     )
     if (
         batch_size == 1
         and path
-        and any(len(step.output_shape) > 25 for step in path)
+        and (flatten or any(len(step.output_shape) > 25 for step in path))
         and all(sum(d > 1 for d in step.output_shape) <= 26 for step in path)
     ):
         # Packed replay flattens leaves and cotangents. When 25 or 26 non-unit
@@ -390,7 +418,9 @@ def _slice_schedule(
         # the public shape after replay, without permuting any elements.
         # Keep the original schedule for eager and checkpointed execution.
         units = {k for k, d in _label_dims(plan.nodes).items() if d == 1}
-        if all(sum(d > 1 for d in step.output_shape) <= 24 for step in path):
+        if not flatten and all(
+            sum(d > 1 for d in step.output_shape) <= 24 for step in path
+        ):
             units.difference_update(plan.output_labels)
         if units:
 
@@ -639,11 +669,22 @@ def execute_sliced_tn_explicit_reverse(
     )
     pair_steps = slicing.contraction_path or None
     objective = _slice_objective(slicing)
+    single_grid = (
+        _task_assignments is not None
+        and batch_size == 1
+        and len(assignment_batches) == 1
+        and source_nodes[0].tensor.is_cuda
+        and slicing.contraction_path_source == "native_training"
+        and not compiled_reverse
+        and checkpoint_budget_bytes is None
+        and not torch.are_deterministic_algorithms_enabled()
+    )
     schedule = _last_schedule.get()
     template_subnodes = None
     if (
         source is None
         or schedule is None
+        or schedule.single_grid != single_grid
         or not schedule.matches_source(source_nodes, source, slicing.sliced_labels)
         or schedule.outputs != source_outputs
         or schedule.path != pair_steps
@@ -658,7 +699,9 @@ def execute_sliced_tn_explicit_reverse(
             ),
             path=(),
         )
-        schedule = _slice_schedule(template_plan, pair_steps, batch_size, objective)
+        schedule = _slice_schedule(
+            template_plan, pair_steps, batch_size, objective, single_grid=single_grid
+        )
         if source is not None:
             schedule = replace(
                 schedule, source=source, cuts=tuple(slicing.sliced_labels)

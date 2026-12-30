@@ -2,11 +2,12 @@
 
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, replace
+from functools import lru_cache
 
 import torch
 
 from flagquantum.simulation.tensor_network.contraction import (
-    _pair_steps_from_dynamic_path,
+    _pair_steps,
 )
 from flagquantum.simulation.tensor_network.models import (
     DEFAULT_WRITE_WEIGHT,
@@ -20,7 +21,6 @@ from flagquantum.simulation.tensor_network.path_search import (
 
 from .slice_replay import _EIGHT_RANK_LIMIT, _STREAMED_COMPLEX_LIMIT
 from .training_subtrees import anneal_tree, refine_subtrees
-from .training_sweep import _LiveOperands
 
 
 @dataclass
@@ -30,6 +30,32 @@ class _RotationTree:
     masks: list[int]
     peak: int
     changed: bool
+
+
+@dataclass(frozen=True)
+class _RotationInputs:
+    leaves: tuple[_SearchNode, ...]
+    masks: tuple[int, ...]
+    positions: dict[int, list[int]]
+    bits: dict[int, int]
+
+
+@lru_cache(maxsize=2)
+def _rotation_inputs(
+    operands: tuple[tuple[str, tuple[int, ...], tuple[int, ...]], ...],
+) -> _RotationInputs:
+    """Index shape-only leaves once for all projections of a binary grid."""
+    positions: dict[int, list[int]] = {}
+    bits: dict[int, int] = {}
+    leaves = []
+    for i, (name, labels, shape) in enumerate(operands):
+        leaves.append(_SearchNode(_DryRunTensor(shape, torch.float32), labels, name))
+        for label, dim in zip(labels, shape, strict=True):
+            positions.setdefault(label, []).append(i)
+            if dim == 2 and label not in bits:
+                bits[label] = 1 << len(bits)
+    masks = tuple(sum(bits.get(k, 0) for k in node.labels) for node in leaves)
+    return _RotationInputs(tuple(leaves), masks, positions, bits)
 
 
 def _rotation_tree(
@@ -47,28 +73,22 @@ def _rotation_tree(
     n = len(operands)
     if n > _EIGHT_RANK_LIMIT or len(path) != n - 1 or not path:
         return None
-    leaves = [
-        _SearchNode(
-            tensor=_DryRunTensor(
-                tuple(d for k, d in zip(labels, shape, strict=True) if k not in cut),
-                torch.float32,
-            ),
-            labels=tuple(k for k in labels if k not in cut),
-            name=name,
-        )
-        for name, labels, shape in operands
-    ]
-    bits: dict[int, int] = {}
-    for node in leaves:
-        for label, dim in zip(node.labels, node.tensor.shape, strict=True):
-            if dim == 2 and label not in bits:
-                bits[label] = 1 << len(bits)
+    # Bond numbers need not be dense after a cut. Preserve the original
+    # bit positions so untouched leaves and their masks stay reusable.
+    inputs = _rotation_inputs(operands)
+    leaves = list(inputs.leaves)
+    initial = list(inputs.masks)
+    for i in {i for label in cut for i in inputs.positions.get(label, ())}:
+        name, labels, shape = operands[i]
+        kept = tuple(k for k in labels if k not in cut)
+        dims = tuple(d for k, d in zip(labels, shape, strict=True) if k not in cut)
+        leaves[i] = _SearchNode(_DryRunTensor(dims, torch.float32), kept, name)
+        initial[i] = sum(inputs.bits.get(k, 0) for k in kept)
     ids = {node.name: i for i, node in enumerate(leaves)}
     if len(ids) != n or any(
         len(set(node.labels)) != len(node.labels) for node in leaves
     ):
         return None
-    initial = [sum(bits.get(k, 0) for k in node.labels) for node in leaves]
     tree = [(-1, -1)] * n
     for step in path:
         name = f"({step.left},{step.right})"
@@ -220,12 +240,13 @@ def _emit_path(
         if index >= n:
             order.append(index)
             pending.extend(best[index])
-    active = _LiveOperands(n)
+    pairs: list[tuple[int, int]] = []
     slots = list(range(len(best)))
     for index in reversed(order):
         x, y = best[index]
-        slots[index] = active.merge(slots[x], slots[y])
-    return _pair_steps_from_dynamic_path(leaves, outputs, active.pairs)
+        slots[index] = n + len(pairs)
+        pairs.append((slots[x], slots[y]))
+    return _pair_steps(leaves, outputs, pairs, fixed_slots=True)
 
 
 def _compact_grid_row(
@@ -294,25 +315,26 @@ def _restore_bonds(
     The projected labels and sizes no longer contain the sliced bonds. Only
     the tree topology may be reused. Ambiguous names cannot identify it.
     """
-    leaves = [
-        _SearchNode(
-            tensor=_DryRunTensor(shape, torch.float32), labels=labels, name=name
-        )
-        for name, labels, shape in operands
-    ]
+    leaves = _rotation_inputs(operands).leaves
     slots = {node.name: i for i, node in enumerate(leaves)}
     if len(slots) != len(leaves) or len(projected) != len(leaves) - 1:
         return ()
-    active = _LiveOperands(len(leaves))
+    pairs: list[tuple[int, int]] = []
+    consumed: set[int] = set()
     for step in projected:
         name = f"({step.left},{step.right})"
         if name in slots:
             return ()
         try:
-            slots[name] = active.merge(slots[step.left], slots[step.right])
-        except (KeyError, ValueError):
+            x, y = slots[step.left], slots[step.right]
+        except KeyError:
             return ()
-    return _pair_steps_from_dynamic_path(leaves, outputs, active.pairs)
+        if x == y or x in consumed or y in consumed:
+            return ()
+        consumed.update((x, y))
+        slots[name] = len(slots)
+        pairs.append((x, y))
+    return _pair_steps(leaves, outputs, pairs, fixed_slots=True)
 
 
 def _project_cuts(

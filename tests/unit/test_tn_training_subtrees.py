@@ -311,3 +311,62 @@ def test_root_shuffle_preserves_seeded_rotation_stream(
         links.append((0 if not i else n + i - 1, i + 1))
     training_subtrees.anneal_tree(links, [0] * len(links), n, 13)
     assert checked > 0
+
+
+def test_rotation_projections_keep_uncut_bonds_and_unit_axes() -> None:
+    from flagquantum.simulation.tensor_network.contraction import (
+        _pair_steps_from_dynamic_path,
+    )
+
+    operands = (
+        ("a", (8, 3, 4), (1, 2, 2)),
+        ("b", (3, 7), (2, 2)),
+        ("c", (4, 7, 8), (2, 2, 1)),
+    )
+    inputs = training_rotations._rotation_inputs(operands)
+    path = _pair_steps_from_dynamic_path(inputs.leaves, (), ((0, 1), (0, 1)))
+    for cut in (frozenset({3}), frozenset({4, 8}), frozenset()):
+        tree = training_rotations._rotation_tree(path, operands, cut)
+        assert tree is not None
+        for i, (node, original) in enumerate(
+            zip(tree.leaves, inputs.leaves, strict=True)
+        ):
+            assert (node is original) == cut.isdisjoint(original.labels)
+            assert node.labels == tuple(k for k in original.labels if k not in cut)
+            assert tuple(node.tensor.shape) == tuple(
+                1 if k == 8 else 2 for k in node.labels
+            )
+            assert tree.masks[i] == sum(inputs.bits.get(k, 0) for k in node.labels)
+        assert tree.masks[-1] == 0
+        tree.masks[0] = -1
+        tree.leaves.clear()
+    assert training_rotations._rotation_inputs(operands) is inputs
+    assert inputs.masks[0] == 3
+
+
+def test_fixed_tree_slots_preserve_shared_axes_and_reject_consumed_inputs() -> None:
+    from flagquantum.simulation.tensor_network.contraction import (
+        _pair_steps,
+        _pair_steps_from_dynamic_path,
+    )
+
+    leaves = training_rotations._rotation_inputs(
+        (
+            ("a", (1, 2), (2, 1)),
+            ("b", (1, 3), (2, 3)),
+            ("c", (1, 2, 3), (2, 1, 3)),
+            ("d", (2,), (1,)),
+        )
+    ).leaves
+    dynamic = ((2, 0), (2, 1), (0, 1))
+    fixed = ((2, 0), (4, 3), (1, 5))
+    expected = _pair_steps_from_dynamic_path(leaves, (2,), dynamic)
+    assert _pair_steps(leaves, (2,), fixed, fixed_slots=True) == expected
+    assert expected[0].output_labels == (1, 2, 3)
+    for invalid in (((2, 0), (4, 0), (1, 5)), ((2, 0), (4, 3), (4, 5))):
+        with pytest.raises(ValueError, match="live operands"):
+            _pair_steps(leaves, (2,), invalid, fixed_slots=True)
+    with pytest.raises(ValueError, match="out of range"):
+        _pair_steps(leaves, (2,), ((4, 0),), fixed_slots=True)
+    with pytest.raises(ValueError, match="did not reduce"):
+        _pair_steps(leaves, (2,), fixed[:-1], fixed_slots=True)

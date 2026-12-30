@@ -278,7 +278,7 @@ class TrainingCone:
             wide = len(plan.nodes) > _SWEEP_NODE_LIMIT
             dense = (
                 bool(factors)
-                and len(plan.nodes) > _GENERAL_NODE_LIMIT
+                and (len(plan.nodes) > _GENERAL_NODE_LIMIT or plan.n_qubits % 2 == 1)
                 and 4 * len(factors[0][0]) >= 7 * plan.n_qubits
             )
             # Long chains benefit from the same binary crossing bonds.
@@ -478,7 +478,7 @@ def _trace_targets(
     return replace(plan, nodes=tuple(nodes), path=())
 
 
-def _bounded_grid(ir: CircuitIR) -> bool:
+def _bounded_grid(ir: CircuitIR, *, odd_rows: bool = False) -> bool:
     """Recognize alternating grids with optional interior CX links.
 
     The first full matching prepares the pairs. The final full matching
@@ -487,7 +487,8 @@ def _bounded_grid(ir: CircuitIR) -> bool:
     layers before scoring the actual open bonds of the folded graph.
     """
     side = isqrt(ir.n_wires)
-    if side * side != ir.n_wires or side not in (6, 8, 10, 12):
+    sides = (7, 9, 11, 13, 15, 17) if odd_rows else (6, 8, 10, 12)
+    if side * side != ir.n_wires or side not in sides:
         return False
     ops = ir.instructions
     pos = 0
@@ -513,6 +514,10 @@ def _bounded_grid(ir: CircuitIR) -> bool:
                     complete = False
         if pos == len(ops):
             depth = layer + 1
+            if odd_rows:
+                # The unmatched site alternates between the ends of each
+                # line. Keep all interior links for the six-layer sweep.
+                return complete and not sparse and depth == 6
             # Keep the seven-layer limit even when interior links are absent.
             if side == 12:
                 return complete and depth == 7
@@ -685,12 +690,21 @@ def training_cone(source: Any, axes: _Axes, world_size: int) -> TrainingCone | N
     # worth of CX gates amortize fusion for a single rotation family.
     # Keep the higher density threshold for mixed batches.
     width = ir.n_wires
-    first = program.instructions[width : width + width // 2]
+    # Odd square grids leave the last site of each row unpaired.
+    # Its rotation stays in the single-gate batch, never a prepared pair.
+    odd_grid = (
+        width % 2 == 1
+        and global_z
+        and world_size in (4, 8)
+        and _bounded_grid(ir, odd_rows=True)
+    )
+    matched = width - isqrt(width) if odd_grid else width
+    first = program.instructions[width : width + matched // 2]
     pairs = len(kept) - rotations
     fuse = (
         folded
         and len(index) == width
-        and width % 2 == 0
+        and (width % 2 == 0 or odd_grid)
         and (
             4 * pairs >= 7 * width
             or (
@@ -699,7 +713,7 @@ def training_cone(source: Any, axes: _Axes, world_size: int) -> TrainingCone | N
         )
         and all(len(op.wires) == 1 for op in program.instructions[:width])
         and all(op.name == "cx" for op in first)
-        and len({i for op in first for i in op.wires}) == width
+        and len({i for op in first for i in op.wires}) == matched
     )
     return TrainingCone(
         program,
@@ -736,7 +750,7 @@ def _split_grid(
     original rotation batches to preserve derivatives even at zero angles.
     """
     side = plan.n_qubits if chain else isqrt(plan.n_qubits)
-    if side % 2 or (not chain and side * side != plan.n_qubits):
+    if (chain and side % 2) or (not chain and side * side != plan.n_qubits):
         return plan, count
     start = count - len(a)
     edges = [op.wires for op in program.instructions if op.name == "cx"]
@@ -755,13 +769,16 @@ def _split_grid(
             continue
         if v != u + 1 or v % side == 0:
             return plan, count
-        if u % 2 and len(plan.nodes[start + i].labels) == 4:
+        if (u % side) % 2 and len(plan.nodes[start + i].labels) == 4:
             row = u // side
             if chain or row % 2:
                 indices.append(i)
             elif row < 6 or row >= side - 2:
                 boundary.append(i)
     expanded = len(plan.nodes) + 2 * len(indices)
+    # Keep the ordinary planner when even the split graph fits it.
+    if side % 2 and expanded <= _GENERAL_NODE_LIMIT:
+        return plan, count
     if not indices or expanded - 2 * plan.n_qubits > prepared_limit:
         return plan, count
     width = 0
