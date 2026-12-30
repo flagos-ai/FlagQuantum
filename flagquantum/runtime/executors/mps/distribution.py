@@ -101,25 +101,39 @@ def _advance_right_tail(
 ) -> None:
     """Run commuting exact gates while the left owner projects the boundary.
 
-    Leave the first neighbor pending because it consumes the returned site.
-    A saturated right-isometric tail can absorb later rotations on the same
-    axis first. No bond shape changes and no projection is reordered.
+    Leave every intervening projection and the first exact neighbor
+    pending. Later same-axis rotations commute with that neighbor and
+    preserve the right isometry seen by the projections.
     """
     start = max(instructions[index].wires)
     local = state.local_tensors
+    cap = state.config.max_bond
+    pending = None
     for pos in range(index + 1, len(instructions)):
         gate = instructions[pos]
         left = start + pos - index - 1
+        if left + 1 not in local or gate.wires not in (
+            (left, left + 1),
+            (left + 1, left),
+        ):
+            break
+        # In the saturated interior the next projection keeps the
+        # existing bond size. Never consume its inputs ahead of time.
         if (
-            left + 1 not in local
-            or gate.wires not in ((left, left + 1), (left + 1, left))
-            or gate.name != instructions[index + 1].name
-            or dimensions[left + 1] != 2 * dimensions[left + 2]
+            pending is None
+            and dimensions[left] == dimensions[left + 1] == dimensions[left + 2] == cap
+        ):
+            continue
+        if (
+            dimensions[left + 1] != 2 * dimensions[left + 2]
             or dimensions[left] <= dimensions[left + 2]
         ):
             break
-        if pos == index + 1:
+        if pending is None:
+            pending = gate.name
             continue
+        if gate.name != pending:
+            break
         ref = local[left]
         pair, info = apply_rank_local_mps_instruction(
             gate,

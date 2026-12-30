@@ -36,16 +36,20 @@ def compare(device):
 
     gpu = device.type == "cuda"
     batch = 1
-    current = forward._forward_svd_policy
+    current = forward._advance_right_tail
+
+    def previous(*args):
+        start = max(args[1][args[2]].wires)
+        if args[3][start : start + 3] == [args[0].config.max_bond] * 3:
+            return
+        current(*args)
+
     for n, depth, cap in [
-        (32, 11, 96),
-        (24, 11, 160),
-        (32, 11, 192),
-        (24, 11, 320),
-        (32, 11, 384),
-        (24, 11, 640),
-        (32, 11, 768),
-        (24, 11, 992),
+        (16, 16, 64),
+        (18, 16, 128),
+        (20, 16, 256),
+        (22, 16, 512),
+        (32, 12, 128),
     ]:
         circuit = Circuit(n, device=device, dtype=torch.complex64)
         rng = random.Random(407)
@@ -56,7 +60,7 @@ def compare(device):
             for q in range(n - 1):
                 gate = (
                     circuit.rzz
-                    if n == 32
+                    if n > 0
                     else (circuit.rxx, circuit.ryy, circuit.rzz)[(q + layer) % 3]
                 )
                 gate(q, q + 1, torch.tensor(rng.uniform(1.1, 2.0), device=device))
@@ -67,10 +71,10 @@ def compare(device):
         stats = {}
         w = world
         group = None
-        for i in range(4):
+        for i in range(7):
             for m in (modes if i % 2 == 0 else modes[::-1]):
                 dist.barrier()
-                forward._forward_svd_policy = base if m == "direct" else current
+                forward._advance_right_tail = previous if m == "direct" else current
                 reset_mps_gram_eigh_stats()
                 if gpu:
                     torch.cuda.synchronize(device)
@@ -93,7 +97,7 @@ def compare(device):
                 dist.all_reduce(latency, op=dist.ReduceOp.MAX, group=group)
                 if i >= 1:
                     samples[m].append(latency.item())
-                if i == 3:
+                if i == 6:
                     s = r.summary()
                     counts = mps_gram_eigh_stats()
                     row = torch.tensor(
@@ -173,7 +177,7 @@ def compare(device):
                 abs(stats["default"]["discarded"] - stats["direct"]["discarded"]) < 1e-4
             )
             print(
-                "MPS_CHAIN "
+                "MPS_TAILCHAIN "
                 + json.dumps(
                     dict(
                         device=torch.cuda.get_device_name(device) if gpu else "cpu",
@@ -189,8 +193,4 @@ def compare(device):
                 flush=True,
             )
         dist.barrier()
-    forward._forward_svd_policy = current
-
-
-def base(*args, **kwargs):
-    return "gesvd", False
+    forward._advance_right_tail = current
