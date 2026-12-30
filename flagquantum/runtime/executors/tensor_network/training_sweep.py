@@ -187,7 +187,7 @@ def paired_row_sweep(
     width = plan.n_qubits
     side = width if chain else isqrt(width)
     nodes = plan.nodes
-    if side < 2 or side % 2 or (not chain and side * side != width):
+    if side < 2 or (chain and side % 2) or (not chain and side * side != width):
         return ()
     split = next(
         (i for i, node in enumerate(nodes) if node.name == "batch_identity"), -1
@@ -203,9 +203,13 @@ def paired_row_sweep(
     positions = list(range(half))
     wire: dict[int, int] = {}
     if prepared:
-        if len(prepared) * 2 != width or any(
-            nodes[i].tensor.shape != (1, 2, 2) or len(nodes[i].labels) != 3
-            for i in prepared
+        if (
+            side % 2
+            or len(prepared) * 2 != width
+            or any(
+                nodes[i].tensor.shape != (1, 2, 2) or len(nodes[i].labels) != 3
+                for i in prepared
+            )
         ):
             return ()
         for j, i in enumerate(prepared):
@@ -261,7 +265,9 @@ def paired_row_sweep(
         if position is None:
             return ()
         slots.append(position)
-    columns: list[list[int]] = [[] for _ in range(width // 2)]
+    # The final unpaired row still contributes one group per column.
+    groups = width // 2 if chain else ((side + 1) // 2) * side
+    columns: list[list[int]] = [[] for _ in range(groups)]
     for i, slot in enumerate(slots):
         row, col = divmod(slot, side)
         columns[slot // 2 if chain else (row // 2) * side + col].append(i)

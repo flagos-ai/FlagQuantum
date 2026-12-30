@@ -670,3 +670,59 @@ def test_irregular_seven_layer_grid_keeps_complete_boundary_matchings(
         inputs = sum(node.tensor.numel() for node in plan.nodes)
         writes = sum(step.intermediate_size for step in cuts.contraction_path)
         assert (inputs + writes) * cuts.element_size_bytes <= _STREAMED_COMPLEX_LIMIT
+
+
+@pytest.mark.parametrize("side", [9, 15])
+def test_odd_rows_preserve_unmatched_corner_gradients(
+    side: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from flagquantum.runtime.executors.tensor_network.sliced_reverse import (
+        execute_sliced_tn_explicit_reverse,
+    )
+
+    monkeypatch.setattr(torch, "are_deterministic_algorithms_enabled", lambda: False)
+    # Incoming boundary controls are fixed zeros. The bottom-right corner
+    # has the same gate families and matching phases as a standalone 3x3.
+    circuit, params = _square_grid(side, 6, 3)
+    cone = training_cone(circuit, ((), (), tuple(range(side**2))), 4)
+    assert cone is not None and cone.fuse_pairs and not cone.cell_sweep
+    for delta in (0.0, 0.25):
+        small, angles = _square_grid(3, 6, 3)
+        with torch.no_grad():
+            params[8].add_(delta)
+            angles[8].add_(delta)
+        expected = small.expectation_ps(z=list(range(9))).real.sum()
+        gradients = torch.autograd.grad(expected, angles)
+        plan, _ = cone.bind_expectation()
+        assert not any(node.name.endswith(":prepared") for node in plan.nodes)
+        assert any(node.name.endswith(":crossing") for node in plan.nodes) == (
+            side == 15
+        )
+        labels = _default_sliced_labels(plan, slice_count=2, world_size=4)
+        cuts = automatic_training_cuts(plan, labels, materialize=True)
+        assert cuts.peak_size <= 1 << 20
+        result = execute_sliced_tn_explicit_reverse(plan, cuts, params)
+        torch.testing.assert_close(
+            result.value.real.sum(), expected, rtol=1e-10, atol=1e-12
+        )
+        for got, ref in zip(result.parameter_gradients, gradients, strict=True):
+            torch.testing.assert_close(
+                torch.zeros_like(ref) if got is None else got,
+                ref,
+                rtol=1e-10,
+                atol=1e-12,
+            )
+
+
+def test_odd_grid_requires_complete_six_layer_matchings() -> None:
+    from flagquantum.core.ir.circuit import ensure_circuit_ir
+    from flagquantum.runtime.executors.tensor_network.training_cone import _bounded_grid
+
+    for side, depth, gaps in (
+        (7, 6, True),
+        (9, 7, False),
+        (11, 5, False),
+        (8, 6, False),
+    ):
+        circuit, _ = _square_grid(side, depth, side, gaps=gaps)
+        assert not _bounded_grid(ensure_circuit_ir(circuit), odd_rows=True)
