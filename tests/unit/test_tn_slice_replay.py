@@ -1186,8 +1186,10 @@ def test_chunked_replay_reduces_each_slice_once(
     assert replay._replay_chunked_slices(*args) is None
 
 
-def test_two_large_rows_share_one_capture_buffer(
+@pytest.mark.parametrize("count", [1, 2])
+def test_large_rows_use_one_capture_buffer(
     monkeypatch: pytest.MonkeyPatch,
+    count: int,
 ) -> None:
     from contextlib import nullcontext
     from unittest.mock import Mock
@@ -1198,7 +1200,7 @@ def test_two_large_rows_share_one_capture_buffer(
         identity="dag", values=[Mock(nbytes=replay._LARGE_ROW_LIMIT, shape=(8,))]
     )
     reverse = Mock(identity="reverse", records=[Mock()])
-    rows = torch.ones(2, 8, dtype=torch.complex128)
+    rows = torch.ones(count, 8, dtype=torch.complex128)
     free = 64 * 1024**3
     monkeypatch.setattr(replay, "cuda_free_bytes", lambda _: free)
     monkeypatch.setattr(replay, "cuda_warmup_stream", lambda _: nullcontext())

@@ -1028,7 +1028,16 @@ def _grid_cuts(
                 ):
                     peak, cost, writes = high, work, volume
                     cuts, path = trial, candidate
-        if small_grid and not stage_seed and count == 4 and len(labels) < 4:
+        if (
+            small_grid
+            and not stage_seed
+            and count == 4
+            and (
+                len(labels) < 4
+                or peak > peak_limit
+                or (writes + inputs) * size > tape_limit
+            )
+        ):
             # Only a speculative fourth cut may be reduced to three.
             # A required fourth cut keeps all sixteen ranks occupied.
             initial = (
@@ -1043,7 +1052,7 @@ def _grid_cuts(
             wider = []
             for order in _annealed_orders(initial, specs, plan.output_labels):
                 orders.append(order)
-                for bits in (3, 4):
+                for bits in range(max(3, len(labels)), 5):
                     trial, candidate = _project_cuts(
                         order, specs, plan.output_labels, eligible, bits, True
                     )

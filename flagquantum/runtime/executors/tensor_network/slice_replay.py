@@ -582,12 +582,14 @@ def _capture_slice(
     # Budget one live row before considering sequential reuse. Keep the
     # full row count on the entry so the width check remains stable.
     capture_rows = packed[:1] if tape_bytes > _PACKED_TAPE_LIMIT else packed
-    grouped_rows = (
-        len(packed) in (2, 4, 8, 16)
+    # The large complex tape budget covers one live row, including
+    # when a wider process group leaves exactly one slice on each rank.
+    bounded_rows = (
+        len(packed) in (1, 2, 4, 8, 16)
         and packed.numel() <= 262144
         and all(len(v.shape) <= 25 for v in dag.values)
     )
-    width = _capture_width(capture_rows, tape_bytes, large_row=grouped_rows)
+    width = _capture_width(capture_rows, tape_bytes, large_row=bounded_rows)
     batchable = all(len(value.shape) <= 24 for value in dag.values)
     if width == 2 and not batchable:
         width = 1
@@ -631,7 +633,8 @@ def _capture_slice(
     group_width = min(4, len(packed))
     stream_shared = (
         _PACKED_TAPE_LIMIT < tape_bytes <= _LARGE_ROW_LIMIT
-        and grouped_rows
+        and bounded_rows
+        and len(packed) > 1
         and bool(shared_inputs)
         and packed.dtype == torch.complex128
         and _reuse_streamed_tree(dag, shared_inputs, group_width)
