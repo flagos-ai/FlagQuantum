@@ -172,7 +172,8 @@ def anneal_tree(
         return (1 << ((ranks[a] + ranks[b] + out) // 2)) + (write_weight << out)
 
     best = links.copy()
-    lowest = sum(score(*links[i], ranks[i]) for i in order)
+    scores = [0] * n + [score(*links[i], ranks[i]) for i in order]
+    lowest = sum(scores)
     total = lowest
     passes = 80
     for step in range(passes):
@@ -182,25 +183,26 @@ def anneal_tree(
             x, y = links[root]
             if x < n or (y >= n and rng.random() < 0.5):
                 x, y = y, x
-            if x < n or max(ranks[root], ranks[x], ranks[y]) < 8:
+            if x < n or (ranks[root] < 8 and ranks[x] < 8 and ranks[y] < 8):
                 continue
             a, b = links[x]
             if rng.random() < 0.5:
                 a, b = b, a
-            old = score(a, b, ranks[x]) + score(x, y, ranks[root])
+            old = scores[x] + scores[root]
             mask = masks[a] ^ masks[y]
             mid = mask.bit_count()
-            new = (
-                score(a, y, mid)
-                + (1 << ((mid + ranks[b] + ranks[root]) // 2))
-                + (write_weight << ranks[root])
+            child_score = score(a, y, mid)
+            root_score = (1 << ((mid + ranks[b] + ranks[root]) // 2)) + (
+                write_weight << ranks[root]
             )
+            new = child_score + root_score
             # Use relative cost so large and small subtrees can both move.
             if new > old and rng.random() >= exp((1 - new / old) / temperature):
                 continue
             links[root], links[x] = (x, b), (a, y)
             masks[x], ranks[x] = mask, mid
             # Only these two nodes changed. Keep the exact integer sum.
+            scores[x], scores[root] = child_score, root_score
             total += new - old
         if total < lowest:
             best, lowest = links.copy(), total

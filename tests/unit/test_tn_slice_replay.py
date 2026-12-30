@@ -856,11 +856,21 @@ def test_replay_sharing_is_scoped_to_batchable_rows(
     second = tuple((*row, (fixed, 0)) for row in rows)
     groups = local * 2 + second * 2
     assert replay._shared_slice_inputs(plan.nodes, large, groups) == expected
+    # Four consecutive uploads may each fix a different cut. A change
+    # inside even the last upload must disable sharing for that operand.
+    assert replay._shared_slice_inputs(plan.nodes, large, groups * 2) == expected
+    assert (
+        replay._shared_slice_inputs(plan.nodes, large, (groups * 2)[:-1] + local[:1])
+        < expected
+    )
+    assert not replay._shared_slice_inputs(plan.nodes, large, groups * 3)
     assert (
         replay._shared_slice_inputs(plan.nodes, large, groups[:-1] + local[:1])
         < expected
     )
-    assert not replay._shared_slice_inputs(plan.nodes, large, groups[:2])
+    assert replay._shared_slice_inputs(plan.nodes, large, groups[:2]) == expected
+    oversized = replace(large, tape_bytes=replay._LARGE_ROW_LIMIT + 1)
+    assert not replay._shared_slice_inputs(plan.nodes, oversized, groups)
     streamed = replace(layout, tape_bytes=replay._PACKED_TAPE_LIMIT + 1)
     for current, count in ((layout, 1), (layout, 2), (streamed, 2)):
         run.reset_mock()
@@ -868,9 +878,7 @@ def test_replay_sharing_is_scoped_to_batchable_rows(
             dag, reverse, plan.nodes, current, rows[:count], (angle,)
         )
         run.assert_called_once()
-        assert run.call_args.args[-1] == (
-            expected if current is layout and count == 2 else frozenset()
-        )
+        assert run.call_args.args[-1] == (expected if count == 2 else frozenset())
 
 
 def test_real_capture_reuses_only_the_rank_check(
@@ -1053,7 +1061,8 @@ def test_large_row_needs_single_buffer_and_free_memory(
     assert replay._capture_width(rows[:1], limit, large_row=True) == 0
 
 
-def test_stream_shared_tree_matches_summed_leaf_pullback() -> None:
+@pytest.mark.parametrize("width", [2, 4])
+def test_stream_shared_tree_matches_summed_leaf_pullback(width: int) -> None:
     circuit = fq.Circuit(5, device="cpu", dtype=torch.complex128)
     for _ in range(3):
         for i in range(5):
@@ -1063,12 +1072,14 @@ def test_stream_shared_tree_matches_summed_leaf_pullback() -> None:
     dag = _sliced_tn_dag(plan, plan.slicing_plan(sliced_labels=(6, 7)), None)
     reverse = plan_explicit_tn_reverse_dag(dag)
     rows = []
-    for i in range(4):
+    for i in range(width):
         nodes = _slice_nodes(plan.nodes, {6: i // 2, 7: i % 2})
         rows.append(torch.cat([node.tensor.flatten() for node in nodes]))
     keys = tuple(f"input:{i}" for i in range(len(nodes)))
     shared = frozenset(
-        k for k, n in zip(keys, plan.nodes, strict=True) if {6, 7}.isdisjoint(n.labels)
+        k
+        for k, n in zip(keys, plan.nodes, strict=True)
+        if ({7} if width == 2 else {6, 7}).isdisjoint(n.labels)
     )
     snapshot = _Snapshot(
         keys,
@@ -1093,3 +1104,23 @@ def test_stream_shared_tree_matches_summed_leaf_pullback() -> None:
                 assert not a[1:].count_nonzero()
             else:
                 torch.testing.assert_close(a, b)
+
+
+def test_stream_reuse_accounts_for_one_shared_copy_per_group() -> None:
+    from flagquantum.runtime.executors.tensor_network.slice_replay import (
+        _reuse_streamed_tree,
+    )
+
+    circuit = fq.Circuit(3, device="cpu", dtype=torch.complex128)
+    circuit.ry(0, theta=0.5).cx(0, 1)
+    plan = build_tensor_network_expectation(circuit, z=[1])
+    dag = _sliced_tn_dag(plan, plan.slicing_plan(sliced_labels=(4,)), None)
+    first, second = dag.operations[:2]
+    # A common tenth of the work saves 5% in pairs and 7.5% in fours.
+    common = replace(first, estimated_cost=92, intermediate_elements=1)
+    other = replace(second, estimated_cost=892, intermediate_elements=1)
+    dag = replace(dag, operations=(common, other))
+    shared = frozenset(common.input_value_ids)
+    assert not _reuse_streamed_tree(dag, shared, 2)
+    assert _reuse_streamed_tree(dag, shared, 4)
+    assert not _reuse_streamed_tree(dag, frozenset(), 4)

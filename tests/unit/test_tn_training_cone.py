@@ -594,3 +594,38 @@ def test_dense_grid_recovers_large_single_row(monkeypatch: pytest.MonkeyPatch) -
                 fixed.add(f"({step.left},{step.right})")
                 saved += step.estimated_cost
         assert 5 * saved >= cuts.per_slice_cost
+
+
+@pytest.mark.parametrize("world", [4, 8])
+def test_streamed_grid_groups_rank_local_rows(
+    world: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from itertools import product
+
+    from flagquantum.runtime.executors.tensor_network.slice_replay import (
+        _ReplayLayout,
+        _reuse_streamed_tree,
+        _shared_slice_inputs,
+    )
+    from flagquantum.runtime.executors.tensor_network.sliced_reverse import (
+        _sliced_tn_dag,
+    )
+
+    monkeypatch.setattr(torch, "are_deterministic_algorithms_enabled", lambda: False)
+    circuit, _ = _square_grid(8, 9, 8)
+    cone = training_cone(circuit, ((), (), tuple(range(64))), world)
+    assert cone is not None
+    plan, _ = cone.bind_expectation()
+    labels = _default_sliced_labels(plan, slice_count=2, world_size=world)
+    cuts = automatic_training_cuts(plan, labels)
+    dag = _sliced_tn_dag(plan, cuts, None)
+    layout = _ReplayLayout.from_dag(dag)
+    assignments = [
+        tuple(zip(cuts.sliced_labels, values, strict=True))
+        for values in product(range(2), repeat=len(cuts.sliced_labels))
+    ]
+    assert len(assignments) == 16
+    for rank in range(world):
+        local = assignments[rank::world]
+        shared = _shared_slice_inputs(plan.nodes, layout, local)
+        assert _reuse_streamed_tree(dag, shared, len(local))

@@ -1,7 +1,7 @@
 """Select internal bonds by the work they remove from a training contraction."""
 
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from functools import lru_cache
@@ -101,17 +101,21 @@ def _training_layout(nodes: Sequence[TensorNetworkNode]) -> _TrainingLayout:
     return layout
 
 
-def _rotate_binary_path(
+@dataclass
+class _RotationTree:
+    leaves: list[_SearchNode]
+    links: list[tuple[int, int]]
+    masks: list[int]
+    peak: int
+    changed: bool
+
+
+def _rotation_tree(
     path: tuple[PairContractionStep, ...],
     operands: tuple[tuple[str, tuple[int, ...], tuple[int, ...]], ...],
-    outputs: tuple[int, ...],
     cut: frozenset[int],
-    refine: bool,
     write_weight: int = DEFAULT_WRITE_WEIGHT,
-    *,
-    anneal_seed: int | None = None,
-    anneal_weight: int = DEFAULT_WRITE_WEIGHT,
-) -> tuple[PairContractionStep, ...]:
+) -> _RotationTree | None:
     """Regroup adjacent pairs on an already sliced binary network.
 
     A bit represents an internal dimension of size two. Since every such
@@ -120,7 +124,7 @@ def _rotate_binary_path(
     """
     n = len(operands)
     if n > _EIGHT_RANK_LIMIT or len(path) != n - 1 or not path:
-        return path
+        return None
     leaves = [
         _SearchNode(
             tensor=_DryRunTensor(
@@ -141,13 +145,13 @@ def _rotate_binary_path(
     if len(ids) != n or any(
         len(set(node.labels)) != len(node.labels) for node in leaves
     ):
-        return path
+        return None
     initial = [sum(bits.get(k, 0) for k in node.labels) for node in leaves]
     tree = [(-1, -1)] * n
     for step in path:
         name = f"({step.left},{step.right})"
         if name in ids or step.left not in ids or step.right not in ids:
-            return path
+            return None
         x, y = ids[step.left], ids[step.right]
         ids[name] = len(tree)
         tree.append((x, y))
@@ -228,17 +232,63 @@ def _rotate_binary_path(
             best = links
             best_masks = masks
             break
-    if anneal_seed is not None:
-        best = anneal_tree(
-            best.copy(), best_masks.copy(), n, anneal_seed, write_weight=anneal_weight
-        )
-    elif refine:
-        proposal = best.copy()
-        if refine_subtrees(proposal, best_masks.copy(), n, peak):
-            best = proposal
-    if best is tree:
-        return path
+    return _RotationTree(leaves, best, best_masks, peak, best is not tree)
 
+
+def _rotate_binary_path(
+    path: tuple[PairContractionStep, ...],
+    operands: tuple[tuple[str, tuple[int, ...], tuple[int, ...]], ...],
+    outputs: tuple[int, ...],
+    cut: frozenset[int],
+    refine: bool,
+    write_weight: int = DEFAULT_WRITE_WEIGHT,
+) -> tuple[PairContractionStep, ...]:
+    tree = _rotation_tree(path, operands, cut, write_weight)
+    if tree is None:
+        return path
+    n = len(tree.leaves)
+    if refine:
+        proposal = tree.links.copy()
+        if refine_subtrees(proposal, tree.masks.copy(), n, tree.peak):
+            return _emit_path(tree.leaves, outputs, proposal)
+    if not tree.changed:
+        return path
+    return _emit_path(tree.leaves, outputs, tree.links)
+
+
+_DEFAULT_TRIALS = tuple((i, DEFAULT_WRITE_WEIGHT) for i in range(4))
+
+
+def _annealed_orders(
+    path: tuple[PairContractionStep, ...],
+    operands: tuple[tuple[str, tuple[int, ...], tuple[int, ...]], ...],
+    outputs: tuple[int, ...],
+    trials: Sequence[tuple[int, int]] = _DEFAULT_TRIALS,
+    *,
+    cut: frozenset[int] = frozenset(),
+) -> Iterator[tuple[PairContractionStep, ...]]:
+    """Share the greedy starting tree but isolate each seed's mutations."""
+    tree = _rotation_tree(path, operands, cut, 0)
+    for seed, write_weight in trials:
+        if tree is None:
+            yield path
+            continue
+        links = anneal_tree(
+            tree.links.copy(),
+            tree.masks.copy(),
+            len(tree.leaves),
+            seed,
+            write_weight=write_weight,
+        )
+        yield _emit_path(tree.leaves, outputs, links)
+
+
+def _emit_path(
+    leaves: list[_SearchNode],
+    outputs: tuple[int, ...],
+    best: list[tuple[int, int]],
+) -> tuple[PairContractionStep, ...]:
+    n = len(leaves)
     # Rotations can move a later operand below an earlier one. Emit a fresh
     # postorder iteratively, including the original unit and batch axes.
     pending = [len(best) - 1]
@@ -909,7 +959,7 @@ def _group_local_cuts(
     cuts: tuple[int, ...],
     rank_bits: int,
 ) -> tuple[int, ...]:
-    """Place the two cheapest varying bits just before the rank-owned suffix."""
+    """Place the cheapest local group just before the rank-owned suffix."""
     bits = {label: 1 << i for i, label in enumerate(cuts)}
     deps = {node.name: sum(bits.get(k, 0) for k in node.labels) for node in nodes}
     costs: Counter[int] = Counter()
@@ -920,13 +970,159 @@ def _group_local_cuts(
             step.estimated_cost + DEFAULT_WRITE_WEIGHT * step.intermediate_size
         )
 
-    def repeated(pair: tuple[int, int]) -> int:
-        variable = bits[pair[0]] | bits[pair[1]]
+    def repeated(group: tuple[int, ...]) -> int:
+        variable = sum(bits[k] for k in group)
         return sum(cost for mask, cost in costs.items() if mask & variable)
 
-    pair = min(combinations(cuts, 2), key=repeated)
-    fixed = tuple(k for k in cuts if k not in pair)
-    return fixed[:-rank_bits] + pair + fixed[-rank_bits:]
+    count = min(2, len(cuts) - rank_bits)
+    group = min(combinations(cuts, count), key=repeated)
+    fixed = tuple(k for k in cuts if k not in group)
+    return fixed[:-rank_bits] + group + fixed[-rank_bits:]
+
+
+def _recover_grid_cuts(
+    orders: Sequence[tuple[tuple[PairContractionStep, ...], int]],
+    specs: tuple[tuple[str, tuple[int, ...], tuple[int, ...]], ...],
+    outputs: tuple[int, ...],
+    eligible: frozenset[int],
+    peak_limit: int,
+    inputs: int,
+    size: int,
+    rank_bits: int,
+) -> tuple[tuple[int, ...], tuple[PairContractionStep, ...]]:
+    """Compare total work across feasible streamed row and column trees."""
+    best = None
+    # Each extra bit doubles the assignments. Keep the packed leaf bound
+    # even before slicing shrinks the inputs. Capture still streams at most
+    # four rows at a time, independently of the number of local assignments.
+    max_bits = rank_bits + 4
+    while max_bits > rank_bits and (inputs << (max_bits - rank_bits)) > 262144:
+        max_bits -= 1
+    if max_bits < 5:
+        return (), ()
+    # If every admissible projection fails, use one extra cut as a
+    # search seed only. Restore at least one bond before execution.
+    for bits in range(5, min(len(eligible), max_bits + 1) + 1):
+        if bits > max_bits and best is not None:
+            break
+        for order, weight in orders:
+            cuts, path = _project_cuts(
+                order, specs, outputs, eligible, bits, True, write_weight=weight
+            )
+            peak, cost, writes = _path_score(path)
+            if (
+                not path
+                or peak > peak_limit
+                or (inputs + writes) * size > _LARGE_ROW_LIMIT
+            ):
+                continue
+            score = (cost + DEFAULT_WRITE_WEIGHT * writes) << bits
+            if best is None or score < best[0]:
+                best = (score, cuts, path)
+    if best is None:
+        return (), ()
+    total, cuts, path = best
+    # Only refine expensive streamed recoveries. Wider partitions can
+    # hide better local rotations until the cut dimensions disappear.
+    if len(cuts) < 6:
+        return cuts, path
+    seed_only = len(cuts) > max_bits
+    _, _, volume = _path_score(path)
+    cut = frozenset(cuts)
+    roots = [path]
+    for _ in range(2):
+        candidates = []
+        for root in roots:
+            for trial in _annealed_orders(root, specs, outputs, cut=cut):
+                peak, cost, writes = _path_score(trial)
+                score = (cost + DEFAULT_WRITE_WEIGHT * writes) << len(cuts)
+                if (
+                    peak <= peak_limit
+                    and (seed_only or writes <= volume)
+                    and score < total
+                ):
+                    candidates.append((score, trial))
+        if not candidates:
+            break
+        candidates.sort(key=lambda item: item[0])
+        roots = [trial for _, trial in candidates[:2]]
+        total, path = candidates[0]
+
+    # Restore the original axes before trying one fewer cut. Bound both
+    # the extra live bytes and the total work, including all assignments.
+    if not seed_only and total * 4 > best[0] * 3:
+        return best[1], best[2]
+    restored = _restore_bonds(path, specs, outputs)
+    if restored:
+        trial_cuts, trial_path = _project_cuts(
+            restored, specs, outputs, eligible, len(cuts) - 1, True
+        )
+        peak, cost, writes = _path_score(trial_path)
+        if (
+            trial_path
+            and peak <= peak_limit
+            and (seed_only or writes * 8 <= volume * 9)
+            and (writes + inputs) * size <= _LARGE_ROW_LIMIT
+            and (
+                seed_only
+                or ((cost + DEFAULT_WRITE_WEIGHT * writes) << len(trial_cuts)) < total
+            )
+        ):
+            return trial_cuts, trial_path
+    return ((), ()) if seed_only else (cuts, path)
+
+
+def _column_cuts(
+    root: tuple[PairContractionStep, ...],
+    specs: tuple[tuple[str, tuple[int, ...], tuple[int, ...]], ...],
+    outputs: tuple[int, ...],
+    eligible: frozenset[int],
+    peak_limit: int,
+    inputs: int,
+    size: int,
+    row_orders: Sequence[tuple[PairContractionStep, ...]],
+    rank_bits: int,
+) -> tuple[tuple[int, ...], tuple[PairContractionStep, ...]]:
+    """Find a compact five-cut tree, then trade writes for fewer products."""
+    # Start with the existing memory-first search. For ordinary streamed
+    # rows, try two lower write penalties on the same starting tree.
+    orders = _annealed_orders(root, specs, outputs, ((0, 1024), (0, 32), (1, 64)))
+    best = None
+    budget = _LARGE_ROW_LIMIT
+    for order in orders:
+        cuts, path = _project_cuts(
+            order, specs, outputs, eligible, 5, True, write_weight=512
+        )
+        peak, work, writes = _path_score(path)
+        row_bytes = (writes + inputs) * size
+        if not path or peak > peak_limit or row_bytes > budget:
+            if best is None:
+                # Preserve every previously accepted plan. Only expand
+                # the search when the memory-first column tree also fails.
+                candidates = [(row, DEFAULT_WRITE_WEIGHT) for row in row_orders]
+                candidates.extend((tree, 512) for tree in (order, *orders))
+                return _recover_grid_cuts(
+                    candidates,
+                    specs,
+                    outputs,
+                    eligible,
+                    peak_limit,
+                    inputs,
+                    size,
+                    rank_bits,
+                )
+            continue
+        score = work + DEFAULT_WRITE_WEIGHT * writes
+        if best is None:
+            best = (cuts, path)
+            if row_bytes > _STREAMED_COMPLEX_LIMIT:
+                break
+            budget = _STREAMED_COMPLEX_LIMIT
+            # Leave headroom for the loss of cross-slice subtree reuse.
+            target = 3 * score // 4
+        elif score <= target:
+            return cuts, path
+    return best or ((), ())
 
 
 def _grid_cuts(
@@ -1071,16 +1267,7 @@ def _grid_cuts(
             )
             limit = _STREAMED_COMPLEX_LIMIT
             orders = []
-            for seed in range(4):
-                order = _rotate_binary_path(
-                    initial,
-                    specs,
-                    plan.output_labels,
-                    frozenset(),
-                    False,
-                    0,
-                    anneal_seed=seed,
-                )
+            for order in _annealed_orders(initial, specs, plan.output_labels):
                 orders.append(order)
                 for bits in (3, 4):
                     trial, candidate = _project_cuts(
@@ -1127,34 +1314,21 @@ def _grid_cuts(
                         root = _rotate_binary_path(
                             other, specs, plan.output_labels, frozenset(), True, 0
                         )
-                        order = _rotate_binary_path(
+                        trial, candidate = _column_cuts(
                             root,
                             specs,
                             plan.output_labels,
-                            frozenset(),
-                            False,
-                            0,
-                            anneal_seed=0,
-                            anneal_weight=1024,
-                        )
-                        trial, candidate = _project_cuts(
-                            order,
-                            specs,
-                            plan.output_labels,
                             eligible,
-                            5,
-                            True,
-                            write_weight=512,
+                            peak_limit,
+                            inputs,
+                            size,
+                            orders,
+                            len(labels),
                         )
                         if candidate:
-                            high, work, volume = _path_score(candidate)
-                            if (
-                                high <= peak_limit
-                                and (volume + inputs) * size <= _LARGE_ROW_LIMIT
-                            ):
-                                cuts, path = trial, candidate
-                                peak, cost, writes = high, work, volume
-                                limit = _LARGE_ROW_LIMIT
+                            cuts, path = trial, candidate
+                            peak, cost, writes = _path_score(path)
+                            limit = _LARGE_ROW_LIMIT
             # If only one local bit remains, try to eliminate it. Use
             # the cell boundary tree and favor writes during projection
             # to fit the larger row. Compare total work across all slices.
@@ -1163,16 +1337,7 @@ def _grid_cuts(
                 root = _rotate_binary_path(
                     tree, specs, plan.output_labels, frozenset(), True, 0
                 )
-                for seed in range(4):
-                    order = _rotate_binary_path(
-                        root,
-                        specs,
-                        plan.output_labels,
-                        frozenset(),
-                        False,
-                        0,
-                        anneal_seed=seed,
-                    )
+                for order in _annealed_orders(root, specs, plan.output_labels):
                     trial, candidate = _project_cuts(
                         order,
                         specs,
@@ -1203,8 +1368,8 @@ def _grid_cuts(
     if (
         not stage_seed
         and small_grid
-        and len(cuts) == 5
-        and (writes + inputs) * size > _STREAMED_COMPLEX_LIMIT
+        and len(labels) < len(cuts) <= 7
+        and (writes + inputs) * size > _PACKED_TAPE_LIMIT
     ):
         cuts = _group_local_cuts(plan.nodes, path, cuts, len(labels))
     count = 1 << len(cuts)
