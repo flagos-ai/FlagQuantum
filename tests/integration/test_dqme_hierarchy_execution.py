@@ -205,7 +205,7 @@ def test_overlapped_stages_capture_variable_intervals(monkeypatch):
             durations.append(dt)
             return step(x, dt)
 
-        return replay
+        return replay, replay(initial, duration)
 
     monkeypatch.setattr(Generator, "_free", record)
     states, valid = evolve_local(problem, part, exchange, capture=capture)

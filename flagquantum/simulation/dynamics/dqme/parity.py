@@ -281,3 +281,23 @@ class ParityAction:
                 )
                 out = reduce(out, left.unsqueeze(1), right.unsqueeze(1))
         return out.squeeze(1)
+
+
+def rk_interval(
+    derivative: Callable[[torch.Tensor], torch.Tensor],
+    state: torch.Tensor,
+    interval: torch.Tensor,
+) -> torch.Tensor:
+    """Fuse stage arithmetic without reordering the four halo dependencies."""
+    from ...kernels.triton.numerics.dqme import rk_update
+    from ..integrators import SUBSTEPS_PER_INTERVAL
+
+    dt = (interval / SUBSTEPS_PER_INTERVAL).to(state.real.dtype)
+    for _ in range(SUBSTEPS_PER_INTERVAL):
+        # The generator returns a fresh slope, so k1 doubles as the RK sum.
+        partial = derivative(state)
+        current = rk_update(state, partial, dt, partial, 1)
+        for stage in (2, 3, 4):
+            current = rk_update(state, derivative(current), dt, partial, stage)
+        state = current
+    return state

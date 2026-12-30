@@ -274,7 +274,7 @@ class Shard:
         stages = 4 * SUBSTEPS_PER_INTERVAL
         warmup = stages if cuda_graph and self.samples > 1 else 0
         saved = int(not cuda_graph and self.samples > 1)
-        calls = (self.samples - 1) * stages + warmup - saved
+        calls = (self.samples - 1) * stages - saved
         replay = max(0, self.checkpoint_intervals * stages - saved)
         if c.rank >= self.workers:
             calls = saved = replay = warmup = 0
@@ -320,7 +320,7 @@ class Shard:
                 backward_reductions=2 if self.differentiable else 0,
                 exchanges=calls,
                 warmup_exchanges=warmup,
-                exchanges_on_graph_reuse=calls - warmup if cuda_graph else None,
+                exchanges_on_graph_reuse=calls if cuda_graph else None,
                 send_bytes=calls * sum(p.outgoing) * wire,
                 receive_bytes=calls * sum(p.incoming) * wire,
                 physical_broadcast_bytes=self.samples * self.block_bytes,

@@ -11,11 +11,14 @@ from flagquantum.errors import CapabilityError
 Step = Callable[[torch.Tensor, torch.Tensor], torch.Tensor]
 
 
-def capture_interval(step: Step, state: torch.Tensor, duration: torch.Tensor) -> Step:
+def capture_interval(
+    step: Step, state: torch.Tensor, duration: torch.Tensor
+) -> tuple[Step, torch.Tensor]:
     """Stage device-resident input and variable interval length for graph replay."""
     from flagquantum.compute.local.pytorch import (
         capture_cuda_graph,
         cuda_create_stream,
+        cuda_current_stream,
         cuda_graph_device,
         cuda_warmup_stream,
     )
@@ -44,4 +47,7 @@ def capture_interval(step: Step, state: torch.Tensor, duration: torch.Tensor) ->
         dt.copy_(interval)
         return graph.replay(upload=(buf, x))
 
-    return replay
+    # The synchronized warm-up used exactly the first state and duration.
+    # Hand its allocation back to the caller stream and cache only replay.
+    warm.record_stream(cuda_current_stream(device))
+    return replay, warm

@@ -84,7 +84,7 @@ def test_shard_reuses_interval_and_indices():
 
     def capture(step, state, duration):
         captures.append(state.shape)
-        return step
+        return step, step(state, duration)
 
     def exchange(payload):
         return lambda: payload
@@ -153,3 +153,59 @@ def test_graph_reuse_on_irregular_grid():
     assert p._cache.data.replay is replay
     torch.testing.assert_close(first.density_matrices.cpu(), expected)
     torch.testing.assert_close(second.density_matrices.cpu(), expected)
+
+
+def test_first_interval_consumes_warmup_once():
+    from flagquantum.simulation.dynamics.dqme.evolution import propagate
+
+    problem = make_plan().problem
+    prepared = PreparedRK4()
+    replays = []
+
+    def capture(step, x, duration):
+        def replay(current, dt):
+            replays.append(dt)
+            return step(current, dt)
+
+        return replay, step(x, duration)
+
+    for start in (1, 0):
+        replays.clear()
+        result = propagate(problem, capture=capture, prepared=prepared)[0]
+        torch.testing.assert_close(result, propagate(problem)[0])
+        torch.testing.assert_close(torch.stack(replays), problem.times.diff()[start:])
+
+
+@pytest.mark.gpu
+@pytest.mark.triton
+@pytest.mark.skipif(
+    not torch.cuda.is_available() or torch.version.cuda is None,
+    reason="requires NVIDIA CUDA",
+)
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+def test_fused_rk_interval_matches_classical_stages(dtype):
+    pytest.importorskip("triton")
+    from flagquantum.simulation.dynamics.dqme.parity import rk_interval
+    from flagquantum.simulation.dynamics.integrators import advance_interval
+
+    rng = torch.Generator(device="cuda").manual_seed(44)
+    state = torch.randn(1083, 8, dtype=dtype, device="cuda", generator=rng)
+    dt = torch.tensor(0.014, device="cuda", dtype=torch.float64)
+    stages = []
+
+    def derivative(x):
+        stages.append(x.clone())
+        return x * (0.5 + 1j)
+
+    actual = rk_interval(derivative, state, dt)
+    expected = advance_interval(
+        derivative,
+        state,
+        dt,
+        method="runge-kutta",
+        solve_tolerance=1e-8,
+        solve_max_iterations=1,
+    )[0]
+    assert len(stages) == 16
+    torch.testing.assert_close(stages[:8], stages[8:])
+    torch.testing.assert_close(actual, expected)

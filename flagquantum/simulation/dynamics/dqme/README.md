@@ -504,7 +504,7 @@ when querying operators by register identity.
 - Choose `fq.ExecutionOptions(device="cuda")` to run on one CUDA device.
   For a single static DQME trajectory under torch.no_grad(), set
   `cuda_graph=True` to capture one RK4 interval and replay with the current
-  state and interval length. Capture is local to one run. Variable grid
+  state and interval length. Eligible plans can reuse the graph. Variable grid
   spacing is supported. Drives, circuit execution, steady solves, live
   gradients and parameter sweeps do not use this option. Use a sufficiently
   long grid to amortize setup. Test with
@@ -537,8 +537,9 @@ hierarchy history, checkpoints, parameter sweeps or steady solves.
   decay evaluation. The coupling terms wait for the received rows.
   With CUDA/NCCL, set `cuda_graph=True` on every rank to capture one full
   interval including exchanges. All ranks must use the same capture mode.
-  Capture adds an initial warm-up interval. The plan includes its exchanges
-  in the total and reports them separately under `warmup_exchanges`.
+  Capture uses the warm-up result as the first interval. Its exchanges
+  are reported under `warmup_exchanges` as part of the total. Subsequent
+  solves replay every interval with the current initial state and durations.
   Measure setup, working memory and communication on the intended topology
   before drawing scaling conclusions.
 

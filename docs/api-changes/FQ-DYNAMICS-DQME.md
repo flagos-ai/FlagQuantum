@@ -536,8 +536,16 @@ trajectory. Fixed static inference plans retain one prepared generator
 and, if requested, a captured interval. Keep the same thread and CUDA
 stream for reuse. Ranks agree on graph reuse before entering collectives.
 A miss on any rank triggers a fresh warmup and capture on all ranks.
-The communication estimate includes warmup for the first execution.
-`exchanges_on_graph_reuse` excludes this warmup.
+The warmup computes the first requested interval. Its result is consumed
+once and only the graph is retained for replay. Consequently, for fixed
+RK4 the first execution and graph reuse both exchange eight times per
+output interval. `warmup_exchanges` is included in `exchanges` and
+`exchanges_on_graph_reuse` counts the entire next solve.
+
+Sharded parity evolution with Triton CSR and CUDA graphs fuses each
+stage update with the required running sum. Each derivative still uses
+a fresh exchange. The stage coefficients, substep count and precision
+are unchanged. Fused arithmetic can change floating-point rounding.
 
 Prepared resources stay resident while the plan is retained, including
 through a result that references it. Rebuild the plan after changing model

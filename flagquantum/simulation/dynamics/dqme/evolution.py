@@ -109,7 +109,7 @@ def initial_blocks(problem: Problem) -> torch.Tensor:
 
 
 Step = Callable[[torch.Tensor, torch.Tensor], torch.Tensor]
-Capture = Callable[[Step, torch.Tensor, torch.Tensor], Step]
+Capture = Callable[[Step, torch.Tensor, torch.Tensor], tuple[Step, torch.Tensor]]
 
 
 @dataclass
@@ -206,6 +206,7 @@ def propagate_tensors(
     del blocks
     defect = 0.0
     intervals = problem.times.diff()
+    warm = None
     replay = None
     if capture is not None and intervals.numel():
 
@@ -223,7 +224,7 @@ def propagate_tensors(
 
         replay = prepared.replay if prepared is not None else None
         if replay is None:
-            replay = capture(step, state, intervals[0])
+            replay, warm = capture(step, state, intervals[0])
             if prepared is not None:
                 prepared.replay = replay
     adaptive_rhs = (
@@ -250,6 +251,8 @@ def propagate_tensors(
             if rk_steps is not None:
                 rk_steps.append(stats)
             residual = 0.0
+        elif warm is not None:
+            state, warm, residual = warm, None, 0.0
         elif replay is not None:
             state, residual = replay(state, duration), 0.0
         elif problem.drives:

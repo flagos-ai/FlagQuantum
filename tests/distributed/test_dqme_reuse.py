@@ -64,16 +64,26 @@ if __name__ == "__main__":
         cache = PreparedRK4()
 
         def capture(step, initial, duration):
-            step(initial, duration)
-            return step
+            return step, step(initial, duration)
 
-        with patch.object(graph, "capture_interval", side_effect=capture) as build:
+        comm = p.shard.summary(cuda_graph=True)["communication"]
+        assert comm["warmup_exchanges"] == 8
+        assert comm["exchanges"] == comm["exchanges_on_graph_reuse"] == 16
+        with (
+            patch.object(graph, "capture_interval", side_effect=capture) as build,
+            patch.object(
+                torch.distributed,
+                "all_to_all_single",
+                wraps=torch.distributed.all_to_all_single,
+            ) as exchanges,
+        ):
             for iteration in range(3):
                 if iteration == 2 and not ctx.rank:
                     cache.replay = None
                 actual = sharded.run_shard(
                     p.problem, p.shard, cuda_graph=True, prepared=cache
                 )
+                assert exchanges.call_count == (iteration + 1) * comm["exchanges"]
                 torch.testing.assert_close(actual, ref)
                 assert build.call_count == (2 if iteration == 2 else 1)
 

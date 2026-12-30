@@ -444,6 +444,16 @@ def evolve_local(
                 rk_steps.append(stats)
             return value
 
+        if (
+            capture is not None
+            and isinstance(gen, ParityAction)
+            and gen.fused
+            and x.numel() < 2**30
+        ):
+            from .parity import rk_interval
+
+            return rk_interval(derivative, x, dt)
+
         return advance_interval(
             derivative,
             x,
@@ -458,12 +468,13 @@ def evolve_local(
         return step(x, dt, first=True)
 
     intervals = p.times.diff()
+    warm = None
     advance: Step = step
     if capture is not None and intervals.numel():
         if prepared is not None and prepared.replay is not None:
             advance = prepared.replay
         else:
-            advance = capture(step, state, intervals[0])
+            advance, warm = capture(step, state, intervals[0])
             if prepared is not None:
                 prepared.replay = advance
     physical = [state[0].clone()]
@@ -475,7 +486,9 @@ def evolve_local(
             and len(part.incoming) > 1
         )
         execute = initial_step if use_vacuum else advance
-        if index < checkpoint_intervals:
+        if warm is not None:
+            state, warm = warm, None
+        elif index < checkpoint_intervals:
             from torch.utils.checkpoint import checkpoint, set_checkpoint_early_stop
 
             # Replay every collective on every rank, even if only a subset

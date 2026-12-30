@@ -412,3 +412,57 @@ def write_sector_products(
         indices,
         tile,
     )
+
+
+@jit
+def _rk_update(
+    state: tl.tensor,
+    slope: tl.tensor,
+    dt: tl.tensor,
+    partial: tl.tensor,
+    result: tl.tensor,
+    size: tl.tensor,
+    stage: tl.constexpr,
+    tile: tl.constexpr,
+) -> None:
+    i = tl.program_id(0) * tile + tl.arange(0, tile)
+    valid = i < size
+    x = tl.load(state + i, valid, 0.0)
+    k = tl.load(slope + i, valid, 0.0)
+    h = tl.load(dt)
+    if stage == 4:
+        total = tl.load(partial + i, valid, 0.0) + k
+        value = x + h * total / 6.0
+    else:
+        if stage != 1:
+            total = tl.load(partial + i, valid, 0.0) + 2.0 * k
+            tl.store(partial + i, total, valid)
+        if stage == 3:
+            value = x + h * k
+        else:
+            value = x + h * k * 0.5
+    tl.store(result + i, value, valid)
+
+
+def rk_update(
+    state: torch.Tensor,
+    slope: torch.Tensor,
+    dt: torch.Tensor,
+    partial: torch.Tensor,
+    stage: int,
+) -> torch.Tensor:
+    """Advance packed real and imaginary lanes and update the private RK sum."""
+    result = torch.empty_like(state)
+    size = 2 * state.numel()
+    tile = 512
+    _rk_update[(triton.cdiv(size, tile),)](
+        torch.view_as_real(state),
+        torch.view_as_real(slope),
+        dt,
+        torch.view_as_real(partial),
+        torch.view_as_real(result),
+        size,
+        stage,
+        tile,
+    )
+    return result
