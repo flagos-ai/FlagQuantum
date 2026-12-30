@@ -621,13 +621,22 @@ def test_capped_forward_driver_guards(monkeypatch: pytest.MonkeyPatch) -> None:
             assert resolve(cap=cap, sweeps=True, batch=3) == "gesvd"
             assert resolve(cap=cap, sweeps=True, cutoff=1e-6) == "gesvd"
         for ranks in (2, 4, 8):
-            for sites in (24, 26):
+            for sites in (24, 26, 32, 48, 64):
                 layout = ("nccl", ranks, sites)
                 assert resolve(cap=1024, sweeps=True, layout=layout) == "gram_eigh_fp64"
                 assert resolve(cap=1024, layout=layout) == "gesvd"
                 assert resolve(cap=1024, sweeps=True, layout=layout, batch=2) == "gesvd"
-        for layout in (("gloo", 4, 24), ("nccl", 3, 24), ("nccl", 8, 28)):
+        for layout in (("gloo", 4, 24), ("nccl", 3, 24), ("nccl", 8, 23)):
             assert resolve(cap=1024, sweeps=True, layout=layout) == "gesvd"
+        layout = ("nccl", 2, 32)
+        for cap in (96, 160, 192, 320, 384, 640, 768, 992):
+            expected = "auto" if cap <= 512 else "gram_eigh_fp64"
+            assert resolve(cap=cap, sweeps=True, layout=layout) == expected
+            assert resolve(cap=cap, sweeps=True, layout=layout, batch=2) == "gesvd"
+            assert resolve(cap=cap, sweeps=True, layout=layout, budget=0.0) == "gesvd"
+            assert resolve(cap=cap, sweeps=True, layout=("gloo", 2, 32)) == "gesvd"
+        for cap in (48, 97, 1056):
+            assert resolve(cap=cap, sweeps=True, layout=layout) == "gesvd"
         dense = resolve(cap=1024, sweeps=True, dense=True)
         assert dense == "gram_eigh_fp64"
         center = torch.empty((1, 2048, 2048), dtype=torch.complex64, device="meta")

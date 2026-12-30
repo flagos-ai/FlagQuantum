@@ -568,23 +568,23 @@ def check_independent_sweeps(
 
 
 @torch.no_grad()
-def check_boundary_gauges(device: torch.device) -> None:
+def check_boundary_gauges(device: torch.device, *, sites: int = 14) -> None:
     """Exercise both transfer directions and overlap on a connected chain."""
     import random
     from unittest.mock import patch
 
     world = dist.get_world_size()
-    if world not in (2, 3):
+    if world not in (2, 3) or (sites != 14 and world != 2):
         return
     rng = random.Random(407)
-    circuit = Circuit(14, device=device, dtype=torch.complex128)
+    circuit = Circuit(sites, device=device, dtype=torch.complex128)
     for layer in range(9):
-        for site in range(14):
+        for site in range(sites):
             circuit.rx(site, rng.uniform(-2, 2))
             circuit.ry(site, rng.uniform(-2, 2))
-        for cut in range(13):
+        for cut in range(sites - 1):
             # A change of axis inside the tail must stop early execution.
-            gate = circuit.ryy if layer == 7 and cut >= 10 else circuit.rzz
+            gate = circuit.ryy if layer == 7 and cut >= sites - 4 else circuit.rzz
             gate(cut + 1, cut, rng.uniform(1.1, 2))
     opts = dict(
         device=device,
@@ -598,9 +598,13 @@ def check_boundary_gauges(device: torch.device) -> None:
 
     def observe(*args):
         advance(*args)
-        advances.append(len(args[-1]))
+        early = args[-1]
+        # The added interior projection and its exact neighbor must
+        # still consume the updated site in ordinary gate order.
+        assert all(min(args[1][pos].wires) >= sites - 6 for pos in early)
+        advances.append(len(early))
 
-    ownership = mps_forward.initial_mps_ownership(14, world)
+    ownership = mps_forward.initial_mps_ownership(sites, world)
     with (
         patch.object(mps_forward, "_balance_sweep_storage", return_value=ownership),
         patch.object(mps_forward, "_advance_right_tail", observe),
@@ -814,6 +818,7 @@ def main() -> None:
         check_initial_sweep_placement(device)
         check_exact_tail_gauges(device)
         check_boundary_gauges(device)
+        check_boundary_gauges(device, sites=16)
         if device.type == "cuda":
             for batch in (2, 4):
                 check_cuda_multisample_gram(device, batch)

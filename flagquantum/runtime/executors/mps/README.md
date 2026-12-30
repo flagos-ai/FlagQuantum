@@ -162,13 +162,14 @@ and keeps the weighted site. The left owner still reports the split.
 For a left identity this reverses the usual transfer direction, so the
 executor suppresses prefetch of the right site.
 
-At a truncating boundary, the right owner may run exact local rotations
-while waiting for the projected site. The immediate neighbor waits for
-that site. Later rotations can run early only along a contiguous,
-right-isometric tail with unchanged bond dimensions and the same Pauli
-axis as the waiting rotation. A change of axis, another owner or a
-possible truncation stops the run. Reports retain logical gate order.
-The number and order of truncated projections stay unchanged.
+At a truncating boundary the right owner can advance exact tail gates
+while waiting for the projected site. The planner scans past contiguous
+full-width pairs whose projections preserve the bond dimensions. Those
+projections and the first exact rotation that consumes their result stay
+pending. Later same-axis rotations commute with that exact rotation and
+preserve the right isometry seen by the pending projections. A change of
+axis in the tail, another owner or an incompatible bond shape stops the
+scan. Projection order and logical gate reports are unchanged.
 
 ### Single-sample center projections
 
@@ -239,12 +240,14 @@ supply an explicit `FactorizationWorkspacePolicy` with the same driver.
 
 On NVIDIA A100-SXM4-40GB, complete single-sample sweeps can automatically
 use the FP64 Gram eigensolver at caps 8, 16, 32, 64, 128, 256 and 512.
-At cap 1024 the same A100 policy covers 24- and 26-site complete
-canonical sweeps on 2, 4 or 8 NCCL ranks. These have three or five
-potentially truncating cuts. Each active owner solves its local or
-boundary pair in order, keeping the usual QR gauges between projections.
-The measured two-rank speedup comes from solver selection. Additional
-ranks do not make dependent projections concurrent.
+On 2, 4 or 8 NCCL ranks with at least 24 sites, the same single-sample
+A100 policy also covers multiples of 32 from 96 through 1024. Each pair
+matrix has at most twice the cap on each axis, regardless of chain length.
+Above cap 512 the executor explicitly selects FP64 Gram for these sweeps.
+This can increase peak solver memory. A rejected or failed solve keeps the
+direct SVD fallback. Projections remain ordered, with ordinary QR gauges
+between cuts. Timing comparisons at fixed rank count measure solver
+selection, not scaling with additional devices.
 
 At caps 8 and 16 the executor requests this solver directly because the
 pair matrices fall below the general automatic selection threshold.
