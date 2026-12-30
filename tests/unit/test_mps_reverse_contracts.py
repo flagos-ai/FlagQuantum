@@ -810,3 +810,109 @@ def test_generated_product_shard_has_independent_sites(
     torch.testing.assert_close(
         torch.stack(list(local.values())).reshape_as(expected), expected
     )
+
+
+@pytest.mark.parametrize("save", [False, True])
+def test_capped_forward_bound_charges_input_shapes_before_shrinking(save: bool) -> None:
+    from flagquantum.circuit import Circuit
+    from flagquantum.core.ir.circuit import ensure_circuit_ir
+    from flagquantum.runtime.executors.mps.reverse import _forward_checkpoint_bound
+    from flagquantum.runtime.executors.mps.state import RankOwnedMPSState
+    from flagquantum.simulation.mps.models import MPSConfig
+
+    shapes = {0: (2, 1, 2, 6), 1: (2, 6, 2, 8), 2: (2, 8, 2, 5), 3: (2, 5, 2, 1)}
+    initial = shapes.copy()
+    local = {q: torch.zeros(shapes[q], dtype=torch.complex64) for q in (0, 1)}
+    state = RankOwnedMPSState(
+        4, 2, 0, 2, MPSConfig(max_bond=3, cutoff=0.1), local, ((0, 1), (2, 3))
+    )
+    theta = torch.tensor(0.2, requires_grad=True)
+    circuit = Circuit(4).rxx(1, 2, theta).ry(1, theta).ry(2, theta).rxx(0, 1, theta)
+    gates = ensure_circuit_ir(circuit).instructions
+    # The first pair straddles the partition. Only its left owner stores
+    # both inputs. The next local gate sees a bond of at most three.
+    required = 8 * (192 + 160 + 72 + 24 + 72)
+    optional = 8 * 4 * 2 * (12 * 10 + 2 * 6)
+    limit = required + (optional if save else 0)
+    assert (
+        _forward_checkpoint_bound(gates, state, shapes, limit, save_factorizations=save)
+        == limit
+    )
+    assert (
+        _forward_checkpoint_bound(
+            gates, state, shapes, limit - 1, save_factorizations=save
+        )
+        is None
+    )
+    assert shapes == initial
+
+
+@pytest.mark.parametrize("with_activity", [False, True])
+def test_tape_digest_mismatch_keeps_rank_order(
+    monkeypatch: pytest.MonkeyPatch, with_activity: bool
+) -> None:
+    from flagquantum.runtime.executors.mps import records
+
+    tape = MPSReverseTape.build(
+        [], saved_tensor_bytes=0, checkpoint_policy=MPSReverseCheckpointPolicy()
+    )
+    monkeypatch.setattr(records.dist, "is_initialized", lambda: True)
+    monkeypatch.setattr(records.dist, "get_world_size", lambda group: 3)
+    monkeypatch.setattr(records.dist, "get_backend", lambda group: "gloo")
+    digest = hashlib.sha256(tape.identity.encode()).digest()
+    peer = hashlib.sha256(b"other").digest()
+
+    def gather(output: torch.Tensor, value: torch.Tensor, **kwargs: object) -> None:
+        assert bytes(value.tolist()) == digest + (bytes([1]) if with_activity else b"")
+        outputs = output.view(3, -1)
+        outputs[0].copy_(value)
+        outputs[1].copy_(
+            torch.frombuffer(
+                bytearray(peer) + bytearray(int(with_activity)), dtype=torch.uint8
+            )
+        )
+        outputs[2].copy_(value)
+
+    monkeypatch.setattr(records.dist, "all_gather_single", gather, raising=False)
+    with pytest.raises(MPSReverseContractError) as exc:
+        if with_activity:
+            tape._validate_with_activity(None, True)
+        else:
+            tape.validate_distributed()
+    expected = (digest.hex(), peer.hex(), digest.hex())
+    assert str(exc.value) == f"distributed MPS reverse tape mismatch: {expected}"
+
+
+@pytest.mark.parametrize("batch,dtype", [(1, torch.complex64), (3, torch.complex128)])
+def test_readonly_product_shard_shares_only_within_one_call(
+    batch: int, dtype: torch.dtype
+) -> None:
+    from flagquantum.core.ir.circuit import CircuitIR
+    from flagquantum.runtime.executors.mps.state import initialize_reverse_mps_state
+
+    def initialize() -> dict[int, torch.Tensor]:
+        return initialize_reverse_mps_state(
+            CircuitIR(1032, (), metadata={"batch_size": batch}),
+            rank=1,
+            world_size=3,
+            device="cpu",
+            dtype=dtype,
+            max_bond=None,
+            cutoff=0.0,
+            svd_driver=None,
+            initial_bond_dimension=1,
+            initial_mps_tensors=None,
+            site_ownership=((0,), tuple(range(1, 1031)), (1031,)),
+            _share_readonly_runs=True,
+        ).state.local_tensors
+
+    local = initialize()
+    seed = local[1]
+    assert seed.is_contiguous() and not seed.requires_grad
+    assert seed.shape == (batch, 1, 2, 1)
+    assert all(value is seed for value in local.values())
+    assert initialize()[1].data_ptr() != seed.data_ptr()
+    local[1] = torch.zeros_like(seed)
+    torch.testing.assert_close(
+        local[2].reshape(batch, 2), torch.tensor([1, 0], dtype=dtype).expand(batch, 2)
+    )

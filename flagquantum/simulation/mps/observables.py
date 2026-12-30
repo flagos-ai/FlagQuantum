@@ -99,11 +99,14 @@ def mps_local_observable_adjoint(
     weights: torch.Tensor,
     *,
     hermitian: bool = False,
+    _verified_identity: bool = False,
 ) -> torch.Tensor:
     """Differentiate one local tensor contribution to a weighted observable.
 
     ``hermitian=True`` records that the caller has established the MPS-006
     semantic invariant for both environments and the local operator.
+    Only the scan that verified the identity matrix before casting may
+    set ``_verified_identity``. Catalog dispatch always gets the full operator.
     """
 
     cataloged = _try_apply_cataloged_mps_observable_adjoint(
@@ -124,7 +127,10 @@ def mps_local_observable_adjoint(
         # has PyTorch gradient 2 H|tensor>. The ket index s contracts with
         # R[r,s], hence transpose here, without another conjugation.
         with torch.no_grad():
-            ket = _left_operator_action(left_environment, tensor, operator)
+            if _verified_identity:
+                ket = torch.bmm(left_environment, tensor.flatten(2)).reshape_as(tensor)
+            else:
+                ket = _left_operator_action(left_environment, tensor, operator)
             applied = torch.bmm(ket.flatten(1, 2), right_environment.transpose(1, 2))
             return applied.reshape_as(tensor) * (2 * weights).reshape(-1, 1, 1, 1)
 
@@ -184,8 +190,8 @@ class ZFieldTransfer(NamedTuple):
     """Inputs of the two matrix products at one site in scan order."""
 
     tensor: torch.Tensor
-    channels: torch.Tensor
-    ket: torch.Tensor
+    channels: torch.Tensor | None
+    ket: torch.Tensor | None
     weight: torch.Tensor
 
 
@@ -196,6 +202,7 @@ def mps_z_field_local_scan(
     field: torch.Tensor,
     *,
     transfers: list[ZFieldTransfer] | None = None,
+    adjoint_qubits: set[int] | None = None,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """Propagate norm and accumulated energy for a sum of on-site Z fields."""
     norm, energy = inputs
@@ -210,7 +217,11 @@ def mps_z_field_local_scan(
         packed = ket.reshape(2 * batch, left, 2 * right)
         weight = field[qubit]
         if transfers is not None:
-            transfers.append(ZFieldTransfer(tensor, channels, packed, weight))
+            # Only the site gradient needs the forward intermediates.
+            if adjoint_qubits is None or qubit in adjoint_qubits:
+                transfers.append(ZFieldTransfer(tensor, channels, packed, weight))
+            else:
+                transfers.append(ZFieldTransfer(tensor, None, None, weight))
         blocks = torch.bmm(bra, packed)
         zero, one = blocks.reshape(batch, 2, right, 2, right).unbind(1)
         up, energy_up = zero.unbind(2)
@@ -227,6 +238,7 @@ def _field_site_gradient(
     transfer: ZFieldTransfer, blocks: torch.Tensor, dket: torch.Tensor
 ) -> torch.Tensor:
     tensor, channels, ket, _ = transfer
+    assert channels is not None and ket is not None
     batch, left, _, right = tensor.shape
     bra_term = torch.bmm(blocks, ket.mH).mH.reshape(batch, 2, left, right)
     ket_term = torch.bmm(channels.mH, dket).reshape_as(tensor)
@@ -240,7 +252,7 @@ def mps_z_field_pullback(
     *,
     on_channels: Callable[[torch.Tensor], None] | None = None,
 ) -> tuple[torch.Tensor, ...]:
-    """Publish the input channels as soon as the recurrence reaches the edge."""
+    """Return both input channels and the selected site gradients in scan order."""
     norm, energy = seed.unbind(0)
     sites = []
     deferred: list[tuple[ZFieldTransfer, torch.Tensor, torch.Tensor]] = []
@@ -254,6 +266,7 @@ def mps_z_field_pullback(
             * (t.tensor.shape[1] + t.tensor.shape[3])
             * t.tensor.element_size()
             for t in transfers
+            if t.channels is not None
         )
         <= _FIELD_DEFERRED_BYTES
     )
@@ -271,6 +284,8 @@ def mps_z_field_pullback(
         dket = dket.permute(0, 3, 2, 1, 4).reshape(batch, 2 * left, 2 * right)
         previous = torch.bmm(dket, tensor.flatten(2).mH)
         norm, energy = previous.chunk(2, dim=1)
+        if transfer.channels is None:
+            continue
         if defer:
             deferred.append((transfer, blocks, dket))
         else:
