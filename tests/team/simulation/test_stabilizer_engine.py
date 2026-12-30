@@ -548,3 +548,15 @@ def test_exactly_one_module_in_the_package_names_the_engine() -> None:
     assert eager == []
     # ...and named in exactly one module, which is the seam a replacement swaps.
     assert deferred == ["engine.py"]
+
+
+def test_bulk_translation_matches_individual_sdk_operations() -> None:
+    """Check exact program equivalence, including non-sorted terminal wires."""
+    stim = pytest.importorskip("stim")
+    program = fq.Circuit(5).h(3).s(0).cx(3, 1).iswapdg(4, 0).dcx(2, 1)
+    gates = engine._clifford_instructions(program.to_ir())
+    expected = stim.Circuit()
+    for name, targets in gates:
+        expected.append(name, list(targets))
+    expected.append("M", [4, 1, 3])
+    assert engine._engine_circuit(gates, (4, 1, 3)) == expected

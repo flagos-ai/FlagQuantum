@@ -2,6 +2,12 @@
 #define PY_SSIZE_T_CLEAN
 #include <Python.h>
 #include "frame_bridge.h"
+#include "frame_output.h"
+#include "sparse_frames.h"
+#include "affine_records.h"
+#include "gpu_events.h"
+#include <charconv>
+#include <cstdlib>
 #include <cstdio>
 #include <vector>
 
@@ -79,22 +85,91 @@ size_t shot_output_bound(size_t shots, size_t columns, stim::SampleFormat format
     return checked_mul(shots, checked_add(5, checked_mul(columns, digits + 2)));
 }
 
-struct Sampler {
+size_t sampling_threads() {
+    const char *value = std::getenv("FQ_STABILIZER_THREADS");
+    if (!value) return 1;
+    const char *end = value + std::strlen(value);
+    size_t threads = 0;
+    auto result = std::from_chars(value, end, threads);
+    if (result.ec != std::errc{} || result.ptr != end || threads < 1 || threads > 32)
+        throw std::invalid_argument("FQ_STABILIZER_THREADS must be between 1 and 32.");
+    return threads;
+}
+
+struct CompiledFrames {
     stim::Circuit circuit;
+    stim::CircuitStats stats;
     stim::simd_bits<width> reference;
+    std::optional<fq_frame::DetectorPlan> direct;
+    bool sparse_eligible;
+
+    CompiledFrames(stim::Circuit source, bool use_dem)
+        : circuit(std::move(source)),
+          stats(circuit.compute_stats()), reference(0),
+          sparse_eligible(!use_dem && fq_frame::sparse_eligible(circuit)) {
+        if (use_dem) {
+            direct.emplace(circuit, stats);
+        } else {
+            reference = stim::TableauSimulator<width>::reference_sample_circuit(circuit);
+        }
+    }
+};
+
+struct Sampler {
+    std::shared_ptr<const CompiledFrames> plan;
+    const stim::Circuit &circuit;
+    const stim::simd_bits<width> &reference;
+    const size_t threads = sampling_threads();
+    const std::vector<int> cpus = fq_frame::worker_cpus();
+    bool sparse = false;
+    bool adaptive_sparse = false;
+    bool consider_dem = false;
+    size_t remaining = 8192;
+    std::optional<fq_frame::DetectorPlan> selected;
+
+    const fq_frame::DetectorPlan *detector_plan(size_t shots) {
+        if (plan->direct) return &*plan->direct;
+        if (consider_dem) {
+            remaining -= std::min(remaining, shots);
+            if (!remaining) {
+                consider_dem = false;
+                try {
+                    fq_frame::DetectorPlan candidate(circuit, plan->stats);
+                    double toggles = 0;
+                    for (const auto &[p, g] : candidate.groups) toggles += p * g.targets.size();
+                    if (toggles <= 0.1 * (candidate.detectors + candidate.observables))
+                        selected.emplace(std::move(candidate));
+                } catch (const std::invalid_argument &) {
+                    // Non-representable disjoint noise still has an exact frame path.
+                }
+            }
+        }
+        return selected ? &*selected : nullptr;
+    }
+
     std::mt19937_64 rng;
 
-    Sampler(stim::Circuit source, std::mt19937_64 generator)
-        : circuit(std::move(source)),
-          reference(stim::TableauSimulator<width>::reference_sample_circuit(circuit)),
-          rng(std::move(generator)) {}
+    Sampler(std::shared_ptr<const CompiledFrames> source, std::mt19937_64 generator)
+        : plan(std::move(source)), circuit(plan->circuit), reference(plan->reference),
+          rng(std::move(generator)) {
+        if (const char *mode = std::getenv("FQ_STABILIZER_SPARSE")) {
+            adaptive_sparse = !std::strcmp(mode, "auto");
+            if (!adaptive_sparse && std::strcmp(mode, "1") && std::strcmp(mode, "0"))
+                throw std::invalid_argument("FQ_STABILIZER_SPARSE must be 0, 1 or auto.");
+            sparse = plan->sparse_eligible && (*mode == '1' ||
+                (adaptive_sparse && fq_frame::low_density(circuit, plan->stats.num_qubits)));
+        }
+        if (const char *mode = std::getenv("FQ_STABILIZER_DETECTORS")) {
+            consider_dem = !std::strcmp(mode, "auto") && plan->stats.num_detectors > 0;
+        }
+    }
 };
 
 void destroy_sampler(PyObject *capsule) {
     delete static_cast<Sampler *>(PyCapsule_GetPointer(capsule, capsule_name));
 }
 
-PyObject *make_sampler(stim::Circuit circuit, PyObject *seed) {
+PyObject *start_stream(std::shared_ptr<const CompiledFrames> plan, PyObject *seed) {
     try {
         auto rng = seed == Py_None ? stim::externally_seeded_rng() : std::mt19937_64{};
         if (seed != Py_None) {
@@ -104,7 +179,7 @@ PyObject *make_sampler(stim::Circuit circuit, PyObject *seed) {
             }
             rng.seed(value ^ stim::INTENTIONAL_VERSION_SEED_INCOMPATIBILITY);
         }
-        auto sampler = std::make_unique<Sampler>(std::move(circuit), std::move(rng));
+        auto sampler = std::make_unique<Sampler>(std::move(plan), std::move(rng));
         PyObject *capsule = PyCapsule_New(sampler.get(), capsule_name, destroy_sampler);
         if (capsule != nullptr) {
             sampler.release();
@@ -114,6 +189,18 @@ PyObject *make_sampler(stim::Circuit circuit, PyObject *seed) {
         PyErr_SetString(PyExc_RuntimeError, error.what());
         return nullptr;
     }
+}
+
+PyObject *make_sampler(stim::Circuit circuit, PyObject *seed, bool direct = false) {
+    return start_stream(std::make_shared<CompiledFrames>(std::move(circuit), direct), seed);
+}
+
+PyObject *new_stream(PyObject *, PyObject *args) {
+    PyObject *capsule, *seed;
+    if (!PyArg_ParseTuple(args, "OO", &capsule, &seed)) return nullptr;
+    auto *source = static_cast<Sampler *>(PyCapsule_GetPointer(capsule, capsule_name));
+    if (!source) return nullptr;
+    return start_stream(source->plan, seed);
 }
 
 PyObject *prepare(PyObject *, PyObject *args) {
@@ -130,6 +217,88 @@ PyObject *prepare(PyObject *, PyObject *args) {
     }
 }
 
+// The Python lowering already encodes gates, arguments and record lookbacks.
+// Retain Stim's validation and fusion without a text round trip.
+stim::GateTarget operation_target(PyObject *target) {
+    PyObject *axis = nullptr;
+    if (PyTuple_Check(target)) {
+        if (PyTuple_Size(target) != 2) throw std::invalid_argument("Invalid Pauli target.");
+        axis = PyTuple_GetItem(target, 1);
+        target = PyTuple_GetItem(target, 0);
+    }
+    const auto q = PyLong_AsLong(target);
+    if (PyErr_Occurred() || q <= -(1L << 24) || q >= (1L << 24))
+        throw std::invalid_argument("Invalid operation target.");
+    if (axis == nullptr)
+        return q < 0 ? stim::GateTarget::rec(int32_t(q)) : stim::GateTarget::qubit(uint32_t(q));
+    if (q < 0 || !PyUnicode_Check(axis)) throw std::invalid_argument("Invalid Pauli target.");
+    if (!PyUnicode_CompareWithASCIIString(axis, "X")) return stim::GateTarget::x(q);
+    if (!PyUnicode_CompareWithASCIIString(axis, "Y")) return stim::GateTarget::y(q);
+    if (!PyUnicode_CompareWithASCIIString(axis, "Z")) return stim::GateTarget::z(q);
+    throw std::invalid_argument("Invalid Pauli axis.");
+}
+
+PyObject *prepare_operations(PyObject *, PyObject *args) {
+    PyObject *ops, *seed;
+    if (!PyArg_ParseTuple(args, "OO", &ops, &seed)) return nullptr;
+    try {
+        if (!PyTuple_Check(ops)) throw std::invalid_argument("Expected operation tuple.");
+        stim::Circuit circuit;
+        std::vector<stim::GateTarget> targets;
+        std::vector<double> values;
+        size_t original_width = 0;
+        const auto n = PyTuple_Size(ops);
+        for (Py_ssize_t i = 0; i < n; ++i) {
+            auto *op = PyTuple_GetItem(ops, i);
+            if (!PyTuple_Check(op) || PyTuple_Size(op) != 3)
+                throw std::invalid_argument("Invalid operation.");
+            Py_ssize_t length;
+            auto *name = PyUnicode_AsUTF8AndSize(PyTuple_GetItem(op, 0), &length);
+            if (!name) return nullptr;
+            const auto &gate = stim::GATE_DATA.at(std::string_view(name, size_t(length)));
+            auto *wires = PyTuple_GetItem(op, 1);
+            if (!PyTuple_Check(wires)) throw std::invalid_argument("Expected target tuple.");
+            targets.clear();
+            for (Py_ssize_t k = 0; k < PyTuple_Size(wires); ++k)
+                targets.push_back(operation_target(PyTuple_GetItem(wires, k)));
+            auto *params = PyTuple_GetItem(op, 2);
+            values.clear();
+            if (PyTuple_Check(params)) {
+                for (Py_ssize_t k = 0; k < PyTuple_Size(params); ++k) {
+                    values.push_back(PyFloat_AsDouble(PyTuple_GetItem(params, k)));
+                    if (PyErr_Occurred()) return nullptr;
+                }
+            } else if (params != Py_None) {
+                values.push_back(PyFloat_AsDouble(params));
+                if (PyErr_Occurred()) return nullptr;
+            }
+            stim::CircuitInstruction candidate(gate.id, values, targets, {});
+            // Cancel only validated, adjacent inverse Cliffords on identical
+            // ordered qubits. Never combine across measurements or feedback.
+            if ((gate.flags & stim::GATE_IS_UNITARY) && values.empty() &&
+                targets.size() == (gate.flags & stim::GATE_TARGETS_PAIRS ? 2 : 1) &&
+                !circuit.operations.empty() &&
+                circuit.operations.back().gate_type == gate.best_candidate_inverse_id &&
+                circuit.operations.back().targets == candidate.targets &&
+                std::all_of(targets.begin(), targets.end(), [](const auto &t) { return t.is_qubit_target(); })) {
+                candidate.validate();
+                for (const auto &t : targets)
+                    original_width = std::max(original_width, size_t(t.qubit_value()) + 1);
+                circuit.operations.pop_back();
+                continue;
+            }
+            circuit.safe_append(candidate);
+        }
+        // Preserve qubit allocation and seeded frame initialization.
+        if (original_width && original_width > circuit.count_qubits())
+            circuit.safe_append_u("I", {uint32_t(original_width - 1)});
+        return make_sampler(std::move(circuit), seed);
+    } catch (const std::exception &error) {
+        if (!PyErr_Occurred()) PyErr_SetString(PyExc_ValueError, error.what());
+        return nullptr;
+    }
+}
+
 PyObject *sample(PyObject *, PyObject *args) {
     PyObject *capsule;
     Py_ssize_t shots;
@@ -142,31 +311,35 @@ PyObject *sample(PyObject *, PyObject *args) {
         return nullptr;
     }
     try {
-        const size_t columns = sampler->circuit.count_measurements();
+        if (sampler->plan->direct) throw std::invalid_argument("Detector plan has no measurement reference.");
+        const size_t columns = sampler->plan->stats.num_measurements;
         const size_t stride = packed ? (columns + 7) / 8 : columns;
         if (shots <= 0 || stride == 0 ||
             size_t(shots) > size_t(std::numeric_limits<Py_ssize_t>::max()) / stride) {
             throw std::invalid_argument("Invalid embedded sampler output dimensions.");
         }
-        auto records = stim::sample_batch_measurements(
-            sampler->circuit, sampler->reference, size_t(shots), sampler->rng, false);
-        const size_t bytes = size_t(shots) * stride;
-        PyObject *buffer = PyByteArray_FromStringAndSize(nullptr, Py_ssize_t(bytes));
-        if (buffer == nullptr) {
-            return nullptr;
-        }
-        auto *output = reinterpret_cast<unsigned char *>(PyByteArray_AsString(buffer));
-        std::memset(output, 0, bytes);
-        for (size_t column = 0; column < columns; ++column) {
-            const auto record = records[column];
-            for (size_t shot = 0; shot < size_t(shots); ++shot) {
-                if (packed) {
-                    output[shot * stride + column / 8] |=
-                        static_cast<unsigned char>(bool(record[shot]) << (column % 8));
-                } else {
-                    output[shot * stride + column] = bool(record[shot]);
-                }
-            }
+        PyObject *buffer = PyByteArray_FromStringAndSize(nullptr, Py_ssize_t(size_t(shots) * stride));
+        if (!buffer) return nullptr;
+        auto *output = reinterpret_cast<uint8_t *>(PyByteArray_AsString(buffer));
+        try {
+            fq_frame::batches(size_t(shots), sampler->threads, sampler->cpus, sampler->rng,
+                [&](size_t start, size_t count, std::mt19937_64 &rng) {
+                    if (sampler->sparse && (!sampler->adaptive_sparse || shots >= 1024)) {
+                        // Bound the worst case even when errors spread through fanout.
+                        const size_t tile = std::max<size_t>(1, (1u << 18) /
+                            std::max<size_t>(1, sampler->plan->stats.num_qubits));
+                        for (size_t i = 0; i < count; i += tile)
+                            fq_frame::sparse_measure(sampler->circuit, sampler->reference,
+                                std::min(tile, count-i), stride, packed, output + (start+i)*stride, rng);
+                        return;
+                    }
+                    auto rows = stim::sample_batch_measurements(
+                        sampler->circuit, sampler->reference, count, rng, true);
+                    fq_frame::write_rows(rows, output + start * stride, count, columns, packed);
+                });
+        } catch (...) {
+            Py_DECREF(buffer);
+            throw;
         }
         return buffer;
     } catch (const std::exception &error) {
@@ -303,6 +476,7 @@ PyObject *write_measurements(PyObject *args, bool select_format) {
         return nullptr;
     }
     try {
+        if (sampler->plan->direct) throw std::invalid_argument("Detector plan has no measurement reference.");
         if (shots <= 0) {
             throw std::invalid_argument("Invalid embedded sampler shot count.");
         }
@@ -502,7 +676,8 @@ PyObject *convert_file(PyObject *, PyObject *args) {
 PyObject *prepare_detector(PyObject *self, PyObject *args) {
     const char *text;
     PyObject *seed;
-    if (!PyArg_ParseTuple(args, "sO", &text, &seed)) {
+    int direct = 0;
+    if (!PyArg_ParseTuple(args, "sO|p", &text, &seed, &direct)) {
         return nullptr;
     }
     try {
@@ -510,11 +685,11 @@ PyObject *prepare_detector(PyObject *self, PyObject *args) {
         // Gauge rejection concerns the ideal circuit, not exact noisy DEM admission.
         stim::ErrorAnalyzer::circuit_to_detector_error_model(
             circuit.aliased_noiseless_circuit(), false, false, false, 0, false, false);
+        return make_sampler(std::move(circuit), seed, direct);
     } catch (const std::exception &error) {
         PyErr_SetString(PyExc_RuntimeError, error.what());
         return nullptr;
     }
-    return prepare(self, args);
 }
 
 PyObject *sample_detectors(PyObject *, PyObject *args) {
@@ -528,33 +703,43 @@ PyObject *sample_detectors(PyObject *, PyObject *args) {
         return nullptr;
     }
     try {
-        const auto stats = sampler->circuit.compute_stats();
+        const auto &stats = sampler->plan->stats;
         const size_t limit = size_t(std::numeric_limits<Py_ssize_t>::max());
         if (shots <= 0 || (stats.num_detectors && size_t(shots) > limit / stats.num_detectors) ||
             (stats.num_observables && size_t(shots) > limit / stats.num_observables)) {
             throw std::invalid_argument("Invalid embedded detector sample dimensions.");
         }
-        auto records = stim::sample_batch_detection_events<width>(
-            sampler->circuit, size_t(shots), sampler->rng);
+        const auto *direct = sampler->detector_plan(size_t(shots));
         PyObject *pair = PyTuple_New(2);
-        if (pair == nullptr) {
-            return nullptr;
-        }
+        if (!pair) return nullptr;
+        uint8_t *output[2];
         for (size_t part = 0; part < 2; ++part) {
-            const size_t columns = part == 0 ? stats.num_detectors : stats.num_observables;
-            const auto &table = part == 0 ? records.first : records.second;
-            PyObject *buffer = PyByteArray_FromStringAndSize(nullptr, Py_ssize_t(size_t(shots) * columns));
-            if (buffer == nullptr) {
+            const size_t columns = part ? stats.num_observables : stats.num_detectors;
+            auto *buffer = PyByteArray_FromStringAndSize(nullptr, Py_ssize_t(size_t(shots) * columns));
+            if (!buffer) {
                 Py_DECREF(pair);
                 return nullptr;
             }
-            auto *output = PyByteArray_AsString(buffer);
-            for (size_t shot = 0; shot < size_t(shots); ++shot) {
-                for (size_t column = 0; column < columns; ++column) {
-                    output[shot * columns + column] = bool(table[column][shot]);
-                }
-            }
+            output[part] = reinterpret_cast<uint8_t *>(PyByteArray_AsString(buffer));
             PyTuple_SetItem(pair, Py_ssize_t(part), buffer);
+        }
+        try {
+            fq_frame::batches(size_t(shots), sampler->threads, sampler->cpus, sampler->rng,
+                [&](size_t start, size_t count, std::mt19937_64 &rng) {
+                    if (direct) {
+                        direct->sample(count, rng, output[0] + start * stats.num_detectors,
+                                                      output[1] + start * stats.num_observables);
+                        return;
+                    }
+                    auto records = stim::sample_batch_detection_events<width>(sampler->circuit, count, rng);
+                    fq_frame::write_events(records.first, output[0] + start * stats.num_detectors,
+                                           count, stats.num_detectors);
+                    fq_frame::write_events(records.second, output[1] + start * stats.num_observables,
+                                           count, stats.num_observables);
+                });
+        } catch (...) {
+            Py_DECREF(pair);
+            throw;
         }
         return pair;
     } catch (const std::exception &error) {
@@ -676,13 +861,14 @@ PyObject *prepare_text_experiment(PyObject *, PyObject *args) {
     const char *text;
     Py_ssize_t size;
     PyObject *seed;
-    if (!PyArg_ParseTuple(args, "s#O", &text, &size, &seed)) return nullptr;
+    int direct = 0;
+    if (!PyArg_ParseTuple(args, "s#O|p", &text, &size, &seed, &direct)) return nullptr;
     auto experiment = parse_text_experiment({text, size_t(size)});
     if (!experiment) return nullptr;
     try {
         stim::ErrorAnalyzer::circuit_to_detector_error_model(
             experiment->circuit.without_noise(), false, false, false, 0, false, false);
-        PyObject *capsule = make_sampler(std::move(experiment->circuit), seed);
+        PyObject *capsule = make_sampler(std::move(experiment->circuit), seed, direct);
         if (!capsule) return nullptr;
         return Py_BuildValue("NKK", capsule,
                              static_cast<unsigned long long>(experiment->stats.num_detectors),
@@ -1199,6 +1385,79 @@ PyObject* start_frame(PyObject*, PyObject* args) {
     }
 }
 
+PyObject *projection(PyObject *, PyObject *capsule) {
+    auto *s = static_cast<Sampler *>(PyCapsule_GetPointer(capsule, capsule_name));
+    if (!s) return nullptr;
+    try {
+        if (s->plan->direct) throw std::invalid_argument("Expected a measurement plan.");
+        auto data = fq_frame::affine_records(s->circuit, s->plan->stats, s->reference);
+        return PyByteArray_FromStringAndSize(reinterpret_cast<const char *>(data.data()),
+                                              Py_ssize_t(data.size() * sizeof(uint32_t)));
+    } catch (const std::exception &error) {
+        PyErr_SetString(PyExc_ValueError, error.what());
+        return nullptr;
+    }
+}
+
+PyObject *random_words(PyObject *, PyObject *args) {
+    PyObject *capsule;
+    Py_ssize_t n;
+    if (!PyArg_ParseTuple(args, "On", &capsule, &n)) return nullptr;
+    auto *s = static_cast<Sampler *>(PyCapsule_GetPointer(capsule, capsule_name));
+    if (!s) return nullptr;
+    if (n <= 0 || n > (1 << 22)) {
+        PyErr_SetString(PyExc_ValueError, "Invalid projection random buffer size.");
+        return nullptr;
+    }
+    auto *buffer = PyByteArray_FromStringAndSize(nullptr, n * 4);
+    if (!buffer) return nullptr;
+    auto *dst = PyByteArray_AsString(buffer);
+    for (Py_ssize_t i = 0; i < n; i += 2) {
+        const uint64_t word = s->rng();
+        std::memcpy(dst + i*4, &word, i+1 == n ? 4 : 8);
+    }
+    return buffer;
+}
+
+PyObject *frame_route(PyObject *, PyObject *capsule) {
+    auto *s = static_cast<Sampler *>(PyCapsule_GetPointer(capsule, capsule_name));
+    if (!s) return nullptr;
+    return PyUnicode_FromString(s->plan->direct || s->selected ? "dem" :
+                                s->sparse ? "sparse" : "frame");
+}
+
+PyObject *gpu_event_plan(PyObject *, PyObject *capsule) {
+    try {
+        fq_frame::EventTable::Bits data;
+        if (PyCapsule_IsValid(capsule, dem_capsule_name)) {
+            auto *s = static_cast<stim::DemSampler<width> *>(PyCapsule_GetPointer(capsule, dem_capsule_name));
+            data = fq_frame::model_events(*s);
+        } else {
+            auto *s = static_cast<Sampler *>(PyCapsule_GetPointer(capsule, capsule_name));
+            if (!s) return nullptr;
+            data = s->plan->direct ? fq_frame::detector_events(*s->plan->direct)
+                                   : fq_frame::noisy_events(s->circuit, s->plan->stats, s->reference);
+        }
+        return PyByteArray_FromStringAndSize(reinterpret_cast<const char *>(data.data()),
+                                             Py_ssize_t(data.size() * sizeof(uint32_t)));
+    } catch (const std::exception &error) {
+        return PyErr_Format(PyExc_ValueError, "%s", error.what());
+    }
+}
+
+PyObject *gpu_event_key(PyObject *, PyObject *capsule) {
+    uint64_t key;
+    if (PyCapsule_IsValid(capsule, dem_capsule_name)) {
+        auto *s = static_cast<stim::DemSampler<width> *>(PyCapsule_GetPointer(capsule, dem_capsule_name));
+        key = s->rng();
+    } else {
+        auto *s = static_cast<Sampler *>(PyCapsule_GetPointer(capsule, capsule_name));
+        if (!s) return nullptr;
+        key = s->rng();
+    }
+    return PyLong_FromUnsignedLongLong(key);
+}
+
 constexpr char pauli_capsule[] = "flagquantum.embedded_pauli_circuit";
 
 PyObject *prepare_pauli(PyObject *, PyObject *steps) {
@@ -1268,6 +1527,11 @@ PyObject *pauli_before(PyObject *, PyObject *args) {
 }
 
 PyMethodDef methods[] = {
+    {"gpu_event_plan", gpu_event_plan, METH_O, nullptr},
+    {"gpu_event_key", gpu_event_key, METH_O, nullptr},
+    {"projection", projection, METH_O, nullptr},
+    {"random_words", random_words, METH_VARARGS, nullptr},
+    {"frame_route", frame_route, METH_O, nullptr},
     {"prepare_pauli", prepare_pauli, METH_O, nullptr},
     {"pauli_before", pauli_before, METH_VARARGS, nullptr},
     {"prepare_rounds", prepare_rounds, METH_VARARGS, nullptr},
@@ -1290,6 +1554,8 @@ PyMethodDef methods[] = {
     {"prepare_converter", prepare_converter, METH_VARARGS, nullptr},
     {"convert_records", convert_records, METH_VARARGS, nullptr},
     {"convert_file", convert_file, METH_VARARGS, nullptr},
+    {"new_stream", new_stream, METH_VARARGS, nullptr},
+    {"prepare_operations", prepare_operations, METH_VARARGS, nullptr},
     {"prepare", prepare, METH_VARARGS, nullptr},
     {"sample", sample, METH_VARARGS, nullptr},
     {"write_b8", write_b8, METH_VARARGS, nullptr},

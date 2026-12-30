@@ -14,6 +14,8 @@ from flagquantum.simulation.pauli_propagation.sparse import SparsePauliPlan
 
 pytest.importorskip("numpy")
 
+pytestmark = pytest.mark.unit
+
 _DEVICES = [
     pytest.param("cpu", marks=pytest.mark.unit),
     pytest.param("cuda", marks=pytest.mark.gpu),

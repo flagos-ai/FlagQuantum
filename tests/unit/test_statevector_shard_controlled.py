@@ -254,6 +254,7 @@ def test_split_replay_only_prefetches_independent_tail(
 
 
 @pytest.mark.triton
+@pytest.mark.gpu
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
 @pytest.mark.parametrize(
     "bridge,mask", [(False, None), (True, None), *((True, i) for i in range(16))]
@@ -311,6 +312,7 @@ def test_controlled_product_matches_dense_tile(bridge: bool, mask: int | None) -
 
 
 @pytest.mark.triton
+@pytest.mark.gpu
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
 @pytest.mark.parametrize("width", [2, 3])
 def test_split_receive_matches_unpacked_pairs(width: int) -> None:

@@ -11,6 +11,8 @@ from flagquantum.core.ir import CircuitIR, Instruction
 from flagquantum.simulation.density_matrix import density_matrix_from_ir
 from flagquantum.simulation.density_matrix.torch.sharded import sharded_density_from_ir
 
+pytestmark = pytest.mark.unit
+
 
 @pytest.fixture(scope="module")
 def nccl_group():

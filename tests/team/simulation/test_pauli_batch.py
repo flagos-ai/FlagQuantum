@@ -14,6 +14,8 @@ from flagquantum.simulation.stabilizer import PauliReadout, pauli_readout
 
 pytest.importorskip("numpy")
 
+pytestmark = pytest.mark.unit
+
 
 def _reference(ir: fq.CircuitIR, label: str) -> PauliReadout:
     axes = {
