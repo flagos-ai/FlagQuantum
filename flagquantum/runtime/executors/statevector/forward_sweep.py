@@ -143,6 +143,7 @@ class _ShardedForwardSweep:
     # prepare_storage binds these to fresh or graph-owned buffers.
     shard_state: StatevectorShardState
     borrowed_graph: bool
+    joint_staging: torch.Tensor | None = None
     layout_send_buffer: torch.Tensor | None
     layout_receive_buffer: torch.Tensor | None
     layout_slots: torch.Tensor | None

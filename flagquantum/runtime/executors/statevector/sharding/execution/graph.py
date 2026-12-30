@@ -381,6 +381,7 @@ def try_graph(sweep: _ShardedForwardSweep, plan: Replay | None) -> bool:
         workspace.inter_node_message_count = graph.inter_messages
         workspace.inter_node_bytes = graph.inter_bytes
     sweep.index = sweep.local_count = len(sweep.ir.instructions)
+    sweep.local_diagonal_count = len(plan.cz)
     plan.graph_replays += 1
     return True
 

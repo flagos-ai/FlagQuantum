@@ -48,15 +48,47 @@ def _sweep(rank):
         ((1, 0, 2), (7, 6, 8)),
     ],
 )
-def test_sectors(local, remote, monkeypatch):
+@pytest.mark.parametrize("staged", [None, "fallback", "packed"])
+def test_sectors(local, remote, monkeypatch, staged):
+    from flagquantum.runtime.executors.statevector.models import StatevectorShardState
+
+    if staged == "packed":
+        from flagquantum.simulation.statevector.triton import sharding
+
+        def move(state, staging, *, count, patterns, positions, pack, cache):
+            indices = torch.arange(state.numel())
+            for j, slot in enumerate(staging.view(count, -1)):
+                mask = torch.ones_like(indices, dtype=torch.bool)
+                for axis, bit in enumerate(positions):
+                    mask &= (indices >> bit) & 1 == (patterns >> (3 * j + axis)) & 1
+                if pack:
+                    slot.copy_(state.flatten()[mask])
+                else:
+                    state.flatten()[mask] = slot
+            return True
+
+        monkeypatch.setattr(sharding, "move_joint_sectors", move)
+
     pairs = tuple(zip(local, remote, strict=True))
     swaps = tuple(StatevectorLayoutSwap(0, a, b, a, b) for a, b in pairs)
     sweeps = [_sweep(i) for i in range(8)]
+    if staged:
+        for sweep in sweeps:
+            state = sweep.shard_state.amplitudes
+            sweep.shard_state = StatevectorShardState(
+                sweep.rank, None, state, torch.empty(0)
+            )
+            sweep.joint_staging = torch.empty_like(state)
+            sweep.layout_send_buffer, sweep.layout_receive_buffer = (
+                sweep.joint_staging.chunk(2, dim=1)
+            )
     plans = [bind_joint(s, swaps) for s in sweeps]
     monkeypatch.setattr(shard_joint.dist, "P2POp", lambda op, t, peer, g: (op, t, peer))
     sent = {}
 
     def batch(ops):
+        if staged:
+            assert len(ops) == 2 * (2 ** len(pairs) - 1)
         for op, t, peer in ops:
             if op is shard_joint.dist.isend:
                 sent[rank, peer] = t.clone()
@@ -75,7 +107,13 @@ def test_sectors(local, remote, monkeypatch):
     for rank, sweep in enumerate(sweeps):
         plan = plans[rank]
         assert plan.direct == (set(local) == set(range(len(pairs))))
+        initial = sweep.shard_state.amplitudes
+        scratch = getattr(sweep, "joint_staging", None)
         plan.submit(sweep)
+        if staged and not plan.direct:
+            assert sweep.shard_state.amplitudes is scratch
+            assert sweep.joint_staging is initial
+            assert sweep.peak_scratch == 2 * initial.nbytes
         assert sweep.communication_count == 2 ** len(pairs) - 1
         assert sweep.communication_bytes == 8 * (64 - (64 >> len(pairs)))
         assert all(

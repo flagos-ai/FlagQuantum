@@ -1173,7 +1173,16 @@ sends exactly one sector to each
 other rank in the addressed subgroup. Two bits send 3/4 of a shard and
 three send 7/8, compared with 1 and 3/2 shards for serial swaps. Contiguous
 sectors use one grouped submission. Strided sectors normally reuse two
-half-shard buffers in two rounds. For automatic forward-only complex64
+half-shard buffers in two rounds. At 23 local bits, automatic complex64
+forward execution with four CUDA ranks on each of two nodes uses one
+contiguous allocation for these halves. A packed joint exchange can
+stage every sector there before receiving into the old amplitude buffer.
+Each Triton pack or unpack call includes the retained sector in the last
+slot. The executor waits for all peers before unpacking into staging. The buffers trade roles, so the
+next gate reads the new state. Setting `FQ_STATEVECTOR_SECTOR_COPY=0`
+on all workers keeps the ordinary two-round path.
+
+For automatic forward-only complex64
 runs on two nodes with four ranks each and at least 28 local bits, the
 executor uses two quarter-shard buffers if every communicating boundary
 can split joint sectors along the free leading axis and at least one
@@ -1203,6 +1212,12 @@ The total estimated saving must exceed one output copy. This heuristic
 targets repeated, launch-limited programs. Capture time can outweigh the
 savings for infrequent calls. No graph is recorded for large shards where
 one streaming pass already covers dispatch time.
+
+A standalone literal CZ can be recorded without storing a matrix.
+The replay plan selects the local amplitudes whose two physical bits are
+both one and negates them in place. A fixed zero rank bit makes this an
+identity on that rank. Both cases count toward the diagonal gate total.
+Unrecorded diagonal gates still prevent whole-plan capture.
 
 **Whole-plan capture including NCCL** is opt-in and takes precedence over
 local capture. Use the following internal executor scope
