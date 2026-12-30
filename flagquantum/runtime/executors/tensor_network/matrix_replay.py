@@ -1,5 +1,6 @@
-"""Batch independent replay pairs by matrix dimensions within each DAG level."""
+"""Batch independent replay pairs by matrix dimensions across DAG levels."""
 
+from collections import Counter
 from typing import NamedTuple
 
 import torch
@@ -18,8 +19,11 @@ class _Pair(NamedTuple):
     right: tuple[int, ...]
 
 
+_Shape = tuple[int, int, int, int]
+
+
 class MatrixBatch(NamedTuple):
-    shape: tuple[int, int, int, int]
+    shape: _Shape
     pairs: tuple[_Pair, ...]
 
 
@@ -45,7 +49,7 @@ def plan_matrix_batches(
     schedule = _compile_validated_forward(dag)
     batches: list[MatrixBatch] = []
     for stage in schedule.stages:
-        groups: dict[tuple[int, int, int, int], list[_Pair]] = {}
+        groups: dict[_Shape, list[_Pair]] = {}
         for bucket in stage:
             a, b = operations[bucket.operation_ids[0]].input_value_ids
             left, right = values[a].shape, values[b].shape
@@ -90,7 +94,58 @@ def plan_matrix_batches(
         )
     if remaining or len(batches) >= schedule.kernel_launch_count:
         return ()
-    return tuple(batches)
+    return _ready_batches(batches)
+
+
+def _ready_batches(batches: list[MatrixBatch]) -> tuple[MatrixBatch, ...]:
+    """Delay partial batches until more independent pairs become available.
+
+    The original levels give a topological order. Each output feeds at most
+    one consumer, so releasing a product can unblock only that pair.
+    """
+    ready: dict[_Shape, list[_Pair]] = {}
+    consumer: dict[str, tuple[_Shape, _Pair]] = {}
+    pending: dict[str, int] = {}
+    remaining: Counter[_Shape] = Counter()
+    depth: dict[str, int] = {}
+    totals: Counter[_Shape] = Counter()
+    for shape, pairs in batches:
+        remaining[shape] += len(pairs)
+        for pair in pairs:
+            key = pair.record.output_value_id
+            parents = [v for v in pair.record.input_value_ids if v in depth]
+            depth[key] = 1 + max((depth[v] for v in parents), default=0)
+            totals[shape] += depth[key]
+            pending[key] = len(parents)
+            if not parents:
+                ready.setdefault(shape, []).append(pair)
+            for parent in parents:
+                consumer[parent] = shape, pair
+
+    mean_depth = {s: totals[s] / count for s, count in remaining.items()}
+
+    def priority(shape: _Shape) -> tuple[float, float]:
+        # Prefer the largest ready fraction, breaking ties toward the leaves.
+        return -len(ready[shape]) / remaining[shape], mean_depth[shape]
+
+    result: list[MatrixBatch] = []
+    while ready:
+        shape = min(ready, key=priority)
+        pairs = tuple(ready.pop(shape))
+        remaining[shape] -= len(pairs)
+        result.append(MatrixBatch(shape, pairs))
+        for pair in pairs:
+            target = consumer.get(pair.record.output_value_id)
+            if target is None:
+                continue
+            next_shape, child = target
+            key = child.record.output_value_id
+            pending[key] -= 1
+            if not pending[key]:
+                ready.setdefault(next_shape, []).append(child)
+    if len(result) >= len(batches) or any(remaining.values()):
+        return tuple(batches)
+    return tuple(result)
 
 
 def _permute(t: torch.Tensor, axes: tuple[int, ...] | None) -> torch.Tensor:

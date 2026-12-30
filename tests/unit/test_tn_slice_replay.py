@@ -1267,6 +1267,23 @@ def test_matrix_replay_matches_explicit_leaf_pullbacks(dtype: torch.dtype) -> No
     batches = plan_matrix_batches(dag, reverse)
     assert any(len(batch.pairs) > 1 for batch in batches)
     assert any(pair.flip for batch in batches for pair in batch.pairs)
+    # Compare against batching equal matrix shapes strictly within a level.
+    depth = {v.value_id: 0 for v in dag.values if v.producer_id is None}
+    for op in dag.operations:
+        depth[op.output_value_id] = 1 + max(depth[v] for v in op.input_value_ids)
+    level_groups = {
+        (depth[pair.record.output_value_id], batch.shape)
+        for batch in batches
+        for pair in batch.pairs
+    }
+    assert len(batches) < len(level_groups)
+    available = {key for key, level in depth.items() if level == 0}
+    for batch in batches:
+        for pair in batch.pairs:
+            for key in pair.record.input_value_ids:
+                available.remove(key)
+        available.update(pair.record.output_value_id for pair in batch.pairs)
+    assert available == {dag.output_value_id}
     nodes = _slice_nodes(plan.nodes, {6: 0, 7: 1})
     snapshot = _Snapshot(
         tuple(f"input:{j}" for j in range(len(nodes))),
