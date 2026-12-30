@@ -278,3 +278,36 @@ def test_seeded_rotations_preserve_leaves_and_global_rng() -> None:
 
     mask, cost = evaluate(result, 6)
     assert mask == 0 and cost < evaluate(links, 6)[1]
+
+
+@pytest.mark.parametrize("count", [0, 1, 2, 7, 8, 9, 127, 128, 129, 1223])
+def test_root_shuffle_preserves_seeded_rotation_stream(
+    count: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import random
+
+    from flagquantum.runtime.executors.tensor_network import training_subtrees
+
+    shuffle = training_subtrees._shuffle_roots
+    checked = 0
+
+    def compare(
+        order: list[int], draws: list[tuple[int, int]], rng: random.Random
+    ) -> None:
+        nonlocal checked
+        expected = order.copy()
+        reference = random.Random(0)
+        reference.setstate(rng.getstate())
+        reference.shuffle(expected)
+        shuffle(order, draws, rng)
+        assert order == expected
+        assert rng.getstate() == reference.getstate()
+        checked += 1
+
+    monkeypatch.setattr(training_subtrees, "_shuffle_roots", compare)
+    n = count + 1
+    links = [(-1, -1)] * n
+    for i in range(count):
+        links.append((0 if not i else n + i - 1, i + 1))
+    training_subtrees.anneal_tree(links, [0] * len(links), n, 13)
+    assert checked > 0
