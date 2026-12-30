@@ -408,7 +408,7 @@ def select_training_cuts(
     if (
         not sweep
         and path
-        and count in (2, 3)
+        and count in (2, 3, 4)
         and 1024 <= len(plan.nodes) <= _GENERAL_NODE_LIMIT
         and _path_score(path)[0] >= 65536
     ):
@@ -916,7 +916,7 @@ def _grid_cuts(
     )
     if (
         (len(plan.nodes) > _PREPARED_GRID_LIMIT and not stage_seed)
-        or len(labels) not in (2, 3)
+        or len(labels) not in (2, 3, 4)
         or (small_grid and not prepared)
         or not any(x.name.endswith(":crossing") for x in plan.nodes)
     ):
@@ -960,7 +960,8 @@ def _grid_cuts(
     if small_grid and not stage_seed:
         tape_limit = _PACKED_TAPE_LIMIT
         # One additional cut still fits four assignments per rank.
-        counts = (*counts, 4)
+        if len(labels) < 4:
+            counts = (*counts, 4)
     # Changing the number of cuts only changes the projections.
     starts: list[tuple[tuple[PairContractionStep, ...], int]] = []
     for count in counts:
@@ -1027,9 +1028,9 @@ def _grid_cuts(
                 ):
                     peak, cost, writes = high, work, volume
                     cuts, path = trial, candidate
-        if small_grid and not stage_seed and count == 4:
-            # Only pay for wider exploration after both ordinary sweeps
-            # failed the packed tape check. Try to recover a cut as well.
+        if small_grid and not stage_seed and count == 4 and len(labels) < 4:
+            # Only a speculative fourth cut may be reduced to three.
+            # A required fourth cut keeps all sixteen ranks occupied.
             initial = (
                 starts[0][0]
                 if starts
