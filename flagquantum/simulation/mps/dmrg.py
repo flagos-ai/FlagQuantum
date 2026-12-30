@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 from dataclasses import dataclass, field, fields, replace
 
 import torch
@@ -15,6 +16,7 @@ from flagquantum.simulation.numerics.matrix_free.lanczos import (
 )
 from flagquantum.simulation.numerics.matrix_free.subspace import subspace_pair
 
+from . import u1, u1_mpo
 from .effective import centered_dmrg_actions, effective_hamiltonian, two_site_diagonal
 from .factorization import _balanced_forward
 from .models import MPSConfig
@@ -26,7 +28,7 @@ from .state import MPSState
 class DMRGResult:
     """Post-truncation measurements and pre-truncation local solver diagnostics."""
 
-    state: MPSState = field(repr=False, compare=False)
+    state: MPSState | u1.U1State = field(repr=False, compare=False)
     energy_history: tuple[float, ...]
     residual_history: tuple[float, ...]
     discarded_weights: tuple[float, ...]
@@ -55,6 +57,9 @@ class DMRGResult:
     iteration_history: tuple[int, ...] = ()
     distribution_semantics: str = "single_device_fast_path"
     scalability_claim_allowed: bool = False
+    n_particles: int | None = None
+    peak_window_elements: int | None = None
+    peak_dense_window_elements: int | None = None
 
     @property
     def energy(self) -> float:
@@ -66,7 +71,15 @@ class DMRGResult:
 
     def to_dict(self) -> dict[str, object]:
         """Serialize diagnostics without copying the MPS."""
+        storage = {}
+        if isinstance(self.state, u1.U1State):
+            storage = dict(
+                stored_elements=self.state.stored_elements,
+                dense_elements=self.state.dense_elements,
+                final_bond=self.state.max_bond,
+            )
         return {
+            **storage,
             **{
                 f.name: getattr(self, f.name) for f in fields(self) if f.name != "state"
             },
@@ -164,6 +177,26 @@ def _solve_window(
         apply, verify = centered_dmrg_actions(env, i)
     else:
         apply = effective_hamiltonian(env, i, 2)
+    diagonal = (
+        two_site_diagonal(env, i, centered=verify is not None)
+        if solver == "davidson"
+        else None
+    )
+    return _solve_local(
+        apply, theta, solver, max_iterations, krylov_dim, tolerance, verify, diagonal
+    )
+
+
+def _solve_local(
+    apply: Callable[[torch.Tensor], torch.Tensor],
+    theta: torch.Tensor,
+    solver: str,
+    max_iterations: int,
+    krylov_dim: int | None,
+    tolerance: float,
+    verify: Callable[[torch.Tensor], torch.Tensor] | None,
+    diagonal: torch.Tensor | None,
+) -> RitzPair:
     if solver == "lanczos":
         return lowest_ritz_pair(
             apply,
@@ -175,11 +208,6 @@ def _solve_window(
         )
     if solver not in ("thick_restart", "davidson"):
         raise ValueError("Unknown DMRG solver.")
-    diagonal = (
-        two_site_diagonal(env, i, centered=verify is not None)
-        if solver == "davidson"
-        else None
-    )
     return subspace_pair(
         apply,
         theta,
@@ -253,6 +281,62 @@ def _sweep(
     return residual, discarded, peak
 
 
+def _sweep_blocks(
+    state: u1.U1State,
+    env: u1_mpo.Environments,
+    *,
+    solver: str,
+    max_iterations: int,
+    krylov_dim: int | None,
+    perturb: torch.Generator | None,
+    local_tolerance: float,
+    split_counts: dict[str, int],
+    iterations: list[int],
+    peaks: list[int],
+) -> tuple[float, float, int]:
+    residual = discarded = 0.0
+    peak = state.max_bond
+    cap = state.config.max_bond
+    assert cap is not None
+    for move_left in (False, True):
+        bonds = range(state.n_qubits - 1)
+        for i in (reversed(bonds) if move_left else iter(bonds)):
+            window = u1.Window(state.bonds[i], state.bonds[i + 2])
+            peaks[0] = max(peaks[0], window.size)
+            peaks[1] = max(
+                peaks[1], 4 * sum(window.left.values()) * sum(window.right.values())
+            )
+            theta = window.join(state.blocks[i], state.blocks[i + 1])
+            if perturb is not None and not move_left:
+                theta += 0.01 * _normalize(
+                    torch.empty_like(theta).normal_(generator=perturb)
+                )
+            action = u1_mpo.Action(window, env, i)
+            pair = _solve_local(
+                action,
+                theta,
+                solver,
+                max_iterations,
+                krylov_dim,
+                local_tolerance,
+                action if theta.dtype == torch.complex64 else None,
+                action.diagonal(theta) if solver == "davidson" else None,
+            )
+            del action, theta
+            iterations[-1] += pair.iterations
+            residual = max(residual, pair.residual)
+            first, second, bond, loss = window.split(
+                pair.vector, cap, state.config.cutoff, move_left
+            )
+            state.blocks[i : i + 2] = [first, second]
+            state.bonds[i + 1] = bond
+            env.invalidate(i)
+            split_counts["u1_svd"] = split_counts.get("u1_svd", 0) + 1
+            discarded += loss
+            peak = max(peak, sum(bond.values()))
+    return residual, discarded, peak
+
+
 def _variance(state: MPSState, cores: tuple[torch.Tensor, ...], energy: float) -> float:
     """QR sweep of (H - E)|psi> avoids subtracting extensive squared energies."""
     carry = cores[0].new_ones((1, 1, 1))
@@ -282,7 +366,7 @@ def run_dmrg(
     max_sweeps: int = 10,
     cutoff: float = 1e-12,
     tolerance: float = 1e-8,
-    initial_state: str | MPSState = "random",
+    initial_state: str | MPSState | u1.U1State = "random",
     device: torch.device | str = "cpu",
     dtype: torch.dtype = torch.complex128,
     seed: int = 0,
@@ -292,6 +376,7 @@ def run_dmrg(
     krylov_dim: int | None = None,
     solver: str = "lanczos",
     adaptive: bool = False,
+    n_particles: int | None = None,
 ) -> DMRGResult:
     """Estimate a ground state of an open chain by two-site variational sweeps.
 
@@ -310,6 +395,9 @@ def run_dmrg(
     Both default to 16 basis vectors. Adaptive sweeps can relax the initial
     bond cap, cutoff and local tolerance. Only final settings count for stopping.
     svd_driver="auto" selects FP64 Gram for large A800 complex64 square splits.
+    Set n_particles to fix the number of computational-basis ones. The
+    Hamiltonian must conserve this charge. The result then holds a block
+    MPS with explicit to_mps() conversion for existing observables.
     Check the final variance and bond dependence before interpreting the result.
 
     Examples:
@@ -351,6 +439,17 @@ def run_dmrg(
         raise ValueError("DMRG svd_driver must be gesvd, auto or gram_eigh_fp64.")
     if svd_driver == "gram_eigh_fp64" and target.type != "cuda":
         raise ValueError("DMRG Gram factorization requires CUDA.")
+    if n_particles is not None:
+        if (
+            isinstance(n_particles, bool)
+            or not isinstance(n_particles, int)
+            or not 0 <= n_particles <= n_qubits
+        ):
+            raise ValueError(
+                "n_particles must be an integer between zero and n_qubits."
+            )
+        if svd_driver == "gram_eigh_fp64":
+            raise ValueError("U(1) blocks support only gesvd or auto.")
     automatic = svd_driver == "auto"
     hardware = (
         str(torch.get_device_module(target).get_device_name(target))
@@ -369,9 +468,24 @@ def run_dmrg(
     terms = [(_coefficient(t.coefficient), t.ops) for t in hamiltonian.terms]
     # Accumulate environments and measure the original coefficients in double
     # precision. Single-precision solves cast only the centered local operator.
-    cores, offset = local_mpo(terms, n_qubits, like.to(torch.complex128))
-    state = _initialize(initial_state, n_qubits, config, like, generator)
-    env = MPOEnvironment(state.tensors, cores)
+    state: MPSState | u1.U1State
+    env: MPOEnvironment | u1_mpo.Environments
+    peaks = [0, 0]
+    if n_particles is None:
+        if isinstance(initial_state, u1.U1State):
+            raise ValueError("Supply n_particles to resume a U(1) state.")
+        cores, offset = local_mpo(terms, n_qubits, like.to(torch.complex128))
+        state = _initialize(initial_state, n_qubits, config, like, generator)
+        env = MPOEnvironment(state.tensors, cores)
+    else:
+        block_cores, offset = u1_mpo.compile_mpo(terms, n_qubits)
+        if isinstance(initial_state, u1.U1State):
+            state = initial_state.copy_for_sweep(n_qubits, n_particles, like, config)
+        elif isinstance(initial_state, str) and initial_state == "random":
+            state = u1.random_state(n_qubits, n_particles, like, config, generator)
+        else:
+            raise ValueError("Expected 'random' or a matching U(1) state.")
+        env = u1_mpo.Environments(state, block_cores)
     energies: list[float] = []
     residuals = []
     weights = []
@@ -395,18 +509,34 @@ def run_dmrg(
         cutoffs.append(current_cutoff)
         tolerances.append(current_tol)
         iterations.append(0)
-        residual, discarded, bond = _sweep(
-            state,
-            env,
-            split_counts=split_counts,
-            solver=solver,
-            iterations=iterations,
-            auto_hardware=hardware,
-            krylov_dim=krylov_dim,
-            perturb=generator if sweep == 0 else None,
-            max_iterations=max_iterations,
-            local_tolerance=current_tol,
-        )
+        if isinstance(state, u1.U1State):
+            assert isinstance(env, u1_mpo.Environments)
+            residual, discarded, bond = _sweep_blocks(
+                state,
+                env,
+                solver=solver,
+                max_iterations=max_iterations,
+                krylov_dim=krylov_dim,
+                perturb=generator if sweep == 0 else None,
+                local_tolerance=current_tol,
+                split_counts=split_counts,
+                iterations=iterations,
+                peaks=peaks,
+            )
+        else:
+            assert isinstance(env, MPOEnvironment)
+            residual, discarded, bond = _sweep(
+                state,
+                env,
+                split_counts=split_counts,
+                solver=solver,
+                iterations=iterations,
+                auto_hardware=hardware,
+                krylov_dim=krylov_dim,
+                perturb=generator if sweep == 0 else None,
+                max_iterations=max_iterations,
+                local_tolerance=current_tol,
+            )
         # Exclude scalar offsets from both the Krylov problem and the stopping test.
         energy, norm_squared = env.local_energy_and_norm()
         if not math.isfinite(energy + offset) or not math.isfinite(discarded):
@@ -431,11 +561,19 @@ def run_dmrg(
                 else max_bond
             )
     state.config = config
-    variance = _variance(state, cores, energies[-1]) / norm_squared
+    if isinstance(state, u1.U1State):
+        assert isinstance(env, u1_mpo.Environments)
+        variance = u1_mpo.variance(state, env.cores, energies[-1]) / norm_squared
+    else:
+        assert isinstance(env, MPOEnvironment)
+        variance = _variance(state, tuple(env.cores), energies[-1]) / norm_squared
     if not math.isfinite(variance):
         raise RuntimeError("Non-finite DMRG variance.")
     return DMRGResult(
         state=state,
+        n_particles=n_particles,
+        peak_window_elements=peaks[0] or None,
+        peak_dense_window_elements=peaks[1] or None,
         solver=solver,
         adaptive=adaptive,
         bond_limits=tuple(limits),
@@ -461,5 +599,5 @@ def run_dmrg(
         max_iterations=max_iterations,
         local_tolerance=local_tolerance,
         seed=seed,
-        initial_state="mps" if isinstance(initial_state, MPSState) else "random",
+        initial_state="random" if isinstance(initial_state, str) else "mps",
     )
