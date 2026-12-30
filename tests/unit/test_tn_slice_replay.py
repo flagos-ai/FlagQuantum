@@ -667,6 +667,7 @@ def test_replay_reconsiders_width_once_when_more_slices_become_local(
     from unittest.mock import Mock
 
     from flagquantum.runtime.executors.tensor_network import slice_replay
+    from flagquantum.runtime.executors.tensor_network.cpu_pair import _grid_three_m
 
     dag = Mock(identity="forward")
     reverse = Mock(identity="reverse")
@@ -698,6 +699,13 @@ def test_replay_reconsiders_width_once_when_more_slices_become_local(
         assert result[3] == (4 if admitted and count >= 4 else 1)
         torch.testing.assert_close(torch.stack(result[1]), rows[:count])
     assert capture.call_count == 2
+    # Grid captures can specialize the arithmetic. Never share the resulting
+    # graph with an unrestricted contraction even for identical DAG keys.
+    capture.side_effect = [entry(8, 1), entry(8, 1)]
+    for grid in (True, True, False):
+        context.run(_grid_three_m.set, grid)
+        context.run(slice_replay._run_packed, dag, reverse, (), (), rows)
+    assert capture.call_count == 4
 
 
 @pytest.mark.parametrize("dtype", [torch.float64, torch.complex128])

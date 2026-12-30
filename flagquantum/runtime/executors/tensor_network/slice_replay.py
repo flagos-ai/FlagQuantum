@@ -39,7 +39,7 @@ from .compiled_execution import (
     _propagate_compiled_cotangents,
     _StageSums,
 )
-from .cpu_pair import cpu_pullback, matrix_pair_with_tape
+from .cpu_pair import _grid_three_m, cpu_pullback, matrix_pair_with_tape
 from .distributed_dag import DistributedTNContractionDAG
 from .finite_checks import _count_nonfinite_tensors
 from .matrix_replay import (
@@ -372,6 +372,7 @@ class _Entry:
     snapshot: _Snapshot
     local_rows: int
     deterministic: bool = False
+    three_m: bool = False
 
 
 _last: ContextVar[_Entry | None] = ContextVar("tn_local_slice_graph", default=None)
@@ -817,6 +818,7 @@ def _run_packed(
         entry = _last.get()
         if (
             entry is None
+            or entry.three_m != _grid_three_m.get()
             or entry.key != (dag.identity, reverse.identity, device)
             or entry.buffer.dtype not in (packed.dtype, packed.real.dtype)
             or len(packed) % len(entry.buffer) != 0
@@ -840,6 +842,7 @@ def _run_packed(
             entry = _capture_slice(dag, reverse, keys, shapes, packed, shared_inputs)
             if entry is None:
                 return None
+            entry = replace(entry, three_m=_grid_three_m.get())
             _last.set(entry)
         width = len(entry.buffer)
         results: list[torch.Tensor] = []

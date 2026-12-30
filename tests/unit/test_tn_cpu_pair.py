@@ -310,3 +310,43 @@ def test_square_grid_adjoint_dispatch(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(torch, "are_deterministic_algorithms_enabled", lambda: True)
     kernel._adjoint_product(b, b.mH)
     split.assert_not_called()
+
+
+@pytest.mark.parametrize("left", [False, True])
+@pytest.mark.parametrize("right", [False, True])
+def test_three_real_products_preserve_adjoint_views(left: bool, right: bool) -> None:
+    from flagquantum.runtime.executors.tensor_network.cpu_pair import _three_m_product
+
+    generator = torch.Generator().manual_seed(392)
+    a = torch.randn(3, 13, 17, dtype=torch.complex128, generator=generator)
+    b = torch.randn(3, 17, 11, dtype=torch.complex128, generator=generator)
+    if left:
+        a = a.mT.contiguous().mH
+    if right:
+        b = b.mT.contiguous().mH
+    expected = torch.bmm(a, b)
+    torch.testing.assert_close(_three_m_product(a, b), expected, atol=1e-13, rtol=1e-13)
+    torch.testing.assert_close(torch.bmm(a, b), expected)
+
+
+@torch.no_grad()
+def test_grid_product_bounds_scratch_and_packing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextvars import copy_context
+    from unittest.mock import Mock
+
+    from flagquantum.runtime.executors.tensor_network import cpu_pair as pair
+
+    candidate = Mock()
+    monkeypatch.setattr(pair, "_three_m_product", candidate)
+    monkeypatch.setattr(torch, "bmm", Mock())
+    context = copy_context()
+    a = torch.empty((1, 256, 1024), dtype=torch.complex128, device="meta")
+    context.run(pair._wide_row_product, a, a.mH)
+    context.run(pair._grid_three_m.set, True)
+    for other in (a[:, :32], a[:, :128], a.to(torch.complex64), a.expand(128, -1, -1)):
+        context.run(pair._wide_row_product, other, other.mH)
+    candidate.assert_not_called()
+    context.run(pair._wide_row_product, a, a.mH)
+    candidate.assert_called_once()
