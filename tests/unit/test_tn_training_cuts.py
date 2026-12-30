@@ -362,9 +362,7 @@ def test_incremental_savings_match_full_rescoring(
         if d == 2
     )
     # Inspect the projection before any subsequent tree rotations.
-    monkeypatch.setattr(
-        training_rotations, "_rotate_binary_path", lambda steps, *_: steps
-    )
+    monkeypatch.setattr(training_rotations, "_rotated_path", lambda *_: None)
     chosen, projected = training_rotations._project_cuts(
         path, specs, plan.output_labels, eligible, 8, False
     )
@@ -1615,6 +1613,7 @@ def test_annealed_orders_share_only_the_starting_tree(
         DEFAULT_WRITE_WEIGHT,
         TensorNetworkNode,
     )
+    from flagquantum.simulation.tensor_network.path_search import _path_score
 
     # Rank-eight inputs allow annealing moves even on this small ring.
     nodes = tuple(
@@ -1630,6 +1629,23 @@ def test_annealed_orders_share_only_the_starting_tree(
     orders = list(rotations._annealed_orders(path, specs, ()))
     prepare.assert_called_once()
     assert len(orders) == 4
+    # Exact scores must follow the rotated links, including trees where
+    # parents no longer have larger slots than all their descendants.
+    scores = []
+
+    def reject(peak: int, cost: int, writes: int) -> bool:
+        scores.append((peak, cost, writes))
+        return False
+
+    emit = Mock(wraps=rotations._emit_path)
+    monkeypatch.setattr(rotations, "_emit_path", emit)
+    assert not list(rotations._annealed_orders(path, specs, (), accept=reject))
+    emit.assert_not_called()
+    assert scores == [_path_score(order) for order in orders]
+    # A binary output bond cannot be cancelled by the XOR shortcut.
+    explicit = list(rotations._annealed_orders(path, specs, (0,), accept=reject))
+    assert len(explicit) == emit.call_count == 4
+    assert len(scores) == 4
     for seed, order in enumerate(orders):
         assert order == next(
             rotations._annealed_orders(path, specs, (), ((seed, DEFAULT_WRITE_WEIGHT),))

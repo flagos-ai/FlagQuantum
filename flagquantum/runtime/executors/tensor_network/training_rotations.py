@@ -1,6 +1,6 @@
 """Rotate binary training trees and emit contraction orders for cut projection."""
 
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, replace
 from functools import lru_cache
 
@@ -63,6 +63,8 @@ def _rotation_tree(
     operands: tuple[tuple[str, tuple[int, ...], tuple[int, ...]], ...],
     cut: frozenset[int],
     write_weight: int = DEFAULT_WRITE_WEIGHT,
+    *,
+    projected_score: tuple[int, int, int] | None = None,
 ) -> _RotationTree | None:
     """Regroup adjacent pairs on an already sliced binary network.
 
@@ -99,7 +101,7 @@ def _rotation_tree(
         tree.append((x, y))
         initial.append(initial[x] ^ initial[y])
 
-    peak, cost, writes = _path_score(path)
+    peak, cost, writes = projected_score or _path_score(path)
     best = tree
     best_masks = initial
     best_score = cost + write_weight * writes
@@ -186,19 +188,50 @@ def _rotate_binary_path(
     write_weight: int = DEFAULT_WRITE_WEIGHT,
 ) -> tuple[PairContractionStep, ...]:
     tree = _rotation_tree(path, operands, cut, write_weight)
+    return _rotated_path(tree, outputs, refine) or path
+
+
+def _rotated_path(
+    tree: _RotationTree | None, outputs: tuple[int, ...], refine: bool
+) -> tuple[PairContractionStep, ...] | None:
     if tree is None:
-        return path
+        return None
     n = len(tree.leaves)
     if refine:
         proposal = tree.links.copy()
         if refine_subtrees(proposal, tree.masks.copy(), n, tree.peak):
             return _emit_path(tree.leaves, outputs, proposal)
     if not tree.changed:
-        return path
+        return None
     return _emit_path(tree.leaves, outputs, tree.links)
 
 
 _DEFAULT_TRIALS = tuple((i, DEFAULT_WRITE_WEIGHT) for i in range(4))
+
+
+def _binary_score(
+    tree: _RotationTree, links: list[tuple[int, int]]
+) -> tuple[int, int, int]:
+    """Price a rotated tree before materializing labels and step names."""
+    n = len(tree.leaves)
+    pending = [len(links) - 1]
+    order = []
+    while pending:
+        i = pending.pop()
+        if i >= n:
+            order.append(i)
+            pending.extend(links[i])
+    masks = tree.masks.copy()
+    peak = cost = writes = 0
+    for i in reversed(order):
+        a, b = links[i]
+        x, y = masks[a], masks[b]
+        masks[i] = x ^ y
+        cost += 1 << (x | y).bit_count()
+        size = 1 << masks[i].bit_count()
+        writes += size
+        peak = max(peak, size)
+    return peak, cost, writes
 
 
 def _annealed_orders(
@@ -208,9 +241,20 @@ def _annealed_orders(
     trials: Sequence[tuple[int, int]] = _DEFAULT_TRIALS,
     *,
     cut: frozenset[int] = frozenset(),
+    accept: Callable[[int, int, int], bool] | None = None,
 ) -> Iterator[tuple[PairContractionStep, ...]]:
     """Share the greedy starting tree but isolate each seed's mutations."""
     tree = _rotation_tree(path, operands, cut, 0)
+    if tree is not None and accept is not None:
+        # XOR models only ordinary binary bonds. Use full step construction
+        # for open outputs, hyperedges and nonbinary operands.
+        positions = _rotation_inputs(operands).positions
+        if any(
+            dim != 1 and (dim != 2 or label in outputs or len(positions[label]) != 2)
+            for leaf in tree.leaves
+            for label, dim in zip(leaf.labels, leaf.tensor.shape, strict=True)
+        ):
+            accept = None
     for seed, write_weight in trials:
         if tree is None:
             yield path
@@ -222,7 +266,8 @@ def _annealed_orders(
             seed,
             write_weight=write_weight,
         )
-        yield _emit_path(tree.leaves, outputs, links)
+        if accept is None or accept(*_binary_score(tree, links)):
+            yield _emit_path(tree.leaves, outputs, links)
 
 
 def _emit_path(
@@ -267,19 +312,24 @@ def _compact_grid_row(
         trials += tuple((i, penalty) for i, _ in _DEFAULT_TRIALS)
     roots = [path]
     cut = frozenset(cuts)
+
+    def improves(high: int, work: int, writes: int) -> bool:
+        return (
+            high <= peak
+            and writes <= volume
+            and work + DEFAULT_WRITE_WEIGHT * writes <= budget
+            and work + penalty * writes < best
+        )
+
     for width in (2, 1, 1):
         choices = []
         for root in roots:
-            for trial in _annealed_orders(root, operands, outputs, trials, cut=cut):
+            for trial in _annealed_orders(
+                root, operands, outputs, trials, cut=cut, accept=improves
+            ):
                 high, work, writes = _path_score(trial)
-                score = work + penalty * writes
-                if (
-                    high <= peak
-                    and writes <= volume
-                    and work + DEFAULT_WRITE_WEIGHT * writes <= budget
-                    and score < best
-                ):
-                    choices.append((score, trial))
+                if improves(high, work, writes):
+                    choices.append((work + penalty * writes, trial))
         if not choices:
             break
         choices.sort(key=lambda item: item[0])
@@ -350,7 +400,7 @@ def _project_cuts(
 ) -> tuple[tuple[int, ...], tuple[PairContractionStep, ...]]:
     """Project a fixed unsliced topology and optimize its sliced tree."""
     chosen: list[int] = []
-    operands = [set(step.left_labels + step.right_labels) for step in path]
+    operands = [set(step.left_labels + step.right_labels) & eligible for step in path]
     # Index the steps touched by each bond. Cutting it halves the products
     # of those steps, and halves writes only where it survives in the output.
     # Update just these contributions instead of rescanning the entire tree.
@@ -359,7 +409,7 @@ def _project_cuts(
     products = [step.estimated_cost for step in path]
     writes = [step.intermediate_size for step in path]
     for i, labels in enumerate(operands):
-        for label in labels & eligible:
+        for label in labels:
             uses.setdefault(label, []).append(i)
             value = products[i]
             if label in path[i].output_labels:
@@ -377,6 +427,8 @@ def _project_cuts(
             written = bond in out
             if written:
                 writes[i] >>= 1
+            if len(chosen) == count:
+                continue
             for label in operands[i]:
                 if label in savings:
                     savings[label] -= products[i]
@@ -388,6 +440,19 @@ def _project_cuts(
     # no new cut. A changed partition may still need a final refinement.
     if cut == skip_cut:
         return (), ()
+    # Cutting a bond changes the sizes but preserves the tree's node
+    # names. Build the rotated path directly from the sliced leaves.
+    tree = _rotation_tree(
+        path,
+        operands_spec,
+        cut,
+        write_weight,
+        projected_score=(max(writes, default=0), sum(products), sum(writes)),
+    )
+    rotated = _rotated_path(tree, outputs, refine)
+    if rotated is not None:
+        return tuple(chosen), rotated
+
     projected = []
     for i, step in enumerate(path):
         if products[i] == step.estimated_cost:
@@ -409,9 +474,7 @@ def _project_cuts(
                 intermediate_size=writes[i],
             )
         )
-    return tuple(chosen), _rotate_binary_path(
-        tuple(projected), operands_spec, outputs, cut, refine, write_weight
-    )
+    return tuple(chosen), tuple(projected)
 
 
 def _single_grid_row(
