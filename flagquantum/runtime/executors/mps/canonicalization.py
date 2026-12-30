@@ -10,9 +10,11 @@ import torch
 import torch.distributed as dist
 
 from ....simulation.mps.canonical_chain import (
+    ALIGNMENT_LIMIT,
+    MIN_ALIGNMENT_SITES,
     alignment_width,
-    try_alignment_segment,
     chain_enabled,
+    try_alignment_segment,
     try_canonical_chain,
 )
 from ....simulation.mps.canonicalization import (
@@ -268,18 +270,22 @@ class _TruncationSweep:
                     range(min(self.last, end + 1), max(right, start - 1), -1),
                 ),
             ):
-                if self.segment is None and len(wires) >= 6:
+                if not wires:
+                    continue
+                # Product expansions often have deficient rank at the first
+                # long alignment. Start batching on the following pass.
+                segment = self.segment or 0
+                if self.segment is None and len(wires) >= MIN_ALIGNMENT_SITES:
                     self.segment = (
                         alignment_width(_reference(state), self.cap)
                         if self.bidirectional
                         else 0
                     )
-                segment = self.segment or 0
                 for wire, ready, _ in _local_steps(
                     state,
                     wires,
                     right=step is _right_step,
-                    grouped=bool(segment) and len(wires) >= 6,
+                    grouped=bool(segment) and len(wires) >= MIN_ALIGNMENT_SITES,
                     segment=segment,
                 ):
                     # Both environments need isometries only. A diagonal
@@ -327,7 +333,7 @@ def _local_steps(
     offset = 0
     selected = tuple(qubits)
     width = segment or 64
-    limit = 2048 // width if segment else 8
+    limit = ALIGNMENT_LIMIT[width] if segment else 8
     factor = try_alignment_segment if segment else try_canonical_chain
     while offset < len(selected):
         first = selected[offset]
