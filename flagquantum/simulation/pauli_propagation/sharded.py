@@ -6,7 +6,7 @@ import math
 import re
 import statistics
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from flagquantum.core.ir import CircuitIR, ensure_circuit_ir
@@ -14,6 +14,7 @@ from flagquantum.errors import CapabilityError, ValidationError
 
 from ._packed import _ALPHABET
 from ._sparse_rules import Rule, rules
+from .sparse import SparsePauliPlan, _words
 
 
 @dataclass(frozen=True)
@@ -26,7 +27,7 @@ class RankSlice:
     stop: int
     term_count: int
     expectation: float
-    workspace_bytes: int
+    workspace_bytes: int | None
 
 
 @dataclass(frozen=True)
@@ -88,7 +89,7 @@ def _coordinates(key: int, basis: list[int]) -> int | None:
 
 
 def _compile(
-    steps: tuple[Rule, ...], key: int
+    steps: tuple[Rule, ...], key: int, *, sparse: bool = False
 ) -> tuple[list[Rule], list[int], list[int], int]:
     """Track the affine support through Clifford maps and local rotations."""
     basis: list[int] = []
@@ -106,7 +107,7 @@ def _compile(
                 continue
             mask = _coordinates(r.generator, basis)
             if mask is None:
-                if len(basis) >= 31:
+                if not sparse and len(basis) >= 31:
                     raise CapabilityError(
                         "At most 31 independent rotation generators are supported"
                     )
@@ -123,6 +124,15 @@ def _compile(
     # Place frequently exchanged coordinates in low positions so that
     # most partners remain in the same warp, block or device.
     order = sorted(range(len(basis)), key=lambda i: -sum((p >> i) & 1 for p in peers))
+    if sparse:
+        # Assign early independent splits to ranks for better load balance.
+        # Only bits absent from every later partner mask are eligible.
+        used = 0
+        for mask in peers:
+            used |= mask
+        order = [i for i in order if used & (1 << i)] + [
+            i for i in reversed(order) if not used & (1 << i)
+        ]
 
     def permute(x: int) -> int:
         return sum(((x >> old) & 1) << new for new, old in enumerate(order))
@@ -173,6 +183,49 @@ def _key_table(gates: list[Rule], split: list[int]) -> list[int]:
     return table
 
 
+def _block_splits(
+    gates: list[Rule], splits: list[int], peer: list[int], local: int
+) -> list[int]:
+    """Select disjoint early rotations to distribute wide ranks over blocks."""
+    if local < 1 << 28:
+        return []
+    used = 0
+    for mask in peer:
+        used |= mask
+    support = 0
+    selected = []
+    # Even a full expansion of ten rotations fits before the first
+    # possible handoff. No block ownership decision may remain after it.
+    for i, (gate, split) in enumerate(zip(gates[:10], splits[:10], strict=True)):
+        wires = (3 << gate.a) | (3 << gate.b)
+        if not split or wires & support:
+            break
+        support |= wires
+        if split < local and not split & used:
+            selected.append(i)
+            if len(selected) == 4:
+                break
+    return selected
+
+
+def _rank_rules(
+    gates: list[Rule], splits: list[int], local: int, rank: int
+) -> tuple[Rule, ...]:
+    """Project each owned split onto exactly one of its two branches."""
+    zeros = (0.0,) * 16
+    result = []
+    for gate, split in zip(gates, splits, strict=True):
+        owner_bit = split // local
+        if owner_bit:
+            gate = (
+                replace(gate, factor=zeros)
+                if rank & owner_bit
+                else replace(gate, branch=zeros)
+            )
+        result.append(gate)
+    return tuple(result)
+
+
 class ShardedPauliPlan:
     """Prepare one exact Pauli readout. CPU mode mirrors the CUDA rank slices."""
 
@@ -183,10 +236,14 @@ class ShardedPauliPlan:
         *,
         devices: tuple[int, ...],
         backend: str = "cuda",
+        layout: str = "dense",
     ) -> None:
         ir = ensure_circuit_ir(program)
-        if not 1 <= ir.n_wires <= 32:
-            raise CapabilityError("Sharded readout supports 1 to 32 qubits")
+        if layout not in ("dense", "sparse"):
+            raise ValidationError("Expected dense or sparse layout")
+        limit = 1024 if layout == "sparse" else 32
+        if not 1 <= ir.n_wires <= limit:
+            raise CapabilityError(f"Sharded readout supports 1 to {limit} qubits")
         if (
             not isinstance(label, str)
             or len(label) != ir.n_wires
@@ -215,13 +272,50 @@ class ShardedPauliPlan:
         self.backend = backend
         self.initial = sum(_ALPHABET.index(c) << (2 * i) for i, c in enumerate(label))
         steps = tuple(reversed(tuple(rules(ir))))
-        gates, split, peer, size = _compile(steps, self.initial)
+        gates, split, peer, size = _compile(
+            steps, self.initial, sparse=layout == "sparse"
+        )
         if size < ranks:
             raise CapabilityError(
                 "Rank boundaries would create empty coordinate intervals"
             )
         self.size = size
         self.local = size // ranks
+        self._sparse: list[SparsePauliPlan] = []
+        self._seeds: list[Any] = []
+        if layout == "sparse":
+            if any(p >= self.local for p in peer):
+                raise CapabilityError(
+                    "Sparse ranks need independent splits untouched by later merges"
+                )
+            self._label = label
+            selected = _block_splits(gates, split, peer, self.local)
+            if backend == "cuda":
+                try:
+                    import cupy as cp
+                except ImportError as exc:
+                    raise CapabilityError("CUDA sharding requires CuPy") from exc
+                if max(devices) >= cp.cuda.runtime.getDeviceCount():
+                    raise CapabilityError("A requested CUDA device is unavailable")
+            for rank, d in enumerate(devices):
+                steps = _rank_rules(gates, split, self.local, rank)
+                if backend == "cpu":
+                    plan = SparsePauliPlan._from_rules(ir.n_wires, steps, backend)
+                else:
+                    with cp.cuda.Device(d):
+                        plan = SparsePauliPlan._from_rules(ir.n_wires, steps, backend)
+                        if selected and plan._frontier is not None:
+                            plan._blocks = 1 << len(selected)
+                            for bit, gate in enumerate(selected):
+                                plan._modes[gate] = 1 | (4 << bit)
+                        self._seeds.append(
+                            cp.asarray(
+                                [_words(self.initial, plan._words)], dtype=cp.uint64
+                            )
+                        )
+                        cp.cuda.get_current_stream().synchronize()
+                self._sparse.append(plan)
+            return
         self._cuts = tuple(
             (i, p) for i, p in enumerate(peer, 1) if p >= min(256, self.local)
         )
@@ -379,8 +473,63 @@ class ShardedPauliPlan:
             total += np.where((keys & 0x5555555555555555) == 0, values, 0.0).sum(axis=1)
         return [(float(v), int(c)) for v, c in zip(total, count, strict=True)]
 
+    def _sparse_readout(self) -> ShardedReadout:
+        """Queue all bounded prefixes first. Larger frontiers resume locally."""
+        pending = []
+        if self.backend == "cuda":
+            import cupy as cp
+
+            for d, plan, seed in zip(
+                self.devices, self._sparse, self._seeds, strict=True
+            ):
+                with cp.cuda.Device(d):
+                    pending.append(plan._launch_frontier(seed))
+        slices = []
+        readback = 0
+        for rank, (d, plan) in enumerate(zip(self.devices, self._sparse, strict=True)):
+            if self.backend == "cpu":
+                result = plan.readout(self._label)
+            else:
+                with cp.cuda.Device(d):
+                    seed = self._seeds[rank]
+                    prefix = pending[rank]
+                    # The general kernel updates its input keys in place.
+                    result = plan._finish(seed if prefix else seed.copy(), prefix)
+                    readback += 48 * plan._blocks if prefix else 8
+            start = rank * self.local
+            slices.append(
+                RankSlice(
+                    rank,
+                    d,
+                    start,
+                    start + self.local,
+                    result.term_count,
+                    result.expectation,
+                    None,
+                )
+            )
+        ranks = len(slices)
+        return ShardedReadout(
+            expectation=math.fsum(r.expectation for r in slices),
+            term_count=sum(r.term_count for r in slices),
+            world_size=ranks,
+            local_world_size=ranks,
+            node_count=1,
+            rank_placement=tuple(slices),
+            distribution_semantics=(
+                "sharded_across_ranks" if ranks > 1 else "single_device_fast_path"
+            ),
+            intra_node_communication_bytes=readback,
+            inter_node_communication_bytes=0,
+            collective_counts={"host_sum": 1},
+            p2p_counts={},
+            network_backend="cuda_host_readback" if pending else "cpu_mirror",
+        )
+
     def readout(self) -> ShardedReadout:
         """Launch all local shards before reducing their scalar pairs on the host."""
+        if self._sparse:
+            return self._sparse_readout()
         ranks = len(self.devices)
         slices = []
         pending: list[Any] = []

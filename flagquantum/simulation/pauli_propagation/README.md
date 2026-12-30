@@ -280,7 +280,7 @@ The general segmented path needs 32 bytes per local slot for keys, coefficients
 and two alternating branch buffers, in addition to output reduction storage.
 The CPU mirror may also need large chunks to cover the local XOR span.
 The workspace field excludes plan data, temporaries and allocator overhead.
-The plan admits 1–32 qubits and up to 31 independent generators. Candidate
+The dense layout admits 1–32 qubits and up to 31 independent generators. Candidate
 count grows exponentially and can exceed available memory. Use
 `SparsePauliPlan` for sparse problems, pruning or full term export.
 This experimental path does not implement gradients, training or
@@ -306,3 +306,52 @@ latency when transfers and launches dominate computation.
 Pass `--autotune` to the multilayer script to measure device selection.
 Pass `--large` to include 15 qubits at depth three, which requires over
 4 GiB of available memory for the single-GPU run.
+
+### Sparse rank layout
+
+Use `layout="sparse"` when the live expansion is much smaller than its
+coordinate space. This opt-in mode accepts 1–1024 wires, including plans
+with more than 31 independent generators. The default layout is dense.
+
+```python
+import flagquantum as fq
+from flagquantum.simulation.pauli_propagation.sharded import ShardedPauliPlan
+
+chain = fq.Circuit(128)
+for i in reversed(range(127)):
+    rotate = chain.rxx if i % 2 == 0 else chain.rzz
+    rotate(i, i + 1, 0.91)
+plan = ShardedPauliPlan(
+    chain.to_ir(), "Z" + "I" * 127, devices=(0, 1), layout="sparse"
+)
+assert plan.size == 2**127
+assert plan.readout().term_count == 128
+```
+
+The rank intervals refer to logical coordinates. The planner assigns
+each high bit to a split that no subsequent partner mask can flip.
+Projecting those branches gives disjoint sets of keys even after later
+Clifford gates and local merges. A rank can end up empty. If there are
+too few invariant coordinates, request fewer devices. One device always
+satisfies the partition constraint. Dense autotuning does not apply here.
+
+CUDA stores multiword keys and FP64 coefficients, hashes matching XOR
+partners and compacts survivors without thresholding. For ranks with at
+least 2^28 logical positions, up to four disjoint early splits distribute
+work across up to 16 independent blocks. Each block reserves two banks of
+2048 rows. A block exceeding 1024 live terms resumes in the general
+sparse implementation. Plans longer than 512 compiled gates use that
+implementation directly. Large expansions can still exhaust memory.
+
+Workspace varies with the active terms, so sparse rank records use
+`workspace_bytes=None`. There are no inter-device coefficient sends.
+The communication field counts the 48-byte status returned per persistent
+block or an 8-byte scalar per rank without a prefix. It excludes local
+continuation bookkeeping and allocator traffic. This experimental layout
+supports exact forward readout only.
+
+Run `python benchmarks/internal/evidence/live_pauli.py` to compare the
+ordinary sparse plan and the sparse rank layout on 24, 64 and 128 wires.
+The 24-wire case also runs the dense layout. The script checks an
+analytic expectation and live count, then reports the median of seven
+readouts after two warmups and each device's final pool reservation.

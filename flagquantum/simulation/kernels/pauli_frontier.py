@@ -19,6 +19,9 @@ extern "C" __global__ void frontier(
     const double* factor, const double* branch, const Word* changes,
     const unsigned char* flags, int words, int gates, int remaining,
     double cutoff, int cap, double budget, double* status) {
+    keys += blockIdx.x * 4096 * words;
+    weights += blockIdx.x * 4096;
+    status += blockIdx.x * 6;
     __shared__ int slots[2048];
     __shared__ unsigned char keep[2048];
     __shared__ int counts[256];
@@ -31,6 +34,8 @@ extern "C" __global__ void frontier(
         Word* rows = keys + bank * words;
         double* vals = weights + bank;
         const Word* change = changes + g * words;
+        // Bits above the mode select an independent local split.
+        const unsigned owner = flags[g] >> 2;
         const bool overlap = flags[g] == 2;
         const unsigned mask = (1u << (32 - __clz(2*n - 1))) - 1;
         if (overlap) {
@@ -49,6 +54,10 @@ extern "C" __global__ void frontier(
                 const Word d = delta[j];
                 row[a/64] ^= (d & 3) << (a%64);
                 row[b/64] ^= (d >> 2) << (b%64);
+            }
+            if (owner) {
+                if (blockIdx.x & owner) w = 0;
+                else vals[n+i] = 0;
             }
             vals[i] = w;
             if (overlap) {
@@ -119,7 +128,27 @@ extern "C" __global__ void frontier(
         __syncthreads();
         if (!n || n > 1024 || (budget >= 0 && loss > budget)) break;
     }
+    // When this block completed the program, reduce the diagonal here.
+    // Reuse the loss scratch only after every lane has consumed it.
+    __syncthreads();
+    double total = 0;
+    if (start == gates) {
+        for (int i = t; i < n; i += 256) {
+            Word x = 0;
+            for (int k = 0; k < words; ++k)
+                x |= keys[(bank+i)*words+k];
+            if (!(x & 0x5555555555555555ULL)) total += weights[bank+i];
+        }
+        losses[t] = total;
+        for (int gap = 128; gap; gap /= 2) {
+            __syncthreads();
+            if (t < gap) losses[t] += losses[t+gap];
+        }
+        __syncthreads();
+        if (!t) total = losses[0];
+    }
     if (!t) {
+        status[5] = total;
         status[0] = bank;
         status[1] = n;
         status[2] = start;

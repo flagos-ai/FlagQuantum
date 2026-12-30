@@ -158,7 +158,19 @@ class SparsePauliPlan:
 
     def __init__(self, program: CircuitIR, *, device: str = "cpu") -> None:
         ir = ensure_circuit_ir(program)
-        if ir.n_wires > 1024:
+        self._initialize(ir.n_wires, tuple(reversed(tuple(rules(ir)))), device)
+
+    @classmethod
+    def _from_rules(
+        cls, width: int, steps: tuple[Rule, ...], device: str
+    ) -> SparsePauliPlan:
+        """Bind a rank-local program after the sharding pass."""
+        plan = cls.__new__(cls)
+        plan._initialize(width, steps, device)
+        return plan
+
+    def _initialize(self, width: int, steps: tuple[Rule, ...], device: str) -> None:
+        if width > 1024:
             raise CapabilityError(
                 "Packed sparse Pauli propagation supports up to 1024 wires"
             )
@@ -168,15 +180,16 @@ class SparsePauliPlan:
             import numpy as np
         except ImportError as exc:
             raise CapabilityError("Sparse Pauli propagation requires NumPy") from exc
-        self._width = ir.n_wires
-        self._words = (ir.n_wires + 31) // 32
-        self._rules = tuple(reversed(tuple(rules(ir))))
+        self._width = width
+        self._words = (width + 31) // 32
+        self._rules = steps
         self._overlap = _possible_overlap(self._rules)
         self._rotations = sum(bool(r.generator) for r in self._rules)
         self._xp = np
         self._kernel = None
         self._paths = None
         self._frontier = None
+        self._blocks = 1
         self._device = None
         self._native = None
         self._program = b""
@@ -379,118 +392,196 @@ class SparsePauliPlan:
                 )
                 value, count = partial.get().sum(axis=0)
                 return SparseReadout(float(value), int(count), 0.0, None)
-            values = xp.ones(1, dtype=xp.float64)
-            discarded = 0.0
-            remaining = self._rotations
-            start = 0
-            if self._frontier is not None:
-                buffers = xp.empty((4096, self._words), dtype=xp.uint64)
-                coeffs = xp.empty(4096, dtype=xp.float64)
-                status = xp.empty(5, dtype=xp.float64)
-                buffers[:1] = keys
-                coeffs[:1] = values
-                adaptive = error_budget is not None and not cutoff and max_terms is None
-                self._frontier(
-                    (1,),
-                    (256,),
-                    (
-                        buffers,
-                        coeffs,
-                        self._shifts,
-                        self._delta,
-                        self._factor,
-                        self._branch,
-                        self._changes,
-                        self._modes,
-                        xp.int32(self._words),
-                        xp.int32(len(self._rules)),
-                        xp.int32(remaining),
-                        xp.float64(cutoff),
-                        xp.int32(min(max_terms or 2048, 2048)),
-                        xp.float64(error_budget if adaptive else -1.0),
-                        status,
-                    ),
-                )
-                offset, size, done, left, dropped = status.get()
-                start, remaining, discarded = int(done), int(left), float(dropped)
-                if error_budget is not None and discarded > error_budget:
-                    raise CapabilityError(
-                        "Pauli truncation exceeds the requested error budget"
-                    )
-                if not size:
-                    return SparseReadout(
-                        0.0, 0, discarded, {} if return_terms else None
-                    )
-                live = slice(int(offset), int(offset + size))
-                keys, values = buffers[live], coeffs[live]
-            for stop, rule in enumerate(self._rules[start:], start + 1):
-                if not rule.generator and stop != len(self._rules):
-                    continue
-                # Two adjacent halves let the tiled path consume branches
-                # directly. Hard caps retain the stable general selector.
-                candidates = None
-                if (
-                    self._kernel is not None
-                    and rule.generator
-                    and max_terms is None
-                    and 8192 <= len(values) < 2**30
-                ):
-                    candidates = xp.empty(2 * len(values), dtype=xp.float64)
-                keys, values, extra = self._apply(keys, values, start, stop, candidates)
-                start = stop
-                if not rule.generator:
-                    break
-                allowance = 0.0
-                if error_budget is not None and not cutoff and max_terms is None:
-                    allowance = (error_budget - discarded) / remaining
-                remaining -= 1
-                change = self._changes[stop - 1]
-                loss = 0.0
-                if candidates is not None:
-                    from flagquantum.simulation.kernels.pauli_radix import compact
-                    from flagquantum.simulation.kernels.pauli_sparse import (
-                        merge_partners,
-                    )
+            pending = self._launch_frontier(keys, cutoff, max_terms, error_budget)
+            return self._finish(
+                keys, pending, cutoff, max_terms, error_budget, return_terms
+            )
 
-                    if stop in self._overlap:
-                        merge_partners(keys, change, values, extra)
-                    keys, values, loss = compact(
-                        keys, candidates, change, cutoff, allowance
-                    )
-                else:
-                    keys, values = _merge(
-                        xp,
-                        keys,
-                        values,
-                        extra,
-                        change,
-                        stop in self._overlap,
-                        self._kernel is not None,
-                    )
-                    if (
-                        cutoff
-                        or allowance
-                        or (max_terms is not None and len(keys) > max_terms)
-                    ):
-                        keys, values, loss = _prune(
-                            xp, keys, values, cutoff, max_terms, allowance
+    def _launch_frontier(
+        self,
+        keys: Any,
+        cutoff: float = 0.0,
+        max_terms: int | None = None,
+        error_budget: float | None = None,
+    ) -> tuple[Any, Any, Any] | None:
+        """Enqueue the bounded prefix without waiting for its final size."""
+        if self._frontier is None:
+            return None
+        xp = self._xp
+        buffers = xp.empty((4096 * self._blocks, self._words), dtype=xp.uint64)
+        coeffs = xp.empty(4096 * self._blocks, dtype=xp.float64)
+        status = xp.empty((self._blocks, 6), dtype=xp.float64)
+        buffers[::4096] = keys
+        coeffs[::4096] = 1.0
+        adaptive = error_budget is not None and not cutoff and max_terms is None
+        self._frontier(
+            (self._blocks,),
+            (256,),
+            (
+                buffers,
+                coeffs,
+                self._shifts,
+                self._delta,
+                self._factor,
+                self._branch,
+                self._changes,
+                self._modes,
+                xp.int32(self._words),
+                xp.int32(len(self._rules)),
+                xp.int32(self._rotations),
+                xp.float64(cutoff),
+                xp.int32(min(max_terms or 2048, 2048)),
+                xp.float64(error_budget if adaptive else -1.0),
+                status,
+            ),
+        )
+        return buffers, coeffs, status
+
+    def _finish(
+        self,
+        keys: Any,
+        pending: tuple[Any, Any, Any] | None,
+        cutoff: float = 0.0,
+        max_terms: int | None = None,
+        error_budget: float | None = None,
+        return_terms: bool = False,
+    ) -> SparseReadout:
+        xp = self._xp
+        discarded = 0.0
+        remaining = self._rotations
+        start = 0
+        if pending is None:
+            values = xp.ones(1, dtype=xp.float64)
+        else:
+            buffers, coeffs, status = pending
+            rows = status.get()
+            if self._blocks > 1:
+                # Each block owns disjoint keys after the projected prefix.
+                # Resume only blocks that outgrew the persistent kernel.
+                parts = []
+                for block, row in enumerate(rows):
+                    offset, size, done, left, _, total = row
+                    if not size or done == len(self._rules):
+                        parts.append(SparseReadout(float(total), int(size), 0.0, None))
+                    else:
+                        lo = 4096 * block + int(offset)
+                        live = slice(lo, lo + int(size))
+                        parts.append(
+                            self._resume(
+                                buffers[live], coeffs[live], int(done), int(left)
+                            )
                         )
-                discarded += loss
-                if error_budget is not None and discarded > error_budget:
-                    raise CapabilityError(
-                        "Pauli truncation exceeds the requested error budget"
+                return SparseReadout(
+                    math.fsum(p.expectation for p in parts),
+                    sum(p.term_count for p in parts),
+                    0.0,
+                    None,
+                )
+            offset, size, done, left, dropped, total = rows[0]
+            start, remaining, discarded = int(done), int(left), float(dropped)
+            if error_budget is not None and discarded > error_budget:
+                raise CapabilityError(
+                    "Pauli truncation exceeds the requested error budget"
+                )
+            if not size:
+                return SparseReadout(0.0, 0, discarded, {} if return_terms else None)
+            if start == len(self._rules) and not return_terms:
+                return SparseReadout(float(total), int(size), discarded, None)
+            live = slice(int(offset), int(offset + size))
+            keys, values = buffers[live], coeffs[live]
+        return self._resume(
+            keys,
+            values,
+            start,
+            remaining,
+            discarded,
+            cutoff,
+            max_terms,
+            error_budget,
+            return_terms,
+        )
+
+    def _resume(
+        self,
+        keys: Any,
+        values: Any,
+        start: int,
+        remaining: int,
+        discarded: float = 0.0,
+        cutoff: float = 0.0,
+        max_terms: int | None = None,
+        error_budget: float | None = None,
+        return_terms: bool = False,
+    ) -> SparseReadout:
+        xp = self._xp
+        for stop, rule in enumerate(self._rules[start:], start + 1):
+            if not rule.generator and stop != len(self._rules):
+                continue
+            # Two adjacent halves let the tiled path consume branches
+            # directly. Hard caps retain the stable general selector.
+            candidates = None
+            if (
+                self._kernel is not None
+                and rule.generator
+                and max_terms is None
+                and 8192 <= len(values) < 2**30
+            ):
+                candidates = xp.empty(2 * len(values), dtype=xp.float64)
+            keys, values, extra = self._apply(keys, values, start, stop, candidates)
+            start = stop
+            if not rule.generator:
+                break
+            allowance = 0.0
+            if error_budget is not None and not cutoff and max_terms is None:
+                allowance = (error_budget - discarded) / remaining
+            remaining -= 1
+            change = self._changes[stop - 1]
+            loss = 0.0
+            if candidates is not None:
+                from flagquantum.simulation.kernels.pauli_radix import compact
+                from flagquantum.simulation.kernels.pauli_sparse import (
+                    merge_partners,
+                )
+
+                if stop in self._overlap:
+                    merge_partners(keys, change, values, extra)
+                keys, values, loss = compact(
+                    keys, candidates, change, cutoff, allowance
+                )
+            else:
+                keys, values = _merge(
+                    xp,
+                    keys,
+                    values,
+                    extra,
+                    change,
+                    stop in self._overlap,
+                    self._kernel is not None,
+                )
+                if (
+                    cutoff
+                    or allowance
+                    or (max_terms is not None and len(keys) > max_terms)
+                ):
+                    keys, values, loss = _prune(
+                        xp, keys, values, cutoff, max_terms, allowance
                     )
-                if not len(keys):
-                    break
-            diagonal = ((keys & xp.uint64(0x5555555555555555)) == 0).all(axis=1)
-            expectation = float(xp.where(diagonal, values, 0.0).sum())
-            terms = None
-            if return_terms:
-                terms = {
-                    "".join(
-                        _ALPHABET[(k[i // 32] >> (2 * (i % 32))) & 3]
-                        for i in range(self._width)
-                    ): v
-                    for k, v in zip(keys.tolist(), values.tolist(), strict=True)
-                }
-            return SparseReadout(expectation, len(keys), discarded, terms)
+            discarded += loss
+            if error_budget is not None and discarded > error_budget:
+                raise CapabilityError(
+                    "Pauli truncation exceeds the requested error budget"
+                )
+            if not len(keys):
+                break
+        diagonal = ((keys & xp.uint64(0x5555555555555555)) == 0).all(axis=1)
+        expectation = float(xp.where(diagonal, values, 0.0).sum())
+        terms = None
+        if return_terms:
+            terms = {
+                "".join(
+                    _ALPHABET[(k[i // 32] >> (2 * (i % 32))) & 3]
+                    for i in range(self._width)
+                ): v
+                for k, v in zip(keys.tolist(), values.tolist(), strict=True)
+            }
+        return SparseReadout(expectation, len(keys), discarded, terms)

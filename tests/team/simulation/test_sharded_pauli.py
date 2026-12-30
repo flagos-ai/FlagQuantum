@@ -273,3 +273,90 @@ def test_autotune_compact_peer_read() -> None:
         if len(devices) == 2:
             assert result.network_backend == "cuda_peer_read"
     assert best.readout().term_count == reference.term_count
+
+
+@pytest.mark.parametrize(
+    "backend",
+    [
+        pytest.param("cpu", marks=pytest.mark.unit),
+        pytest.param("cuda", marks=[pytest.mark.gpu, pytest.mark.distributed_accel]),
+    ],
+)
+@pytest.mark.parametrize("width,anchors", [(128, 1), (128, 6), (128, 9), (43, 10)])
+def test_sparse_shards_wide_chain(backend: str, width: int, anchors: int) -> None:
+    if (
+        backend == "cuda"
+        and pytest.importorskip("cupy").cuda.runtime.getDeviceCount() < 2
+    ):
+        pytest.skip("Two devices required")
+    c = fq.Circuit(width)
+    for i in range(anchors):
+        c.h(i)
+    for i in reversed(range(anchors, (width - 1))):
+        gate = c.rxx if (i - anchors) % 2 == 0 else c.rzz
+        if i == width - 2:
+            gate(i, i + 1, 0.19)
+        gate(i, i + 1, 0.91)
+    for i in range(anchors):
+        c.rz(i, 0.4)
+    label = "X" * anchors + "Z" + "I" * ((width - 1) - anchors)
+    plan = ShardedPauliPlan(
+        c.to_ir(), label, devices=(1, 0), backend=backend, layout="sparse"
+    )
+    result = plan.readout()
+    assert result == plan.readout()
+    assert plan.size == 1 << (width - 1)
+    assert result.term_count == (width - anchors) * 2**anchors
+    assert all(r.term_count == result.term_count // 2 for r in result.rank_placement)
+    assert result.expectation == pytest.approx(
+        math.cos(0.4) ** anchors * math.cos(0.91), abs=1e-12
+    )
+    assert not result.p2p_counts
+
+
+@pytest.mark.unit
+def test_sparse_rank_invariants() -> None:
+    c = fq.Circuit(2).rz(0, 0.4).rz(0, 0.5)
+    with pytest.raises(CapabilityError, match="independent splits"):
+        ShardedPauliPlan(
+            c.to_ir(), "XI", devices=(0, 1), layout="sparse", backend="cpu"
+        )
+    with pytest.raises(ValidationError, match="layout"):
+        ShardedPauliPlan(c.to_ir(), "XI", devices=(0,), layout="invalid")
+    c = fq.Circuit(3).rzz(1, 2, 0.6).rxx(0, 1, 0.2)
+    plan = ShardedPauliPlan(
+        c.to_ir(), "ZII", devices=(0, 1, 2, 3), layout="sparse", backend="cpu"
+    )
+    result = plan.readout()
+    assert sorted(r.term_count for r in result.rank_placement) == [0, 1, 1, 1]
+    assert result.expectation == pytest.approx(math.cos(0.2))
+
+
+@pytest.mark.parametrize(
+    "backend",
+    [
+        pytest.param("cpu", marks=pytest.mark.unit),
+        pytest.param("cuda", marks=[pytest.mark.gpu, pytest.mark.distributed_accel]),
+    ],
+)
+def test_sparse_wide_clifford_and_reused_seed(backend: str) -> None:
+    if (
+        backend == "cuda"
+        and pytest.importorskip("cupy").cuda.runtime.getDeviceCount() < 2
+    ):
+        pytest.skip("Two devices required")
+    circuit = fq.Circuit(1024)
+    # Exercise the general path with more gates than the bounded prefix
+    # supports. The Clifford run moves the rotation through a word boundary.
+    circuit.h(1023).rz(1023, 0.27)
+    for _ in range(514):
+        circuit.h(512)
+    circuit.swap(1023, 0).rz(0, -0.16).h(31).rz(31, 0.41).swap(31, 32)
+    label = "X" + "I" * 31 + "X" + "I" * 991
+    ir = circuit.to_ir()
+    reference = SparsePauliPlan(ir).readout(label, return_terms=True)
+    plan = ShardedPauliPlan(ir, label, devices=(1, 0), backend=backend, layout="sparse")
+    result = plan.readout()
+    assert result == plan.readout()
+    assert result.term_count == reference.term_count == 4
+    assert result.expectation == pytest.approx(reference.expectation, abs=1e-12)
