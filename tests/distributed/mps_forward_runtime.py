@@ -798,6 +798,10 @@ def main() -> None:
     dist.all_gather_object = forbidden_object_collective
     dist.gather_object = forbidden_object_collective
     try:
+        if device.type == "cuda":
+            from mps_auto_gpu import compare
+
+            compare(device)
         check_canonical_truncation(device)
         check_initial_sweep_placement(device)
         check_exact_tail_gauges(device)
@@ -1027,10 +1031,6 @@ def main() -> None:
         # native cleanup can otherwise reach ``destroy_process_group`` at
         # different times. On GitHub's Gloo runner that race has produced a
         # successful payload followed by rank-local SIGABRT during teardown.
-        if device.type == "cuda":
-            from mps_auto_gpu import compare
-
-            compare(device)
         # Synchronize the successful path before any rank releases transport.
         dist.barrier()
     finally:

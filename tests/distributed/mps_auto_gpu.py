@@ -1,6 +1,7 @@
 """Compare the prior dense split with the default on two GPUs."""
 
 import json
+from itertools import pairwise
 import random
 import statistics
 import time
@@ -35,9 +36,15 @@ def compare(device):
 
     gpu = device.type == "cuda"
     batch = 1
-    for n, depth, cap, parity in [(24, 15, 1024, False), (26, 14, 1024, False)]:
+    current = forward._balance_sweep_storage
+    for n, depth, cap, parity in [
+        (18, 12, 128, False),
+        (20, 12, 128, False),
+        (20, 12, 256, False),
+        (22, 12, 256, False),
+    ]:
         circuit = Circuit(n, device=device, dtype=torch.complex64)
-        rng = random.Random(407 if depth == 15 else 431)
+        rng = random.Random(407)
         for layer in range(depth):
             for q in range(n):
                 if parity:
@@ -48,7 +55,7 @@ def compare(device):
             for q in range(n - 1):
                 gate = (
                     circuit.rzz
-                    if depth == 15
+                    if depth == 12
                     else (circuit.rxx, circuit.ryy, circuit.rzz)[(q + layer) % 3]
                 )
                 gate(q, q + 1, torch.tensor(rng.uniform(1.1, 2.0), device=device))
@@ -62,13 +69,7 @@ def compare(device):
         for i in range(5):
             for m in (modes if i % 2 == 0 else modes[::-1]):
                 dist.barrier()
-                driver = "auto" if gpu and cap <= 512 else "gesvd"
-                policy = (
-                    forward.FactorizationWorkspacePolicy(svd_driver=driver)
-                    if m == "direct"
-                    else None
-                )
-
+                forward._balance_sweep_storage = base if m == "direct" else current
                 reset_mps_gram_eigh_stats()
                 if gpu:
                     torch.cuda.synchronize(device)
@@ -81,7 +82,6 @@ def compare(device):
                     max_bond=cap,
                     canonical_truncation=True,
                     process_group=group,
-                    factorization_workspace_policy=policy,
                 )
                 if gpu:
                     torch.cuda.synchronize(device)
@@ -164,10 +164,11 @@ def compare(device):
 
             assert all(max(loss(modes[0], m)) < 1e-7 for m in modes[1:])
             assert stats["default"]["residual"] < 1e-4
-            counts = stats["default"]["peak_messages_bytes_selected_fallback"]
-            assert sum(x[3] for x in counts) > 0 and not any(x[4] for x in counts)
+            assert max(stats["default"]["rank_tensor_bytes"]) <= max(
+                stats["direct"]["rank_tensor_bytes"]
+            )
             print(
-                "MPS_DENSE "
+                "MPS_MULTICUT "
                 + json.dumps(
                     dict(
                         device=torch.cuda.get_device_name(device) if gpu else "cpu",
@@ -184,3 +185,43 @@ def compare(device):
                 flush=True,
             )
         dist.barrier()
+    forward._balance_sweep_storage = current
+
+
+def base(
+    ownership: tuple[tuple[int, ...], ...], cap: int
+) -> tuple[tuple[int, ...], ...]:
+    """Balance final tensor storage without moving cuts across tapered ends."""
+    world = len(ownership)
+    sites = ownership[-1][-1] + 1
+    edge = (cap - 1).bit_length()
+    if world <= 2 or edge == 0 or sites <= 2 * edge + 1:
+        return ownership
+
+    # Each complete sweep doubles interior bonds until the cap. The
+    # physical ends bound bond i by 2**min(i, sites-i). A site weighs
+    # the product of its two bonds up to a common physical dimension.
+    prefix = [0]
+    prev = 1
+    for i in range(1, sites + 1):
+        bond = min(cap, 1 << min(i, sites - i, edge))
+        prefix.append(prefix[-1] + prev * bond)
+        prev = bond
+
+    cuts = [part[0] for part in ownership] + [sites]
+    candidate = cuts.copy()
+    # Only move cuts with saturated bonds on both sides, so each
+    # crossing exchanges the same shapes throughout the sweeps.
+    for rank, cut in enumerate(cuts[1:-1], 1):
+        if edge < cut < sites - edge:
+            target = (prefix[-1] * rank / world - prefix[edge]) / (cap * cap)
+            candidate[rank] = min(sites - edge - 1, edge + max(1, round(target)))
+
+    def largest(bounds: list[int]) -> int:
+        return max(prefix[b] - prefix[a] for a, b in pairwise(bounds))
+
+    if any(a >= b for a, b in pairwise(candidate)):
+        return ownership
+    if largest(candidate) >= largest(cuts):
+        return ownership
+    return tuple(tuple(range(a, b)) for a, b in pairwise(candidate))

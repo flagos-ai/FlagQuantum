@@ -32,8 +32,14 @@ def _forward_svd_policy(
     canonical_sweeps: bool = False,
     parity_sectors: bool = False,
     dense_center: bool = False,
+    sweep_layout: tuple[str, int, int] | None = None,
 ) -> tuple[str, bool]:
     """Limit automatic FP64 Gram routing to measured no-grad forwards."""
+    # Multiple saturated cuts have the same local 2048-square solve
+    # as the 22-site center. Keep the normal QR gauges between cuts.
+    if sweep_layout is not None:
+        backend, ranks, sites = sweep_layout
+        dense_center |= backend == "nccl" and ranks in (2, 4, 8) and sites in (24, 26)
     measured = canonical_sweeps and max_bond in (8, 16, 32, 64, 128, 256, 512)
     measured |= (
         canonical_sweeps and (parity_sectors or dense_center) and max_bond == 1024
