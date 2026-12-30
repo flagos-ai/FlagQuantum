@@ -16,6 +16,7 @@ if TYPE_CHECKING:
     from .u1_storage import SweepStorage
 
 _WINDOW_BYTES = 48 << 30
+_RECEIVE_BYTES = 28 << 30
 _TRANSFER_BYTES = 4608 << 20
 _CACHE_BYTES = 5 << 30
 _PRODUCT_BYTES = 128 << 20
@@ -65,6 +66,32 @@ class _Round:
 
 def _bytes(shape: Shape, width: int) -> int:
     return shape[0] * shape[1] * width
+
+
+def should_stream(shard: Shard, env: SweepStorage, i: int) -> bool:
+    """Select the same path on all ranks before allocating a packed receive."""
+    width = shard.mesh.like.element_size()
+    if shard.full.size * width > _WINDOW_BYTES:
+        return True
+    # The output vector alone can underestimate an asymmetric MPO boundary.
+    # Inspect only metadata already built for the next binding.
+    _, left, _, right = env._layers(i)
+    for side, layout in enumerate((left, right)):
+        if sum(_bytes(shape, width) for shape in layout.values()) <= _RECEIVE_BYTES:
+            continue
+        owners = balance(layout, shard.mesh.size)
+        incoming = [0] * shard.mesh.size
+        seen: set[tuple[int, Channel]] = set()
+        for _, dst, lk, rk, _ in transitions(shard.full, env, i, left, right):
+            key = (lk, rk)[side]
+            rank = shard.placement[dst]
+            if owners[key] == rank or (rank, key) in seen:
+                continue
+            seen.add((rank, key))
+            incoming[rank] += _bytes(layout[key], width)
+            if incoming[rank] > _RECEIVE_BYTES:
+                return True
+    return False
 
 
 class StreamAction:

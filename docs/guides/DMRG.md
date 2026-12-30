@@ -225,8 +225,11 @@ the requested blocks back to the device. Allow enough host RAM for
 the sum of these cached layers. This trades additional copies for
 lower GPU residency. The two-site action uses the following separate policy.
 
-When the global charge-compatible window exceeds 48 GiB, the solver
-streams the effective Hamiltonian on each Lanczos application. On CUDA,
+The solver streams the effective Hamiltonian on each Lanczos application
+if the global charge-compatible window exceeds 48 GiB or any rank would
+receive more than 28 GiB for either boundary. All ranks derive this
+decision from shared layouts before binding. Each remote matrix counts
+once per reader even if it contributes to multiple transitions. On CUDA,
 it first moves the two joined site factors to host memory until their
 replacement at the split. The maximum local size of this pair appears in
 `memory.peak_local_host_pair_bytes` when offloading is active.

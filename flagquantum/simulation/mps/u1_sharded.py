@@ -290,7 +290,7 @@ class Shard:
             theta.add_(noise, alpha=0.01)
             del noise
         action: Exchange | u1_stream.StreamAction
-        if self.full.size * theta.element_size() > u1_stream._WINDOW_BYTES:
+        if u1_stream.should_stream(self, env, i):
             env.offload_pair(i)
             action = u1_stream.StreamAction(self, env, i)
         else:

@@ -150,6 +150,13 @@ def _check_streaming(group: dist.ProcessGroup, device: str) -> None:
             torch.testing.assert_close(storage.outside(i), expected.outside(i))
             window = u1.Window(bonds[i], bonds[i + 2])
             shard = Shard(mesh, window)
+            assert not u1_stream.should_stream(shard, storage, i)
+            if i == 1:
+                with patch.object(u1_stream, "_RECEIVE_BYTES", 1):
+                    assert u1_stream.should_stream(shard, storage, i)
+                    with patch.object(storage, "bind", side_effect=AssertionError):
+                        result = shard.solve(storage, i, None, 2, 2, 1e-12)
+                    assert math.isfinite(result.residual)
             action = u1_stream.StreamAction(shard, storage, i)
             assert all(len(batch) == 1 for batch in action.batches)
             with patch.object(u1_stream, "_TRANSFER_BYTES", 1 << 20):
