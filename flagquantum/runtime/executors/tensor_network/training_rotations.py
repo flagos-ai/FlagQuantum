@@ -396,9 +396,10 @@ def _project_cuts(
     refine: bool,
     *,
     skip_cut: frozenset[int] | None = None,
+    prior: frozenset[int] = frozenset(),
     write_weight: int = DEFAULT_WRITE_WEIGHT,
 ) -> tuple[tuple[int, ...], tuple[PairContractionStep, ...]]:
-    """Project a fixed unsliced topology and optimize its sliced tree."""
+    """Project new bonds. The path excludes prior cuts, but leaf specs retain them."""
     chosen: list[int] = []
     operands = [set(step.left_labels + step.right_labels) & eligible for step in path]
     # Index the steps touched by each bond. Cutting it halves the products
@@ -445,7 +446,7 @@ def _project_cuts(
     tree = _rotation_tree(
         path,
         operands_spec,
-        cut,
+        cut | prior,
         write_weight,
         projected_score=(max(writes, default=0), sum(products), sum(writes)),
     )

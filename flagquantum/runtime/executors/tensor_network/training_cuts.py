@@ -903,6 +903,21 @@ def _column_cuts(
     return best or ((), ())
 
 
+def _dependent_pairs(
+    nodes: Sequence[TensorNetworkNode],
+    cuts: tuple[int, ...],
+    path: tuple[PairContractionStep, ...],
+) -> int:
+    """Count products that cannot be shared by subtree owners."""
+    labels = frozenset(cuts)
+    dependent = {n.name for n in nodes if not labels.isdisjoint(n.labels)}
+    leaves = len(dependent)
+    for step in path:
+        if step.left in dependent or step.right in dependent:
+            dependent.add(f"({step.left},{step.right})")
+    return len(dependent) - leaves
+
+
 def _grid_cuts(
     plan: TensorNetworkExpectationPlan,
     labels: tuple[int, ...],
@@ -1200,6 +1215,43 @@ def _grid_cuts(
         if _prefer_grid_projection((peak, cost, writes), projection_score):
             cuts, path = bonds, projected
             peak, cost, writes = projection_score
+    # On small single-row tapes, extra launches on every rank can outweigh
+    # arithmetic savings. Try adding the fourth bond after rotating three
+    # cuts on the column sweep. Require substantially less replicated work.
+    if (
+        small_grid
+        and not stage_seed
+        and size == 16
+        and len(labels) == len(cuts) == 4
+        and peak <= 1 << 20
+        and cuts != old_cuts
+        and starts
+        and starts[-1][1] == DEFAULT_WRITE_WEIGHT
+    ):
+        prefix, partial = _project_cuts(
+            starts[-1][0], specs, plan.output_labels, eligible, 3, True
+        )
+        extra, candidate = _project_cuts(
+            partial,
+            specs,
+            plan.output_labels,
+            eligible - frozenset(prefix),
+            1,
+            True,
+            prior=frozenset(prefix),
+        )
+        if extra:
+            high, work, volume = _path_score(candidate)
+            if (
+                high <= peak
+                and work * 100 <= cost * 105
+                and volume * 4 <= writes * 5
+                and (volume + inputs) * size <= tape_limit
+                and 5 * _dependent_pairs(plan.nodes, prefix + extra, candidate)
+                <= 4 * _dependent_pairs(plan.nodes, cuts, path)
+            ):
+                cuts, path = prefix + extra, candidate
+                peak, cost, writes = high, work, volume
     # Refine expensive packed and streamed rows before grouping assignments.
     if (
         small_grid

@@ -1739,6 +1739,31 @@ def test_single_assignment_grid_projection(
     dag.validate()
 
 
+def test_fourth_grid_cut_preserves_shared_subtrees(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flagquantum.runtime.executors.tensor_network.training_cone import training_cone
+    from flagquantum.runtime.executors.tensor_network.training_cuts import (
+        _dependent_pairs,
+    )
+
+    monkeypatch.setattr(torch, "are_deterministic_algorithms_enabled", lambda: False)
+    cone = training_cone(
+        _sparse_grid(10, 9, 398, 0.25), ((), (), tuple(range(100))), 16
+    )
+    assert cone is not None
+    plan, _ = cone.bind_expectation()
+    labels = training._default_sliced_labels(plan, slice_count=2, world_size=16)
+    result = automatic_training_cuts(plan, labels, materialize=True)
+    cuts, path = result.sliced_labels, result.contraction_path
+    assert len(set(cuts)) == 4 and result.n_slices == 16
+    assert _dependent_pairs(plan.nodes, cuts, path) <= 70
+    assert result.peak_size <= 1 << 19
+    assert result.per_slice_cost <= 390_000_000
+    assert sum(s.intermediate_size for s in path) <= 6_700_000
+    _sliced_tn_dag(plan, result, tuple((k, 1) for k in cuts)).validate()
+
+
 def test_four_local_rows_keep_a_shared_replay(monkeypatch: pytest.MonkeyPatch) -> None:
     from flagquantum.runtime.executors.tensor_network.training_cone import training_cone
     from flagquantum.runtime.executors.tensor_network.training_cuts import (
