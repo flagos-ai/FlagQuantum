@@ -1575,6 +1575,7 @@ def test_annealed_orders_share_only_the_starting_tree(
     ],
 )
 def test_sparse_grid_cuts_bound_work_and_tape(
+    monkeypatch: pytest.MonkeyPatch,
     depth: int,
     seed: int,
     drop: float,
@@ -1588,6 +1589,8 @@ def test_sparse_grid_cuts_bound_work_and_tape(
     from flagquantum.runtime.executors.tensor_network.training_cone import training_cone
     from flagquantum.runtime.executors.tensor_network.training_cuts import _grid_cuts
 
+    # The optimized training cone is unavailable in deterministic mode.
+    monkeypatch.setattr(torch, "are_deterministic_algorithms_enabled", lambda: False)
     rng = random.Random(seed)
     circuit = fq.Circuit(64, device="cpu", dtype=torch.complex128)
     for layer in range(depth):
