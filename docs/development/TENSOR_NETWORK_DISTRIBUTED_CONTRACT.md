@@ -82,11 +82,13 @@ site unmatched. Its rotation remains independent of the fused CX pairs.
 
 The planner can group more compatible contractions during single-slice CUDA
 replay by dropping size-one axes internally. The public result retains its
-original shape. For large single-use trees with binary axes, a single local
-slice can also batch independent pairs with different label orders when their
+original shape. For large single-use trees with binary axes, a single-row
+replay can also batch independent pairs with different label orders when their
 matrix dimensions agree. The reverse pass consumes the saved matrices in
-reverse batch order. This optimization requires a double-precision payload
-and excludes staged reductions, multiple local rows and deterministic capture.
+reverse batch order. When two slices are assigned to a rank, both can reuse
+the same single-row graph in sequence. This optimization requires a
+double-precision payload and excludes staged reductions, simultaneous
+multi-row capture and deterministic capture.
 
 On shallow grids, adding ranks may leave most small products
 on every rank, so compare synchronized step times at both rank counts.

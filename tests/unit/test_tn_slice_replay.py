@@ -670,7 +670,7 @@ def test_replay_reconsiders_width_once_when_more_slices_become_local(
 
     dag = Mock(identity="forward")
     reverse = Mock(identity="reverse")
-    snapshot = Mock(shared_inputs=frozenset(), keys=(), shapes=())
+    snapshot = Mock(shared_inputs=frozenset(), keys=(), shapes=(), batches=())
     graph = Mock()
     graph.replay.side_effect = lambda upload: upload[1].clone()
     context = copy_context()
@@ -910,7 +910,7 @@ def test_real_capture_reuses_only_the_rank_check(
     reverse = Mock(identity="reverse")
     graph = Mock()
     graph.replay.side_effect = lambda upload: upload[1].clone()
-    snapshot = Mock(shared_inputs=frozenset(), keys=(), shapes=())
+    snapshot = Mock(shared_inputs=frozenset(), keys=(), shapes=(), batches=())
     monkeypatch.setattr(replay, "cuda_graph_device", lambda *_: nullcontext())
     rows = torch.ones(1, 4, dtype=torch.complex128)
     entry = replay._Entry(
@@ -1335,7 +1335,11 @@ def test_matrix_batches_selected_only_for_single_row_capture(
     monkeypatch.setattr(torch, "are_deterministic_algorithms_enabled", lambda: False)
     entry = replay._capture_slice(dag, reverse, keys, shapes, packed, frozenset())
     assert entry is not None and entry.snapshot.batches
-    for rows in (packed.expand(2, -1), packed.to(torch.complex64)):
+    entry = replay._capture_slice(
+        dag, reverse, keys, shapes, packed.expand(2, -1), frozenset()
+    )
+    assert entry is not None and entry.snapshot.batches and len(entry.buffer) == 1
+    for rows in (packed.expand(3, -1), packed.to(torch.complex64)):
         entry = replay._capture_slice(dag, reverse, keys, shapes, rows, frozenset())
         assert entry is not None and not entry.snapshot.batches
     monkeypatch.setattr(torch, "are_deterministic_algorithms_enabled", lambda: True)

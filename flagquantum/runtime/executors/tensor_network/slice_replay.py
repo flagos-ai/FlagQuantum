@@ -641,9 +641,9 @@ def _capture_slice(
         capture_rows = packed
     if (
         width == 1
-        and len(packed) == 1
-        and len(dag.operations) >= 1024
+        and len(packed) in (1, 2)
         and tape_bytes <= _PACKED_TAPE_LIMIT
+        and len(dag.operations) >= 1024
         and packed.dtype in (torch.float64, torch.complex128)
         and snapshot.schedule is not None
         and not torch.are_deterministic_algorithms_enabled()
@@ -772,7 +772,7 @@ def _run_packed(
             or entry.buffer.dtype not in (packed.dtype, packed.real.dtype)
             or len(packed) % len(entry.buffer) != 0
             or entry.deterministic != torch.are_deterministic_algorithms_enabled()
-            or (entry.local_rows == 1 and len(packed) > 1 and entry.snapshot.batches)
+            or (len(packed) > 2 and entry.snapshot.batches)
             # A smaller rank group may now own four rows. Reconsider width
             # once, even when the old graph still divides the new workload.
             or (len(packed) % 4 == 0 and entry.local_rows % 4 != 0)
