@@ -1247,3 +1247,105 @@ def test_only_private_replay_releases_consumed_operands() -> None:
     assert set(private) == {dag.output_value_id}
     assert set(inputs) == set(expected)
     torch.testing.assert_close(actual, expected)
+
+
+@pytest.mark.parametrize("dtype", [torch.float64, torch.complex128])
+def test_matrix_replay_matches_explicit_leaf_pullbacks(dtype: torch.dtype) -> None:
+    from flagquantum.runtime.executors.tensor_network.matrix_replay import (
+        plan_matrix_batches,
+    )
+
+    circuit = fq.Circuit(5, device="cpu", dtype=torch.complex128)
+    for _ in range(3):
+        for i in range(5):
+            circuit.rx(i, theta=0.31 + i * 0.1)
+            circuit.cx(i, (i + 1) % 5)
+    plan = build_tensor_network_expectation(circuit, z=[0])
+    slicing = plan.slicing_plan(sliced_labels=(6, 7))
+    dag = _sliced_tn_dag(plan, slicing, None)
+    reverse = plan_explicit_tn_reverse_dag(dag)
+    batches = plan_matrix_batches(dag, reverse)
+    assert any(len(batch.pairs) > 1 for batch in batches)
+    assert any(pair.flip for batch in batches for pair in batch.pairs)
+    nodes = _slice_nodes(plan.nodes, {6: 0, 7: 1})
+    snapshot = _Snapshot(
+        tuple(f"input:{j}" for j in range(len(nodes))),
+        tuple(node.tensor.shape for node in nodes),
+        torch.Size(dag.values[-1].shape),
+        batches=batches,
+    )
+    generator = torch.Generator().manual_seed(42)
+    for _ in range(2):
+        packed = (
+            torch.randn(
+                sum(shape.numel() for shape in snapshot.shapes),
+                dtype=dtype,
+                generator=generator,
+            )
+            * 0.7
+        )
+        tape = execute_compiled_tn_forward_with_tape(dag, snapshot.inputs(packed))
+        expected = execute_explicit_tn_reverse_dag(dag, reverse, tape)
+        output, actual = snapshot.unpack(
+            reverse, snapshot.execute(dag, reverse, packed)
+        )
+        torch.testing.assert_close(output, tape[dag.output_value_id])
+        torch.testing.assert_close(actual.input_cotangents, expected.input_cotangents)
+        assert sorted(actual.executed_reverse_ids) == sorted(
+            expected.executed_reverse_ids
+        )
+        assert actual.executed_reverse_ids == tuple(
+            pair.record.reverse_id
+            for batch in reversed(batches)
+            for pair in batch.pairs
+        )
+    first = reverse.records[0]
+    wrong = replace(first, input_value_ids=first.input_value_ids[::-1])
+    assert not plan_matrix_batches(
+        dag, replace(reverse, records=(wrong, *reverse.records[1:]))
+    )
+    assert not plan_matrix_batches(dag, replace(reverse, records=reverse.records[1:]))
+
+
+def test_matrix_batches_selected_only_for_single_row_capture(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextlib import nullcontext
+    from contextvars import copy_context
+    from unittest.mock import Mock
+
+    from flagquantum.runtime.executors.tensor_network import slice_replay as replay
+
+    circuit = fq.Circuit(5, device="cpu", dtype=torch.complex128)
+    for _ in range(60):
+        for i in range(5):
+            circuit.rx(i, theta=0.31 + i * 0.1)
+            circuit.cx(i, (i + 1) % 5)
+    plan = build_tensor_network_expectation(circuit, z=[0])
+    dag = _sliced_tn_dag(plan, plan.slicing_plan(sliced_labels=(6, 7)), None)
+    reverse = plan_explicit_tn_reverse_dag(dag)
+    nodes = _slice_nodes(plan.nodes, {6: 0, 7: 1})
+    keys = tuple(f"input:{j}" for j in range(len(nodes)))
+    shapes = tuple(node.tensor.shape for node in nodes)
+    packed = torch.cat([node.tensor.detach().reshape(-1) for node in nodes])[None]
+    monkeypatch.setattr(replay, "cuda_warmup_stream", lambda _: nullcontext())
+    monkeypatch.setattr(replay, "_warmup", Mock())
+    monkeypatch.setattr(replay, "capture_cuda_graph", Mock())
+    monkeypatch.setattr(replay, "_capture_width", lambda *args, **kwargs: 1)
+    monkeypatch.setattr(torch, "are_deterministic_algorithms_enabled", lambda: False)
+    entry = replay._capture_slice(dag, reverse, keys, shapes, packed, frozenset())
+    assert entry is not None and entry.snapshot.batches
+    for rows in (packed.expand(2, -1), packed.to(torch.complex64)):
+        entry = replay._capture_slice(dag, reverse, keys, shapes, rows, frozenset())
+        assert entry is not None and not entry.snapshot.batches
+    monkeypatch.setattr(torch, "are_deterministic_algorithms_enabled", lambda: True)
+    entry = replay._capture_slice(dag, reverse, keys, shapes, packed, frozenset())
+    assert entry is not None and not entry.snapshot.batches
+    context = copy_context()
+    context.run(replay._last.set, entry)
+    monkeypatch.setattr(replay, "cuda_graph_device", lambda *_: nullcontext())
+    monkeypatch.setattr(torch, "are_deterministic_algorithms_enabled", lambda: False)
+    capture = Mock(return_value=None)
+    monkeypatch.setattr(replay, "_capture_slice", capture)
+    assert context.run(replay._run_packed, dag, reverse, keys, shapes, packed) is None
+    capture.assert_called_once()
