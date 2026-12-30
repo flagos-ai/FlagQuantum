@@ -530,6 +530,25 @@ def train_distributed_tensor_network(
         and not cone.chain
         else None
     )
+    # Independent slices need no stage agreement. Only reuse fixed inputs
+    # for an identical automatic grid and the same local CUDA stream.
+    cached_grid = None
+    if (
+        cached_slicing is None
+        and batch is not None
+        and updates is not None
+        and cone is not None
+        and not cone.chain
+        and torch.is_grad_enabled()
+    ):
+        cached_grid = _GridReplay.cached(
+            batch.grid, rank, world_size, batch.indices.device
+        )
+        if cached_grid is not None:
+            if _stage_candidate(node_count, cached_grid.slicing.per_slice_cost):
+                cached_grid = None
+            else:
+                cached_slicing = cached_grid.slicing
     if chain is not None:
         # The interval plan owns placement. Avoid searching for cuts
         # and constructing a slice DAG that will never be executed.
@@ -651,6 +670,11 @@ def train_distributed_tensor_network(
             process_group,
             node_count=node_count,
         )
+    if cached_grid is not None and cone is not None:
+        if cached_grid.assignments == tuple(
+            t.assignments for t in tasks.tasks if t.owner_rank == rank
+        ):
+            replay = cached_grid.bind(cone)
     if cached_slicing is not None and replay is None:
         # Collective rejection must restore real gate values on every rank.
         expectation, ket_count = bind_training()
@@ -673,6 +697,7 @@ def train_distributed_tensor_network(
             expectation,
             slicing,
             tuple(t.assignments for t in tasks.tasks if t.owner_rank == rank),
+            placement=(rank, world_size),
         )
     stages = replay.stages if replay is not None else None
     if stages is not None:
@@ -738,7 +763,12 @@ def train_distributed_tensor_network(
                     t.assignments for t in tasks.tasks if t.owner_rank == rank
                 )
                 replay = _GridReplay.prepare(
-                    cone, batch.grid, expectation, slicing, assignments
+                    cone,
+                    batch.grid,
+                    expectation,
+                    slicing,
+                    assignments,
+                    placement=(rank, world_size),
                 )
                 if replay is not None and updates is not None:
                     updates.replay_parameters = parameters

@@ -132,17 +132,23 @@ class _GridPacking:
 
 
 @dataclass(frozen=True)
-class _GridIndices:
-    """Only integer gather offsets survive a call, never live gate values."""
+class _GridCache:
+    """Structural replay data and fixed constants, never angles or live gates."""
 
     grid: _GridLayout
     schedule: _SliceSchedule
     assignments: tuple[tuple[tuple[int, int], ...], ...]
     stream: int | None
-    indices: tuple[torch.Tensor, ...]
+    packing: _GridPacking
+    slicing: TensorNetworkSlicingPlan
+    shared: frozenset[str]
+    placement: tuple[int, int] | None
+
+    def bind(self, cone: TrainingCone) -> _GridReplay:
+        return _GridReplay(cone, self.grid, self.schedule, self.packing, self.shared)
 
 
-_last_indices: ContextVar[_GridIndices | None] = ContextVar(
+_last_grid_cache: ContextVar[_GridCache | None] = ContextVar(
     "tn_grid_indices", default=None
 )
 
@@ -158,6 +164,23 @@ class _GridReplay:
     shared: frozenset[str]
     stages: _StageReplay | None = None
 
+    @staticmethod
+    def cached(
+        grid: _GridLayout, rank: int, world: int, device: torch.device
+    ) -> _GridCache | None:
+        cached = _last_grid_cache.get()
+        if (
+            cached is not None
+            and cached.grid is grid
+            and cached.schedule is _last_schedule.get()
+            and cached.placement == (rank, world)
+            and cached.packing.constants.device == device
+            and cached.stream
+            == (cuda_current_stream_handle(device) if device.type == "cuda" else None)
+        ):
+            return cached
+        return None
+
     @classmethod
     def prepare(
         cls,
@@ -166,6 +189,8 @@ class _GridReplay:
         plan: TensorNetworkExpectationPlan,
         slicing: TensorNetworkSlicingPlan,
         assignments: tuple[tuple[tuple[int, int], ...], ...],
+        *,
+        placement: tuple[int, int] | None = None,
     ) -> _GridReplay | None:
         schedule = _last_schedule.get()
         if (
@@ -191,27 +216,36 @@ class _GridReplay:
         # Keep CUDA buffers on their originating device and stream.
         device = plan.nodes[0].tensor.device
         stream = cuda_current_stream_handle(device) if device.type == "cuda" else None
-        cached = _last_indices.get()
+        cached = _last_grid_cache.get()
         indices = None
         if (
             cached is not None
             and cached.grid is grid
             and cached.schedule is schedule
             and cached.assignments == assignments
-            and cached.indices[0].device == device
+            and cached.packing.indices[0].device == device
             and cached.stream == stream
         ):
-            indices = cached.indices
+            indices = cached.packing.indices
         packing = _GridPacking.build(grid, plan, assignments, indices)
         if packing.indices[0].numel() != schedule.layout.elements:
             return None
-        if indices is None:
-            _last_indices.set(
-                _GridIndices(grid, schedule, assignments, stream, packing.indices)
-            )
         shared = _shared_slice_inputs(
             plan.nodes, (schedule.compact or schedule).layout, assignments
         )
+        if not packing.constants.requires_grad:
+            _last_grid_cache.set(
+                _GridCache(
+                    grid,
+                    schedule,
+                    assignments,
+                    stream,
+                    packing,
+                    slicing,
+                    shared,
+                    placement,
+                )
+            )
         return cls(cone, grid, schedule, packing, shared)
 
     def run(self, angles: torch.Tensor) -> SlicedTNExplicitReverseResult | None:

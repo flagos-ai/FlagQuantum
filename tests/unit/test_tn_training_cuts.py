@@ -1028,8 +1028,15 @@ def test_grid_replay_fallback_rebinds_current_angles(
         initial,
         cuts,
         tuple(t.assignments for t in tasks.tasks if t.owner_rank == 0),
+        placement=(0, world),
     )
     assert replay is not None
+    cached = _GridReplay.cached(batch.grid, 0, world, cone.device)
+    assert cached is not None and cached.slicing is cuts
+    assert _GridReplay.cached(batch.grid, 1, world, cone.device) is None
+    assert _GridReplay.cached(batch.grid, 0, world * 2, cone.device) is None
+    assert _GridReplay.cached(batch.grid, 0, world, torch.device("meta")) is None
+    assert _GridReplay.cached(replace(batch.grid), 0, world, cone.device) is None
     # A warm call must reject unrelated schedules before packing new angles.
     from flagquantum.runtime.executors.tensor_network.sliced_reverse import (
         _last_schedule,
@@ -1045,6 +1052,7 @@ def test_grid_replay_fallback_rebinds_current_angles(
     ):
         token = _last_schedule.set(invalid)
         try:
+            assert _GridReplay.cached(batch.grid, 0, world, cone.device) is None
             assert (
                 _GridReplay.prepare(cone, batch.grid, initial, cuts, assignments)
                 is None
@@ -1059,10 +1067,17 @@ def test_grid_replay_fallback_rebinds_current_angles(
     bound = batch.bind(cone)
     assert bound is not None
     fresh, _, angles = bound
-    # Only integer offsets are reusable. Rebuild constants and pack the
-    # updated angles even when the source topology and local cuts match.
+    # Explicit preparation still rebuilds constants from its arguments.
     warm = _GridReplay.prepare(cone, batch.grid, fresh, cuts, assignments)
     assert warm is not None
+    rebound = cached.bind(replace(cone))
+    assert rebound.cone is not cone and rebound.packing is replay.packing
+    torch.testing.assert_close(
+        rebound.packing.pack(batch.grid, rebound.cone, angles),
+        warm.packing.pack(batch.grid, cone, angles),
+        rtol=0,
+        atol=0,
+    )
     assert warm.packing.indices is replay.packing.indices
     assert warm.packing.constants is not replay.packing.constants
     other = tuple(t.assignments for t in tasks.tasks if t.owner_rank == 1)
