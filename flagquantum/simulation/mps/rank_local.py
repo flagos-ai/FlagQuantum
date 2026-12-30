@@ -156,10 +156,32 @@ def apply_two_mps_tensors_with_info(
     config: MPSConfig,
     *,
     reverse: bool = False,
+    weights_left: bool = False,
 ) -> tuple[torch.Tensor, torch.Tensor, MpsSplitInfo]:
     with record_function("flagquantum::mps::two_site_split"):
         pair_matrix = _contract_pair_matrix(left, right, matrix, reverse=reverse)
         left_dim, right_dim = left.shape[1], right.shape[3]
+        if weights_left:
+            # Factor M.T = Q R so M = R.T Q.T has orthonormal rows
+            # on the right, including for complex-valued sites.
+            basis, weighted, info = _split_pair_matrix(
+                pair_matrix.transpose(1, 2),
+                left_dim=right_dim,
+                right_dim=left_dim,
+                config=config,
+            )
+            batch = pair_matrix.shape[0]
+            return (
+                weighted.flatten(2)
+                .transpose(1, 2)
+                .contiguous()
+                .reshape(batch, left_dim, 2, -1),
+                basis.flatten(1, 2)
+                .transpose(1, 2)
+                .contiguous()
+                .reshape(batch, -1, 2, right_dim),
+                info,
+            )
         return _split_pair_matrix(
             pair_matrix,
             left_dim=left_dim,
@@ -226,6 +248,7 @@ def apply_rank_local_mps_instruction(
     dtype: torch.dtype,
     matrix: torch.Tensor | None = None,
     identity: bool = False,
+    weights_left: bool = False,
 ) -> tuple[tuple[torch.Tensor, ...], MpsSplitInfo | None]:
     """Apply one already-routed instruction to its rank-local site tensors."""
 
@@ -274,6 +297,7 @@ def apply_rank_local_mps_instruction(
             tensors[1],
             matrix,
             config,
+            weights_left=weights_left,
             reverse=int(instruction.wires[0]) > int(instruction.wires[1]),
         )
         return (left, right), split_info

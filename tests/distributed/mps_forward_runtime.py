@@ -507,6 +507,54 @@ def check_exact_tail_gauges(device: torch.device) -> None:
             )
 
 
+def _check_sweep_equivalence(
+    actual: mps_forward.TorchDistributedMPSForwardResult,
+    baseline: mps_forward.TorchDistributedMPSForwardResult,
+) -> None:
+    for a, b in zip(
+        actual.truncation_records, baseline.truncation_records, strict=True
+    ):
+        assert a["method"] == b["method"]
+        for key in ("discarded_weight", "singular_value_gap"):
+            if key in b:
+                assert abs(a[key] - b[key]) < 1e-9
+    state = gather_mps_for_validation(actual)
+    reference = gather_mps_for_validation(baseline)
+    if dist.get_rank() == 0:
+        assert state is not None and reference is not None
+        torch.testing.assert_close(
+            state.to_statevector(), reference.to_statevector(), atol=1e-9, rtol=1e-9
+        )
+
+
+@torch.no_grad()
+def check_descending_centers(device: torch.device) -> None:
+    """Check a change of direction and consecutive descending layers."""
+    import random
+
+    if dist.get_world_size() not in (2, 4):
+        return
+    rng = random.Random(407)
+    circuit = Circuit(12, device=device, dtype=torch.complex128)
+    for layer in range(7):
+        for site in range(12):
+            circuit.rx(site, rng.uniform(-2, 2))
+            circuit.ry(site, rng.uniform(-2, 2))
+        for left in (range(11) if layer in (0, 4) else reversed(range(11))):
+            circuit.rzz(left + 1, left, rng.uniform(1.1, 2))
+    opts = dict(
+        device=device, dtype=torch.complex128, max_bond=8, canonical_truncation=True
+    )
+    actual = execute_torch_distributed_mps_forward(circuit, **opts)
+    baseline = execute_torch_distributed_mps_forward(
+        circuit, global_error_budget=100.0, **opts
+    )
+    assert actual.alignment_steps < baseline.alignment_steps
+    assert actual.canonicalization.residual < 1e-9
+    assert any(r["discarded_weight"] > 1e-6 for r in actual.truncation_records)
+    _check_sweep_equivalence(actual, baseline)
+
+
 @torch.no_grad()
 def check_independent_sweeps(
     device: torch.device, *, join: bool = False, blocks: int = 2
@@ -551,20 +599,7 @@ def check_independent_sweeps(
     assert actual.alignment_messages < baseline.alignment_messages
     assert actual.canonicalization.residual < 1e-9
     assert sum(r["discarded_weight"] for r in actual.truncation_records) > 1e-4
-    for a, b in zip(
-        actual.truncation_records, baseline.truncation_records, strict=True
-    ):
-        assert a["method"] == b["method"]
-        for key in ("discarded_weight", "singular_value_gap"):
-            if key in b:
-                assert abs(a[key] - b[key]) < 1e-9
-    state = gather_mps_for_validation(actual)
-    reference = gather_mps_for_validation(baseline)
-    if dist.get_rank() == 0:
-        assert state is not None and reference is not None
-        torch.testing.assert_close(
-            state.to_statevector(), reference.to_statevector(), atol=1e-9, rtol=1e-9
-        )
+    _check_sweep_equivalence(actual, baseline)
 
 
 @torch.no_grad()
@@ -824,6 +859,7 @@ def main() -> None:
                 check_cuda_multisample_gram(device, batch)
         check_shared_projection(device)
         check_parity_projection(device)
+        check_descending_centers(device)
         check_independent_sweeps(device)
         check_independent_sweeps(device, join=True)
         check_independent_sweeps(device, join=True, blocks=4)

@@ -147,6 +147,15 @@ observables or overlaps when evaluating this path. Individual tensor entries
 depend on the gauge, and ties at a truncation boundary can affect the selected
 subspace.
 
+In complete single-sample rotation sweeps with canonical truncation,
+a descending step can leave the singular weights on the left site and
+a right isometry on the right site. The next pair then contains the
+center, avoiding a QR and, at shard boundaries, a transfer. Both owners
+infer the direction from the ordered bond indices. Gate and truncation
+order are unchanged. This applies with the default rebalance threshold,
+no explicit workspace policy and no global error budget. Ascending
+steps retain the usual right-weighted split.
+
 For complete single-sample canonical sweeps at caps of at least 64, the
 executor can split exact pairs with an identity on the smaller axis.
 A left identity carries the weights to the right. A right identity keeps
