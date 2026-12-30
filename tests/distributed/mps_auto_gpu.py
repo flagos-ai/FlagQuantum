@@ -1,31 +1,168 @@
-"""Compare a singleton subgroup and the full sharded process group."""
+"""Compare dense and reduced eigensolvers on the same RZZ pair."""
 
-import json
 import random
-import statistics
-import time
-
-import torch
-import torch.distributed as dist
-
 from flagquantum.circuit import Circuit
 from flagquantum.runtime.executors.mps.forward import (
     execute_torch_distributed_mps_forward as execute,
-)
-from flagquantum.runtime.executors.mps.forward import gather_mps_for_validation
-from flagquantum.simulation.mps.factorization import (
-    mps_gram_eigh_stats,
-    reset_mps_gram_eigh_stats,
-)
-
-
-from flagquantum.runtime.executors.mps.canonicalization import _TruncationSweep
-from flagquantum.runtime.executors.mps.transport import (
-    reset_mps_p2p_stats,
-    mps_p2p_stats,
+    gather_mps_for_validation,
 )
 from flagquantum.simulation.mps import rank_local
-from flagquantum.runtime.executors.mps import canonicalization as sweep
+import json
+import statistics
+import time
+import torch
+import torch.distributed as dist
+from flagquantum.simulation.mps.rank_local import _contract_pair_matrix
+
+
+def polish(g, k, steps):
+    vals, u = torch.linalg.eigh(g.to(torch.complex64))
+    vals = vals.double()
+    q = u[:, k:].to(g.dtype)
+    low = u[:, :k].to(g.dtype)
+    del u
+    eye = torch.eye(k, device=g.device, dtype=g.dtype)
+
+    def normalize(v):
+        return v - 0.5 * (v @ (v.mH @ v - eye))
+
+    q = normalize(q)
+    # Newton correction between discarded and retained eigenspaces.
+    diff = vals[k:][None, :] - vals[:k, None]
+    safe = diff.clamp_min(vals[-1].abs() * 1e-12 + 1e-30)
+    for _ in range(steps):
+        z = g @ q
+        residual = z - q @ (q.mH @ z)
+        delta = (low.mH @ residual) / safe
+        q = normalize(q + low @ delta)
+    z = g @ q
+    h = q.mH @ z
+    residual = (z - q @ h).norm()
+    defect = (q.mH @ q - eye).norm()
+    edge = diff[-1, 0]
+    valid = (edge > vals[-1] * 1e-6) & (defect < 1e-8) & (residual < edge * 1e-5)
+    return vals, q.flip(-1), valid
+
+
+@torch.no_grad()
+def dense(device):
+    gpu = device.type == "cuda"
+    if dist.get_rank():
+        dist.barrier()
+        return
+    modes = ["full", "mixed", "step1", "step2"]
+    complete = True
+    for k in ((512, 1024, 2048) if gpu else (64, 128)):
+        gen = torch.Generator(device=device).manual_seed(407 + k)
+
+        def sample():
+            return (
+                torch.randn(
+                    1, k, 2, k, device=device, dtype=torch.complex64, generator=gen
+                )
+                / (2 * k) ** 0.5
+            )
+
+        phase = torch.exp(
+            torch.tensor([-0.7j, 0.7j, 0.7j, -0.7j], device=device)
+        ).reshape(1, 4, 1)
+        pair = _contract_pair_matrix(sample(), sample(), phase, reverse=False)[0]
+        gen.manual_seed(70)
+
+        def split(mode):
+            x = pair.to(torch.complex128)
+            g = x @ x.mH
+            if mode == "full":
+                vals, u = torch.linalg.eigh(g)
+                q = u[:, -k:].flip(-1)
+                valid = g.real.new_ones(())
+            else:
+                vals, q, valid = polish(
+                    g, k, {"mixed": 0, "step1": 1, "step2": 2}[mode]
+                )
+            y = q.mH @ x
+            gap = (
+                vals[-k:].amin().clamp_min(0).sqrt() - vals[-k - 1].clamp_min(0).sqrt()
+            )
+            discarded = (
+                torch.view_as_real(x).square().sum()
+                - torch.view_as_real(y).square().sum()
+            )
+            return (
+                q.to(pair.dtype),
+                y.to(pair.dtype),
+                torch.stack([gap, discarded, valid]).tolist(),
+            )
+
+        def sync():
+            if gpu:
+                torch.cuda.synchronize(device)
+
+        times = {m: [] for m in modes}
+        valid = modes.copy()
+        for i in range(5):
+            for m in (valid.copy() if i % 2 == 0 else valid[::-1]):
+                sync()
+                if gpu:
+                    torch.cuda.reset_peak_memory_stats(device)
+                t = time.perf_counter()
+                try:
+                    result = split(m)
+                except Exception as e:
+                    if m == "full":
+                        raise
+                    print("SOLVER_SKIP", k, m, repr(e), flush=True)
+                    valid.remove(m)
+                    continue
+                sync()
+                if i:
+                    times[m].append(1000 * (time.perf_counter() - t))
+                del result
+        complete &= not gpu or len(valid) == 4
+        ref = None
+        for m in valid:
+            if gpu:
+                torch.cuda.reset_peak_memory_stats(device)
+            a, b, diag = split(m)
+            peak = torch.cuda.max_memory_allocated(device) / 2**20 if gpu else 0
+            if ref is None:
+                ref = (a.cpu(), b.cpu(), diag)
+            e = norm = 0.0
+            for j in range(0, 2 * k, 256):
+
+                def block(u, v):
+                    return u.to(device, torch.complex128) @ v[:, j : j + 256].to(
+                        device, torch.complex128
+                    )
+
+                r = block(*ref[:2])
+                c = block(a, b)
+                e += (r - c).abs().square().sum().item()
+                norm += r.abs().square().sum().item()
+                del r, c
+            print(
+                "MPS_MIX "
+                + json.dumps(
+                    dict(
+                        device=torch.cuda.get_device_name(device) if gpu else "cpu",
+                        k=k,
+                        mode=m,
+                        ms=statistics.median(times[m]),
+                        samples=times[m],
+                        peak=peak,
+                        gap=diag[0],
+                        accepted=bool(diag[2]),
+                        discarded=diag[1],
+                        excess=diag[1] / ref[2][1] - 1,
+                        error=(e / norm) ** 0.5,
+                    ),
+                    allow_nan=False,
+                ),
+                flush=True,
+            )
+            del a, b
+    dist.barrier()
+    assert complete
 
 
 def inner(x, y):
@@ -36,67 +173,15 @@ def inner(x, y):
     return acc.item()
 
 
-import ctypes as ct
-
-
-def partial_solver(device):
-    lib = ct.CDLL("libcusolver.so.11")
-    P, I, D = ct.c_void_p, ct.c_int, ct.c_double
-    base = [P, I, I, I, I, P, I, D, D, I, I, P, P]
-    lib.cusolverDnZheevdx_bufferSize.argtypes = base + [P]
-    lib.cusolverDnZheevdx.argtypes = base + [P, I, P]
-    h = P()
-
-    def check(rc):
-        if rc:
-            raise RuntimeError(f"cuSOLVER status {rc}")
-
-    check(lib.cusolverDnCreate(ct.byref(h)))
-    check(lib.cusolverDnSetStream(h, P(torch.cuda.current_stream(device).cuda_stream)))
-
-    def solve(g, k):
-        n = g.shape[0]
-        a = g.mT.contiguous()
-        w = g.real.new_empty(n)
-        info = torch.empty(1, dtype=torch.int32, device=device)
-        size, found = I(), I()
-        args = (
-            h,
-            1,
-            1002,  # CUSOLVER_EIG_RANGE_I
-            0,
-            n,
-            a.data_ptr(),
-            n,
-            0.0,
-            0.0,
-            n - k,
-            n,
-            ct.byref(found),
-            w.data_ptr(),
-        )
-        check(lib.cusolverDnZheevdx_bufferSize(*args, ct.byref(size)))
-        work = g.new_empty(size.value)
-        check(
-            lib.cusolverDnZheevdx(*args, work.data_ptr(), size.value, info.data_ptr())
-        )
-        code = info.item()
-        if code or found.value != k + 1:
-            raise RuntimeError(f"{code=} {found.value=}")
-        return w[: k + 1], a[: k + 1].mT
-
-    return solve, lambda: lib.cusolverDnDestroy(h)
-
-
 @torch.no_grad()
 def compare(device):
     rank = dist.get_rank()
     if dist.get_world_size() != 2:
         return
-    solve, close = partial_solver(device)
+    dense(device)
     original = rank_local._split_pair_matrix
     try:
-        for n, depth, k in ((24, 13, 512), (24, 14, 1024), (32, 13, 512)):
+        for n, depth, k in ((24, 13, 512), (24, 14, 1024)):
             circuit = Circuit(n, device=device, dtype=torch.complex64)
             rng = random.Random(407)
             for layer in range(depth):
@@ -114,14 +199,16 @@ def compare(device):
                     return original(mat, **kw)
                 x = mat[0].to(torch.complex128)
                 g = x @ x.mH
-                del x
-                v, u = solve(g, k)
-                del g
-                q = u[:, 1:].flip(-1)
-                del u
-                x = mat[0].to(q.dtype)
+                try:
+                    v, q, ok = polish(g, k, 1)
+                except RuntimeError:
+                    return original(mat, **kw)
+                attempts.append(1)
+                if not bool(ok):
+                    del x, g, v, q
+                    return original(mat, **kw)
                 z = q.mH @ x
-                gap = v[1].clamp_min(0).sqrt() - v[0].clamp_min(0).sqrt()
+                gap = v[k].clamp_min(0).sqrt() - v[k - 1].clamp_min(0).sqrt()
                 loss = (
                     torch.view_as_real(x).square().sum()
                     - torch.view_as_real(z).square().sum()
@@ -150,12 +237,13 @@ def compare(device):
                     ),
                 )
 
-            samples = {"full": [], "partial": []}
+            samples = {"full": [], "guarded": []}
             states = {}
             diag = {}
             for i in range(6):
                 for mode in (list(samples) if i % 2 == 0 else list(samples)[::-1]):
                     hits = []
+                    attempts = []
                     rank_local._split_pair_matrix = (
                         original if mode == "full" else reduced
                     )
@@ -176,6 +264,7 @@ def compare(device):
                             (time.perf_counter() - t) * 1000,
                             torch.cuda.max_memory_allocated(device) / 2**20,
                             len(hits),
+                            len(attempts),
                         ],
                         device=device,
                         dtype=torch.float64,
@@ -193,6 +282,7 @@ def compare(device):
                                 ms=statistics.median(samples[mode]),
                                 peak=row[1].item(),
                                 max_hits=row[2].item(),
+                                max_attempts=row[3].item(),
                                 loss=sum(
                                     r["discarded_weight"]
                                     for r in result.truncation_records
@@ -205,7 +295,7 @@ def compare(device):
                 a, b = states.values()
                 inf = 1 - abs(inner(a, b)) ** 2 / (inner(a, a).real * inner(b, b).real)
                 print(
-                    "MPS_INDEX "
+                    "MPS_MIX_CIRCUIT "
                     + json.dumps(
                         dict(
                             n=n,
@@ -214,7 +304,7 @@ def compare(device):
                             diag=diag,
                             samples=samples,
                             infidelity=inf,
-                            gain=diag["full"]["ms"] / diag["partial"]["ms"],
+                            gain=diag["full"]["ms"] / diag["guarded"]["ms"],
                         ),
                         allow_nan=False,
                     ),
@@ -223,4 +313,9 @@ def compare(device):
             dist.barrier()
     finally:
         rank_local._split_pair_matrix = original
-        close()
+
+
+if __name__ == "__main__":
+    dist.get_rank = lambda: 0
+    dist.barrier = lambda: None
+    dense(torch.device("cpu"))
