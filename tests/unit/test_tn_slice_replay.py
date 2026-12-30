@@ -1198,3 +1198,36 @@ def test_two_large_rows_share_one_capture_buffer(
     assert entry is not None and entry.buffer.shape == (1, 8)
     free -= 1
     assert replay._capture_slice(dag, reverse, (), (), rows, frozenset()) is None
+
+
+def test_only_private_replay_releases_consumed_operands() -> None:
+    from flagquantum.runtime.executors.tensor_network.compiled_execution import (
+        _execute_validated_forward,
+        _propagate_compiled_cotangents,
+        compile_tn_reverse_schedule,
+    )
+
+    circuit = fq.Circuit(6, device="cpu", dtype=torch.complex128)
+    for layer in range(4):
+        for wire in range(6):
+            circuit.rx(wire, theta=0.07 * (wire + layer + 1))
+            circuit.cx(wire, (wire + 1) % 6)
+    plan = build_tensor_network_expectation(circuit, z=[0])
+    dag = _sliced_tn_dag(plan, plan.slicing_plan(sliced_labels=(7, 8)), None)
+    reverse = plan_explicit_tn_reverse_dag(dag)
+    schedule = compile_tn_reverse_schedule(dag, reverse)
+    sizes = [len(bucket.reverse_ids) for stage in schedule.stages for bucket in stage]
+    assert min(sizes) == 1 and max(sizes) > 1
+    nodes = _slice_nodes(plan.nodes, {7: 0, 8: 1})
+    inputs = {f"input:{i}": node.tensor.detach() for i, node in enumerate(nodes)}
+    public = execute_compiled_tn_forward_with_tape(dag, inputs)
+    saved = public.copy()
+    expected, _, _ = _propagate_compiled_cotangents(dag, reverse, public)
+    assert public == saved
+    private = _execute_validated_forward(dag, inputs, matrix_tape=True, stacks={})
+    actual, _, _ = _propagate_compiled_cotangents(
+        dag, reverse, private, schedule=schedule, cpu_bmm=True, stacks={}
+    )
+    assert set(private) == {dag.output_value_id}
+    assert set(inputs) == set(expected)
+    torch.testing.assert_close(actual, expected)

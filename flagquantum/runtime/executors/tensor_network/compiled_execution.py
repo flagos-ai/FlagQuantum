@@ -244,11 +244,12 @@ def _execute_validated_forward(
         raise ValueError("compiled TN forward requires exactly all raw DAG inputs")
     operations = {operation.operation_id: operation for operation in dag.operations}
     contract = cpu_pair if cpu_bmm else complex_einsum_pair
-    # Single-row stage replay owns a contraction tree. Even with no
-    # recomputation, release operands after their only reverse consumer.
+    # A single-row replay owns the tree tape. Even without checkpointing
+    # we can release operands after their only pullback. Public callers
+    # retain the full tape for subsequent reverse passes.
     tape = (
-        _CheckpointTape(inputs, sums.checkpoint_depth)
-        if sums and matrix_tape and not slice_axis
+        _CheckpointTape(inputs, sums.checkpoint_depth if sums else 0)
+        if matrix_tape and not slice_axis and (sums or stacks is not None)
         else dict(inputs)
     )
     stack = _stack_replay if stacks is not None else torch.stack
@@ -641,6 +642,9 @@ def _propagate_compiled_cotangents(
             )
             for position, record in enumerate(active):
                 left_id, right_id = record.input_value_ids
+                if isinstance(tape, _CheckpointTape):
+                    tape.pop(left_id, None)
+                    tape.pop(right_id, None)
                 accumulated += _accumulate_cotangent(
                     cotangents, left_id, left_cots[position]
                 )

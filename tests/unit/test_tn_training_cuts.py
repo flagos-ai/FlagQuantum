@@ -346,7 +346,7 @@ def test_incremental_savings_match_full_rescoring(
 ) -> None:
     from math import prod
 
-    from flagquantum.runtime.executors.tensor_network import training_cuts
+    from flagquantum.runtime.executors.tensor_network import training_rotations
     from flagquantum.simulation.tensor_network.models import DEFAULT_WRITE_WEIGHT
 
     circuit, _ = _ring()
@@ -360,8 +360,10 @@ def test_incremental_savings_match_full_rescoring(
         if d == 2
     )
     # Inspect the projection before any subsequent tree rotations.
-    monkeypatch.setattr(training_cuts, "_rotate_binary_path", lambda steps, *_: steps)
-    chosen, projected = training_cuts._project_cuts(
+    monkeypatch.setattr(
+        training_rotations, "_rotate_binary_path", lambda steps, *_: steps
+    )
+    chosen, projected = training_rotations._project_cuts(
         path, specs, plan.output_labels, eligible, 8, False
     )
     assert len(chosen) == 8
@@ -1568,6 +1570,8 @@ def test_annealed_orders_share_only_the_starting_tree(
         (11, 41, 0.2, 4, 32, 42_000_000_000, 2),
         (12, 103, 0.3, 4, 16, 7_000_000_000, 3),
         (12, 103, 0.3, 8, 16, 7_000_000_000, 3),
+        (12, 59, 0.3, 8, 8, 24_000_000_000, 2),
+        (12, 59, 0.3, 4, 16, 22_000_000_000, 2),
         (12, 29, 0.3, 4, 32, 8_000_000_000, 2),
         (12, 47, 0.3, 4, 32, 7_000_000_000, 5),
         (11, 59, 0.2, 4, 32, 8_000_000_000, 3),
@@ -1752,3 +1756,29 @@ def test_compact_grid_row_keeps_original_peak_volume_and_work_limits(
     monkeypatch.setattr(rotations, "_annealed_orders", search)
     assert rotations._compact_grid_row(path, (), (), (2, 3)) == path
     assert search.call_args.kwargs["cut"] == frozenset((2, 3))
+
+
+def test_single_grid_row_rejects_higher_peak_work_or_writes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flagquantum.runtime.executors.tensor_network import training_rotations as cuts
+    from flagquantum.simulation.tensor_network.models import PairContractionStep
+
+    step = PairContractionStep(0, "a", "b", (), (), (), (), 1000, 32)
+    original = (0, 1, 2, 3), (step, step)
+    labels = (0, 1, 2)
+    candidate = (replace(step, intermediate_size=22, estimated_cost=700),) * 3
+    monkeypatch.setattr(cuts, "_restore_bonds", Mock(return_value=original[1]))
+    monkeypatch.setattr(cuts, "_project_cuts", Mock(return_value=(labels, candidate)))
+    search = Mock(
+        return_value=[
+            (replace(step, intermediate_size=33, estimated_cost=1),),
+            (replace(step, intermediate_size=1, estimated_cost=3200),),
+            (replace(step, intermediate_size=22, estimated_cost=1),) * 3,
+        ]
+    )
+    monkeypatch.setattr(cuts, "_annealed_orders", search)
+    assert cuts._single_grid_row(original, (), (), 32) == original
+    search.assert_called_once()
+    assert cuts._single_grid_row(original, (), (), 1 << 27) == original
+    search.assert_called_once()
