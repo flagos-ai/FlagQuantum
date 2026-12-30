@@ -29,51 +29,50 @@ def compare(device):
     rank, world = dist.get_rank(), dist.get_world_size()
     single = dist.new_group([0])
     gpu = device.type == "cuda"
-    from flagquantum.runtime.executors.mps import distribution as dx
-
-    assist = dx._assist_sector
     original = fw._center_projection_policy
+    plan = fw._ordered_plan
 
-    def previous(*args):
-        return False, False
+    def square(*args):
+        return True, False
+
+    def fixed(*args, **kwargs):
+        return {}, None, ()
 
     modes = ("one", "old", "half", "new")
     for n, depth, cap, order in [
         (17, 16, 128, "ascending"),
         (19, 16, 256, "ascending"),
         (21, 16, 512, "ascending"),
-        (23, 15, 1024, "ascending"),
+        (19, 16, 256, "descending"),
+        (19, 16, 256, "alternate"),
+        (20, 14, 256, "ascending"),
+        (22, 14, 512, "ascending"),
+        (24, 13, 256, "ascending"),
     ]:
-        if not gpu and n > 21:
-            continue
-        parity = True
         circuit = Circuit(n, device=device, dtype=torch.complex64)
         rng = random.Random(407)
         for layer in range(depth):
             for q in range(n):
-                if parity:
-                    circuit.rz(q, torch.tensor(rng.uniform(-3, 3), device=device))
-                else:
-                    circuit.rx(q, torch.tensor(rng.uniform(-1.5, 1.5), device=device))
-                    circuit.ry(q, torch.tensor(rng.uniform(-3, 3), device=device))
-            for q in range(n - 1):
-                gate = (
-                    (circuit.rxx if layer % 2 == 0 else circuit.ryy)
-                    if parity
-                    else circuit.rzz
+                circuit.rx(q, torch.tensor(rng.uniform(-1.5, 1.5), device=device))
+                circuit.ry(q, torch.tensor(rng.uniform(-3, 3), device=device))
+            cuts = range(n - 1)
+            if order == "descending" or (order == "alternate" and layer % 2):
+                cuts = reversed(cuts)
+            for q in cuts:
+                circuit.rzz(
+                    q + 1, q, torch.tensor(rng.uniform(1.1, 2.0), device=device)
                 )
-                if parity and (layer + q) % 5 == 0 and layer > 1:
-                    gate = circuit.rzz
-                gate(q, q + 1, torch.tensor(rng.uniform(1.1, 2.0), device=device))
         ir = circuit.to_ir()
         samples = {m: [] for m in modes}
         states = {}
         stats = {}
         for i in range(6):
             for m in (modes if i % 2 == 0 else modes[::-1]):
-                dx._assist_sector = (lambda cap: False) if m == "half" else assist
+                fw._ordered_plan = plan if m == "old" else fixed
                 w = 1 if m == "one" else world
-                fw._center_projection_policy = previous if m == "old" else original
+                fw._center_projection_policy = (
+                    original if m in ("old", "half") else square
+                )
                 dist.barrier()
                 if rank >= w:
                     continue
@@ -109,7 +108,7 @@ def compare(device):
                                 float(x["discarded_weight"])
                                 for x in r.truncation_records
                             ),
-                            r.parity_boundary_splits,
+                            len(r.shard_state.ownership[0]),
                             sum(x["method"] == "svd" for x in r.truncation_records),
                             peak,
                             s["communication_messages"],
@@ -150,7 +149,10 @@ def compare(device):
                         order=order,
                         ms={m: statistics.median(v) for m, v in samples.items()},
                         stats=stats,
-                        equal=all(torch.equal(x, y) for x, y in zip(states["old"], b)),
+                        equal=all(
+                            torch.equal(x, y)
+                            for x, y in zip(states["old"], b, strict=True)
+                        ),
                         records=same,
                         norm2=inner(b, b).real,
                         one_error=err(states["one"]),
@@ -161,7 +163,7 @@ def compare(device):
                 flush=True,
             )
         dist.barrier()
-    dx._assist_sector = assist
+    fw._ordered_plan = plan
     fw._center_projection_policy = original
     if not rank:
         dist.destroy_process_group(single)

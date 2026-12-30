@@ -19,9 +19,9 @@ from ....simulation import matrices
 from ....simulation.mps.parity import (
     factor_sector,
     merge_sectors,
-    parity_blocks,
     sector_diagnostics,
 )
+from ....simulation.mps.parity import ordered_parity_blocks as parity_blocks
 from ....simulation.mps.rank_local import (
     _contract_pair_matrix,
     identity_gauge_site,
@@ -216,10 +216,6 @@ def _shared_boundary_split(
     return 5, size, record
 
 
-def _assist_sector(cap: int) -> bool:
-    return cap >= 128
-
-
 def _local_sector_work(
     state: RankOwnedMPSState,
     instruction: Instruction,
@@ -228,12 +224,18 @@ def _local_sector_work(
     rotations: dict[int, torch.Tensor],
     completed: dict[int, Mapping[str, Any]],
 ) -> tuple[int, int]:
-    """Offload one sector of the second cut while keeping both sites local."""
+    """Resolve a local projection with a single global rank budget.
+
+    A singleton solves both sectors in order. With two ranks the second
+    cut is local to rank one. Both ranks agree on the fallback before
+    sending any block. The peer returns both factors and the spectrum
+    because it owns neither site.
+    """
     left = min(instruction.wires)
     k = order.numel() // 2
     owner = state.owner(left)
     here = state.rank == owner
-    assist = state.world_size == 2 and _assist_sector(k)
+    assist = state.world_size == 2
     peer = 1 - state.rank
     group = state.process_group
     driver = state.config.svd_driver
@@ -249,8 +251,9 @@ def _local_sector_work(
         pair = _contract_pair_matrix(
             ref, sites[left + 1], matrix, reverse=instruction.wires[0] > left
         )
-        side = "left" if left == k.bit_length() else "right"
-        blocks = parity_blocks(pair, order, compressed=side)
+        blocks = parity_blocks(
+            pair, order, compressed="left" if left == k.bit_length() else "right"
+        )
         del pair
     count = size = 0
     if assist:
@@ -281,7 +284,7 @@ def _local_sector_work(
         packet = even.new_empty(2 * k * k + k + 1)
         _known_shape_p2p(packet, peer=peer, sending=False, process_group=group)
         size += packet.nbytes
-        a, b, values = torch.split(packet, (k * k, k * k, k + 1))
+        a, b, values = torch.split(packet, [k * k, k * k, k + 1])
         a, b = a.view(k, k), b.view(k, k)
         t = values[:-1].real
         second = _DRIVERS[int(values[-1].real.item())]

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Literal
+
 import torch
 
 from .factorization import (
@@ -10,6 +12,7 @@ from .factorization import (
     _gram_eigh_projected_svd,
     _resolve_mps_factorization_driver,
 )
+from .rank_local import _contract_pair_matrix
 
 
 def parity_order(width: int, device: torch.device) -> torch.Tensor:
@@ -44,7 +47,24 @@ def parity_right_qr(
 
 
 def parity_blocks(
-    pair: torch.Tensor, order: torch.Tensor, *, compressed: str = ""
+    left: torch.Tensor,
+    right: torch.Tensor,
+    matrix: torch.Tensor,
+    order: torch.Tensor,
+    *,
+    reverse: bool,
+) -> tuple[torch.Tensor, torch.Tensor] | None:
+    """Return the two blocks when both physical bases have known parity."""
+    pair = _contract_pair_matrix(left, right, matrix, reverse=reverse)
+    blocks = ordered_parity_blocks(pair, order)
+    return None if blocks is None else blocks[:2]
+
+
+def ordered_parity_blocks(
+    pair: torch.Tensor,
+    order: torch.Tensor,
+    *,
+    compressed: Literal["left", "right", ""] = "",
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor] | None:
     """Infer the compressed axis from support, then prove both cross blocks zero."""
     n = order.numel()

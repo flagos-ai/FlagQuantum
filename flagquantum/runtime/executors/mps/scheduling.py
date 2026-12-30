@@ -111,17 +111,22 @@ def _center_projection_policy(
         or backend not in ("gloo", "nccl")
     ):
         return False, False
-    # Only the center can truncate. At that point each outer site
-    # presents its complete physical basis toward the central pair.
     half = cap.bit_length()
-    if tuple(map(len, ownership)) in ((half, half + 1), (2 * half + 1,)):
-        if names <= {"rz", "rxx", "ryy", "rzz"} and all(
-            left == i % (2 * half) for i, (_, left) in enumerate(cuts)
-        ):
-            return True, True
-    if tuple(map(len, ownership)) != (half, half):
-        return False, False
+    sizes = tuple(map(len, ownership))
     parity = names <= {"rz", "rxx", "ryy", "rzz"}
+    if sizes in ((half, half + 1), (2 * half + 1,)):
+        # Two adjacent cuts can truncate. The compressed side switches
+        # from right to left as the center advances across the middle site.
+        # At cap 128 the extra NCCL exchanges cost more than a dense solve.
+        eligible = (
+            parity
+            and (cap >= 256 or backend == "gloo")
+            and all(left == i % (2 * half) for i, (_, left) in enumerate(cuts))
+        )
+        return eligible, eligible
+    # At a single central cut both physical bases are complete.
+    if sizes != (half, half):
+        return False, False
     # Small NCCL exchanges can cost more than the saved solver work.
     sectors = parity and (cap >= 256 or backend == "gloo")
     if any(left != i % (2 * half - 1) for i, (_, left) in enumerate(cuts)):
