@@ -11,6 +11,7 @@ import torch
 
 from flagquantum.circuit import Circuit
 from flagquantum.core.operators.observable import Observable
+from flagquantum.simulation.mps.mpo import local_mpo, mpo_expectation
 from flagquantum.simulation.mps.state import MPSState
 from flagquantum.simulation.pauli import (
     infer_n_qubits_from_dense_state,
@@ -344,6 +345,24 @@ class Hamiltonian:
                     z_coefficients=z_coefficients,
                     zz_coefficients=zz_coefficients,
                 )
+            # Preserve coefficient broadcasting and gradients on the general path.
+            local_terms = []
+            for term in self.terms:
+                ops = term.ops
+                if (
+                    not isinstance(term.coefficient, (float, int))
+                    or any(q < 0 or q >= target.n_qubits for q, _ in ops)
+                    or len(ops) > 2
+                    or (len(ops) == 2 and ops[1][0] != ops[0][0] + 1)
+                ):
+                    break
+                local_terms.append((float(term.coefficient), ops))
+            else:
+                if len(local_terms) > 1:
+                    cores, offset = local_mpo(
+                        local_terms, target.n_qubits, target.tensors[0]
+                    )
+                    return mpo_expectation(target.tensors, cores) + offset
         if isinstance(target, TensorNetworkState):
             return target.expectation_hamiltonian(self)
         values = [term.expectation(target) for term in self.terms]

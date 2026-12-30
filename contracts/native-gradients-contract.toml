@@ -67,8 +67,8 @@ row_count = 7
 [[axis]]
 name = "svd_truncation_rule"
 meaning = "the backward rule a tensor-factorization split applies to its rank truncation"
-declared_in = "flagquantum/simulation/mps/factorization.py, flagquantum/simulation/mps/reverse.py"
-row_count = 3
+declared_in = "flagquantum/simulation/mps/factorization.py, flagquantum/simulation/mps/reverse.py, flagquantum/runtime/executors/mps/distribution.py"
+row_count = 4
 
 [[axis]]
 name = "field_passthrough"
@@ -119,6 +119,17 @@ axis = "field_passthrough"
 declared_by = "differentiable_support.build_support_matrix"
 value_source = "gradient_method"
 values = ["dynamic"]
+value_can_be_absent = false
+
+# The compact forward report accepts only non-differentiated splits.
+# Other rules retain their metadata through the lossless report path.
+[[declaration]]
+site = "flagquantum/runtime/executors/mps/distribution.py"
+field = "gradient_method"
+axis = "svd_truncation_rule"
+declared_by = "distribution._unpack_truncated"
+value_source = "'none'"
+values = ["none"]
 value_can_be_absent = false
 
 [[declaration]]
@@ -420,10 +431,10 @@ message = "unknown gradient method 'torch_reverse_mode_autograd'; expected one o
 trigger = "the benchmark table's name for the route the public API calls autograd"
 
 [reference]
-declaration_sites = 12
-declaration_files = 10
+declaration_sites = 13
+declaration_files = 11
 differentiation_route_rows = 7
-svd_truncation_rule_rows = 3
+svd_truncation_rule_rows = 4
 field_passthrough_rows = 2
 declared_differentiation_route_values = ["parameter_shift", "statevector_adjoint"]
 declared_svd_truncation_values = ["none", "projected_stop_subspace"]

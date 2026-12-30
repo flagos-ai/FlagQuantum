@@ -264,6 +264,56 @@ def run(
         torch.Size([1, 2])
     """
 
+    from .circuit import Circuit
+    from .core.ir.mixed import MixedCircuitIR
+
+    if isinstance(program_or_plan, Circuit) and outputs is not None:
+        from .core._register_outputs import bind_outputs
+
+        outputs = bind_outputs(program_or_plan, outputs)
+    if isinstance(program_or_plan, MixedCircuitIR):
+        program_or_plan = Circuit.from_ir(program_or_plan)
+    if isinstance(program_or_plan, Circuit) and program_or_plan._qudit is not None:
+        from .errors import CapabilityError
+        from .runtime._qudit import run_qudit
+
+        if any(
+            value is not None
+            for value in (
+                compiler,
+                target,
+                target_qubits,
+                name,
+                inputs,
+            )
+        ):
+            raise CapabilityError(
+                "Qudit execution supports local state simulation and tensor gate parameters only"
+            )
+        mixed = program_or_plan._qudit
+        if noise_model is not None:
+            from .runtime._qudit_noise import attach_noise
+            from .simulation.qudit import QuditCircuit
+
+            mixed = QuditCircuit.from_ir(
+                attach_noise(mixed.to_ir(program_or_plan._layout_specs()), noise_model)
+            )
+        return run_qudit(
+            mixed,
+            options=options,
+            outputs=outputs,
+            shots=shots,
+            initial_state=initial_state,
+        )
+
+    if options is not None:
+        from .runtime.qudit_options import QuditOptions
+
+        if isinstance(options, QuditOptions):
+            from .errors import CapabilityError
+
+            raise CapabilityError("QuditOptions requires a mixed-dimensional circuit")
+
     if inputs is not None:
         from .circuit import Circuit
         from .errors import CapabilityError
@@ -380,9 +430,15 @@ def run(
             for value in (compiler, target, target_qubits, shots, name)
         ):
             raise CapabilityError(
-                "native Ising execution has no remote or direct-shot route"
+                "Native plan execution has no remote or direct-shot route"
+                if isinstance(program_or_plan, ExecutionPlan)
+                else "native Ising execution has no remote or direct-shot route"
             )
         if isinstance(program_or_plan, ExecutionPlan):
+            if initial_state is not None and program_or_plan.schema_version == "2.0":
+                raise CapabilityError(
+                    "Mixed plans freeze the initial state. Run the circuit with initial_state instead."
+                )
             if outputs is not None:
                 raise TypeError("outputs must be None when executing an ExecutionPlan")
             if inputs is not None:
@@ -949,7 +1005,32 @@ def plan(
         'statevector'
     """
 
+    from .circuit import Circuit
+    from .core.ir.mixed import MixedCircuitIR
     from .core.ising import IsingBraidProgram
+
+    if isinstance(program, Circuit) and outputs is not None:
+        from .core._register_outputs import bind_outputs
+
+        outputs = bind_outputs(program, outputs)
+    if isinstance(program, Circuit) and program._qudit is not None:
+        program = program.to_ir()
+    if isinstance(program, MixedCircuitIR):
+        from .runtime._qudit_plan import plan_qudit
+
+        if noise_model is not None:
+            from .runtime._qudit_noise import attach_noise
+
+            program = attach_noise(program, noise_model)
+        return plan_qudit(program, options, outputs)
+
+    if options is not None:
+        from .runtime.qudit_options import QuditOptions
+
+        if isinstance(options, QuditOptions):
+            from .errors import CapabilityError
+
+            raise CapabilityError("QuditOptions requires a mixed-dimensional circuit")
 
     if isinstance(program, IsingBraidProgram):
         if noise_model is not None:

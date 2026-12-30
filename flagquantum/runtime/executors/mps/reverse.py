@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping, Sequence
+from itertools import groupby
 from typing import Any
 
 import torch
@@ -13,7 +14,10 @@ from flagquantum.core.ir.circuit import Instruction, ensure_circuit_ir
 from flagquantum.runtime.distributed import placement as _placement
 from flagquantum.runtime.distributed.scope_state import _resolve_process_group
 
+from ....simulation import matrices
 from ....simulation.mps.rank_local import tensor_nbytes
+from ....simulation.mps.site_kernels import site_kernel_cache_policy
+from .metadata_transport import _collective_device
 from .records import (
     MPSReverseCheckpointPolicy,
     MPSReverseContractError,
@@ -21,15 +25,19 @@ from .records import (
     MPSReverseTapeRecord,
     ReverseCheckpointBudget,
     TorchDistributedMPSGradientResult,
+    _StaticTapeCache,
 )
 from .reverse_observables import (
     SiteShardedZZScanResult,
+    _standard_identity,
     mps_expectation_and_adjoints,
     mps_heisenberg_energy_and_adjoints,
     parse_mps_heisenberg_terms,
     parse_mps_z_zz_terms,
 )
 from .reverse_planning import (
+    _gradient_scatter_width,
+    _local_gradient_buckets,
     build_mps_gradient_ownership,
     build_mps_parameter_layout,
     cached_mps_gradient_buckets,
@@ -39,7 +47,7 @@ from .reverse_planning import (
 )
 from .reverse_replay import build_mps_reverse_backward
 from .reverse_tape import ReverseTapeBuilder, _ReversePayload
-from .reverse_transport import ReverseLayerHaloPrefetch, _ReverseRecordMetadata
+from .reverse_transport import ReverseLayerHaloPrefetch, prefer_ordered_cuda_layers
 from .reverse_z_observables import (
     mps_multi_observable_mse_and_adjoints,
     site_sharded_z_zz_objective_pipeline,
@@ -51,6 +59,19 @@ from .state import (
 )
 
 _LayerHaloPrefetch = ReverseLayerHaloPrefetch
+
+
+def _has_repeated_cpu_sites(state: RankOwnedMPSState) -> bool:
+    """Count only runs long enough to reuse the CPU matrix operands."""
+    owned = state.ownership[state.rank]
+    shared = 0
+    sites = (state.local_tensors[q] for q in owned)
+    for _, run in groupby(sites, key=id):
+        first = next(run)
+        count = 1 + sum(1 for _ in run)
+        if count >= 8 and first.shape[1] == first.shape[3] and first.is_contiguous():
+            shared += count
+    return 4 * shared >= 3 * len(owned)
 
 
 def _validate_reverse_request(
@@ -114,6 +135,11 @@ def _evaluate_reverse_objective(
     observable_terms: Sequence[tuple[Mapping[int, str], torch.Tensor | float]] | None,
     hamiltonian_terms: Sequence[tuple[Mapping[int, str], torch.Tensor | float]] | None,
     compile_observables: bool,
+    fields_only: bool,
+    initial_zero_product: bool,
+    shared_tape: bool,
+    active_ranks: bytearray | None,
+    batch_parts: int,
 ) -> tuple[torch.Tensor, dict[int, torch.Tensor], str]:
     if hamiltonian_terms is not None:
         coefficients = parse_mps_heisenberg_terms(state, hamiltonian_terms)
@@ -122,14 +148,31 @@ def _evaluate_reverse_objective(
                 "hamiltonian_terms currently supports Z fields and adjacent "
                 "XX, YY, or ZZ couplings"
             )
-        value, adjoints = mps_heisenberg_energy_and_adjoints(state, coefficients)
-        return value, adjoints, "heisenberg_mpo_five_channel_scan"
+        value, adjoints = mps_heisenberg_energy_and_adjoints(
+            state,
+            coefficients,
+            fields_only=fields_only,
+            adjoint_qubits={q for record in tape.records for q in record.wires},
+            _shared_requests=shared_tape,
+        )
+        execution = (
+            "z_field_two_channel_scan"
+            if fields_only
+            else "heisenberg_mpo_five_channel_scan"
+        )
+        return value, adjoints, execution
     if observable_terms is None:
         adjoint_wires = {wire for record in tape.records for wire in record.wires}
         value, adjoints = mps_expectation_and_adjoints(
             state,
             observable or {0: "z"},
             adjoint_qubits=tuple(adjoint_wires),
+            # The tape includes canonicalization pairs as well as gates.
+            # Only sites absent from every record retain their initial state.
+            _untouched_zero=initial_zero_product,
+            _shared_requests=shared_tape,
+            _active_ranks=active_ranks,
+            _batch_parts=batch_parts,
         )
         return value, adjoints, "single_observable_scan"
     fused = parse_mps_z_zz_terms(state, observable_terms) is not None
@@ -138,6 +181,90 @@ def _evaluate_reverse_objective(
     )
     execution = "fused_z_zz_channel_scan" if fused else "single_observable_scan"
     return value, adjoints, execution
+
+
+def _forward_checkpoint_bound(
+    instructions: Sequence[Instruction],
+    state: RankOwnedMPSState,
+    initial_shapes: Mapping[int, tuple[int, int, int, int]],
+    limit: int,
+    *,
+    save_factorizations: bool,
+) -> int | None:
+    """Bound local reservations without predicting the realized SVD ranks."""
+    cap = state.config.max_bond
+    if cap is not None and cap < 1:
+        return None
+    # Only touched sites need an updated bound. The original shapes can
+    # exceed the cap until a split actually replaces their shared bond.
+    shapes: dict[int, tuple[int, int, int, int]] = {}
+    size = next(iter(state.local_tensors.values())).element_size()
+    total = 0
+    for instruction in instructions:
+        sites = instruction.wires
+        if len(sites) == 1:
+            q = int(sites[0])
+            if q in state.local_tensors:
+                total += math.prod(shapes.get(q, initial_shapes[q])) * size
+        elif len(sites) == 2 and sites[1] == sites[0] + 1:
+            q = int(sites[0])
+            left = shapes.get(q, initial_shapes[q])
+            right = shapes.get(q + 1, initial_shapes[q + 1])
+            batch, rows, cols = state.bsz, 2 * left[1], 2 * right[3]
+            if q in state.local_tensors:
+                total += size * (math.prod(left) + math.prod(right))
+                if save_factorizations:
+                    total += size * 4 * batch * rows * cols
+            # The retained rank cannot exceed either matrix dimension or
+            # the cap. A positive cutoff can only reduce it further.
+            bond = min(rows, cols) if cap is None else min(rows, cols, cap)
+            shapes[q] = (batch, left[1], 2, bond)
+            shapes[q + 1] = (batch, bond, 2, right[3])
+        else:
+            return None
+        if total > limit:
+            return None
+    return total
+
+
+def _rotation_dirty_bonds(
+    instructions: Sequence[Instruction],
+    records: Sequence[MPSReverseTapeRecord],
+    n_sites: int,
+) -> set[int] | None:
+    """Track sites whose left isometry is unproven after exact rotations.
+
+    Two left isometries form an isometry from the right bond to the
+    left and both physical legs. A unitary on the physical legs preserves
+    it. When rows <= columns, the exact differentiable split is (I, pair),
+    so the first site is an identity and the second is that same isometry.
+    The final site need not be normalized for this argument.
+    """
+    uncertain: set[int] = set()
+    for gate, record in zip(instructions, records, strict=True):
+        if (
+            gate.name not in {"rx", "ry", "rz", "rxx", "ryy", "rzz"}
+            or gate.matrix is not None
+            or matrices.gate_entry(gate.name)
+            is not getattr(matrices, gate.name + "_mat")
+        ):
+            return None
+        if record.kind == "one_site":
+            continue
+        left, right = record.wires
+        if right != left + 1 or record.factorization_method != "qr":
+            return None
+        left_shape, right_shape = record.input_shapes
+        if left_shape[1] <= right_shape[3]:
+            if left in uncertain and right < n_sites - 1:
+                uncertain.add(right)
+            uncertain.discard(left)
+        else:
+            # The complementary (pair, I) split gives no such guarantee.
+            uncertain.add(left)
+            if right < n_sites - 1:
+                uncertain.add(right)
+    return uncertain
 
 
 def execute_torch_distributed_mps_reverse(
@@ -173,6 +300,8 @@ def execute_torch_distributed_mps_reverse(
     canonicalization_policy: str = "dirty",
     svd_driver: str | None = "gesvd",
     process_group: Any | None = None,
+    _tape_cache: _StaticTapeCache | None = None,
+    _owner_local_gradients: bool = False,
 ) -> TorchDistributedMPSGradientResult:
     """Build an explicit rank-owned tape; call ``result.backward()`` on all ranks."""
 
@@ -203,6 +332,8 @@ def execute_torch_distributed_mps_reverse(
     parameters, instruction_parameter_indices = build_mps_parameter_layout(ir)
     initialization = initialize_reverse_mps_state(
         ir,
+        _share_readonly_runs=True,
+        _initial_shapes=_tape_cache.initial_shapes if _tape_cache is not None else None,
         rank=rank,
         world_size=world,
         device=device,
@@ -227,6 +358,34 @@ def execute_torch_distributed_mps_reverse(
     bsz = initialization.batch_size
     resolved_device = initialization.device
     resolved_dtype = initialization.dtype
+    # Plan from globally reconciled initial shapes before any gate updates.
+    # Leave at least two samples per slice to retain batched matrix products.
+    batch_parts = 1
+    check_reuse = False
+    if (
+        world >= 4
+        and bsz >= 4
+        and resolved_device.type == "cpu"
+        and initial_mps_tensors is not None
+        and all(len(shard) >= 128 for shard in state.ownership)
+    ):
+        smallest_midpoint = min(
+            global_shapes[shard[len(shard) // 2]][1] for shard in state.ownership
+        )
+        # More slices shorten the wait for a large first transfer. Equal
+        # widths let successive messages reuse their shape descriptor.
+        if smallest_midpoint >= 32 and bsz >= 16 and bsz % 8 == 0:
+            batch_parts = 8
+        elif smallest_midpoint >= 16:
+            batch_parts = min(4, bsz // 2, world // 2)
+            # For two ranks per half, require long shards and enough
+            # samples to retain batched products on every slice.
+            check_reuse = (
+                world == 4
+                and bsz >= 16
+                and bsz % 8 == 0
+                and all(len(shard) >= 256 for shard in state.ownership)
+            )
     records: list[MPSReverseTapeRecord] = []
     payloads: dict[int, _ReversePayload] = {}
     checkpoint_budget = ReverseCheckpointBudget(policy, resolved_device)
@@ -243,7 +402,6 @@ def execute_torch_distributed_mps_reverse(
     precomputed_factorizations: dict[
         int, tuple[torch.Tensor, torch.Tensor, torch.Tensor]
     ] = {}
-    precomputed_layer_metadata: dict[int, _ReverseRecordMetadata] = {}
     prefetched_rxx_indices: set[int] = set()
     prefetched_rxx_halos: dict[int, torch.Tensor] = {}
     reserved_ry: set[int] = set()
@@ -275,30 +433,138 @@ def execute_torch_distributed_mps_reverse(
         precomputed_ry=precomputed_ry,
         precomputed_rxx=precomputed_rxx,
         precomputed_factorizations=precomputed_factorizations,
-        precomputed_layer_metadata=precomputed_layer_metadata,
         prefetched_rxx_indices=prefetched_rxx_indices,
         prefetched_rxx_halos=prefetched_rxx_halos,
     )
+    # A direct reverse call also pays for each checkpoint vote. A run
+    # of only single-site gates already reserves once, without a dry run.
+    if policy.max_saved_factorization_bytes is None and (
+        _tape_cache is not None
+        or (
+            world > 1
+            and len(ir.instructions) > 1
+            and any(len(op.wires) == 2 for op in ir.instructions)
+        )
+    ):
+        # Vote even when a local placement hint declines the fast path.
+        bound = None
+        if not prefer_ordered_cuda_layers(resolved_device, world):
+            bound = _forward_checkpoint_bound(
+                ir.instructions,
+                state,
+                global_shapes,
+                policy.max_saved_bytes,
+                save_factorizations=save_exact_factorizations,
+            )
+        checkpoint_budget.preflight_forward(bound)
+    # A bound on storage does not make the realized split records static.
+    if gradient_policy != "exact" or max_bond is not None or cutoff != 0:
+        _tape_cache = None
+    if _tape_cache is not None:
+        builder.previous_records = _tape_cache.records
     for instruction_index, instruction in enumerate(ir.instructions):
         builder.record(instruction_index, instruction)
+    checkpoint_budget.finish_forward()
 
     # A two-site split already returns a valid MPS factorization and its VJP is
     # recorded explicitly.  A full-chain QR sweep is therefore optional when
     # the supplied initial state is certified left-canonical; expectation and
     # reverse contractions do not require the final state to remain canonical.
+    keep_exact_gauge = False
+    if (
+        canonicalization_policy == "dirty"
+        and dirty_bonds
+        and initial_mps_canonical
+        and (initial_mps_tensors is not None or initial_bond_dimension == 1)
+        and gradient_policy == "exact"
+        and cutoff <= 0
+        and policy.max_saved_factorization_bytes is None
+        and (
+            not compile_site_kernels
+            or (initial_mps_tensors is None and max_bond is None)
+        )
+    ):
+        tracked = _rotation_dirty_bonds(ir.instructions, records, ir.n_wires)
+        # Compiled buckets change the contraction, but the uncapped pair
+        # still uses the same exact split. Elide the compiled sweep only
+        # when every internal left isometry is proven.
+        if tracked is not None and (not compile_site_kernels or not tracked):
+            dirty_bonds = tracked
+            # The scans contract both environments and accept the exact
+            # split gauge. Differentiating a redundant final QR through
+            # nearly dependent columns can corrupt small angle gradients.
+            if tracked and initial_mps_tensors is None and max_bond is None:
+                keep_exact_gauge = hamiltonian_terms is not None
+                if world > 1:
+                    # Agree before peers enter different QR exchanges.
+                    votes = torch.tensor(
+                        int(keep_exact_gauge),
+                        dtype=torch.int32,
+                        device=_collective_device(group),
+                    )
+                    dist.all_reduce(votes, group=group)
+                    if int(votes.item()) not in (0, world):
+                        raise MPSReverseContractError(
+                            "distributed MPS reverse tape mismatch in Hamiltonian scan"
+                        )
     dirty_bonds_before_canonicalization = tuple(sorted(dirty_bonds))
-    canonical_wires = plan_mps_canonicalization_bonds(
-        ir.n_wires, dirty_bonds_before_canonicalization, canonicalization_policy
+    canonical_wires = (
+        ()
+        if keep_exact_gauge
+        else plan_mps_canonicalization_bonds(
+            ir.n_wires, dirty_bonds_before_canonicalization, canonicalization_policy
+        )
     )
-    for left_wire in canonical_wires:
-        builder.canonicalize_bond(left_wire)
+    builder.canonicalize(canonical_wires)
 
-    tape = MPSReverseTape.build(
+    build_tape = MPSReverseTape.build if _tape_cache is None else _tape_cache.build
+    tape = build_tape(
         records,
         saved_tensor_bytes=checkpoint_budget.saved_bytes,
         checkpoint_policy=policy,
     )
-    tape.validate_distributed(identity_override=tape_identity_override)
+    # Agree on the environment shape before exchanging any objective tensors.
+    # Use term structure so CUDA coefficients never need a host read.
+    fields_only = bool(hamiltonian_terms) and all(
+        len(ops) == 1 and str(next(iter(ops.values()))).lower() == "z"
+        for ops, _ in hamiltonian_terms or ()
+    )
+    # The internal field tag still validates the full tape. Explicit
+    # overrides must agree on using the conservative return schedule,
+    # even when an override happens to match the actual tape digest.
+    shared_tape = tape_identity_override is None
+    if hamiltonian_terms is not None and not shared_tape:
+        tape_identity_override = f"override:{tape_identity_override or tape.identity}"
+    if fields_only:
+        tape_identity_override = f"z-field:{tape_identity_override or tape.identity}"
+    # Append one byte to the existing agreement. Decide the row width
+    # from group size alone, even if a peer has a mismatched tape.
+    active_ranks = None
+    if check_reuse:
+        # Supplied states never skip a rank. Reuse the activity byte to
+        # require substantial reuse everywhere after the local gate updates.
+        reuse_votes = tape._validate_with_activity(
+            tape_identity_override, _has_repeated_cpu_sites(state)
+        )
+        if reuse_votes is not None and all(reuse_votes):
+            batch_parts = 4
+    elif world >= 4:
+        local_ops = observable or {0: "z"}
+        idle = (
+            initial_mps_tensors is None
+            and initial_bond_dimension == 1
+            and tape_identity_override is None
+            and hamiltonian_terms is None
+            and observable_terms is None
+            and len(tape.records) < world
+            and type(local_ops) is dict
+            and not any(q in local_tensors for q in local_ops)
+            and not any(q in local_tensors for r in tape.records for q in r.wires)
+            and _standard_identity(matrices.gate_entry("i"))
+        )
+        active_ranks = tape._validate_with_activity(tape_identity_override, not idle)
+    else:
+        tape.validate_distributed(identity_override=tape_identity_override)
     discarded = sum(record.discarded_weight for record in tape.records)
     if gradient_policy == "exact" and discarded > 0:
         raise MPSReverseContractError(
@@ -321,6 +587,12 @@ def execute_torch_distributed_mps_reverse(
         observable_terms=observable_terms,
         hamiltonian_terms=hamiltonian_terms,
         compile_observables=compile_observables,
+        fields_only=fields_only,
+        shared_tape=shared_tape,
+        active_ranks=active_ranks,
+        batch_parts=batch_parts,
+        initial_zero_product=initial_mps_tensors is None
+        and initial_bond_dimension == 1,
     )
     # The adjoint side of the tape is what the reverse pass replays here: every
     # record this rank computes keeps its own input operands so the VJP can be
@@ -340,8 +612,23 @@ def execute_torch_distributed_mps_reverse(
         world_size=world,
         optimizer_owner_ranks=gradient_owner_ranks,
     )
+    # A finite optional pool can select only a subset of the QR checkpoints.
+    # In that case keep the individual rematerialization decisions intact.
+    pair_element_limit = 0
+    if save_exact_factorizations and policy.max_saved_factorization_bytes is None:
+        pair_element_limit = (
+            min(site_kernel_cache_policy().max_accounted_input_bytes, 16 * 1024 * 1024)
+            // element_bytes
+        )
     reverse_segments, reverse_segment_cache_hit = cached_mps_reverse_segments(
-        tape, fuse_owner_local=fuse_local_reverse
+        tape,
+        fuse_owner_local=fuse_local_reverse,
+        pair_element_limit=pair_element_limit,
+        site_element_limit=(
+            pair_element_limit
+            if gradient_policy == "exact" and not compile_site_kernels
+            else 0
+        ),
     )
     fused_segment_count = sum(len(segment) > 1 for segment in reverse_segments)
     reverse_autograd_calls = sum(
@@ -350,13 +637,53 @@ def execute_torch_distributed_mps_reverse(
     gradient_buckets, gradient_bucket_cache_hit = cached_mps_gradient_buckets(
         parameters, gradient_owner_ranks, max_bucket_bytes=gradient_bucket_bytes
     )
-    gradient_bucket_payload_bytes = sum(
+    bucket_sizes = tuple(
         sum(end - start for _, start, end in pieces)
         * torch.empty((), dtype=dtype).element_size()
         for dtype, _, pieces in gradient_buckets
     )
 
+    gradient_bucket_payload_bytes = sum(bucket_sizes)
+    scatter_width = (
+        _gradient_scatter_width(
+            parameters,
+            gradient_buckets,
+            ownership_records,
+            world_size=world,
+            max_bucket_bytes=gradient_bucket_bytes,
+            backend=str(dist.get_backend(group)),
+        )
+        if len(gradient_buckets) == world and world > 1
+        else 0
+    )
+
+    zero_gradients = (
+        _tape_cache.zero_gradients if _tape_cache is not None else frozenset()
+    )
+    local_buckets = _local_gradient_buckets(
+        gradient_buckets,
+        zero_gradients,
+        scatter_width,
+        (
+            ownership_records
+            if _owner_local_gradients and shared_tape and world > 1
+            else ()
+        ),
+    )
+    if local_buckets:
+        scatter_width = 0
+    # A fused segment may straddle two disjoint layers. In that case
+    # start or finish at the cut itself, never across a layer dependency.
+    cut_windows: dict[int, tuple[int, tuple[MPSReverseTapeRecord, ...]]] = {}
+    if builder.cut_layers:
+        starts = {segment[0].forward_sequence for segment in reverse_segments}
+        for low, high, indices in builder.cut_layers:
+            begin = high if high in starts else max(indices)
+            end = low if low == 0 or low - 1 in starts else min(indices)
+            cut_windows[begin] = (end, tuple(tape.records[i] for i in indices))
     backward = build_mps_reverse_backward(
+        zero_gradients=zero_gradients,
+        local_buckets=local_buckets,
         state=state,
         payloads=payloads,
         payload_factory=_ReversePayload,
@@ -364,7 +691,9 @@ def execute_torch_distributed_mps_reverse(
         adjoints=adjoints,
         local_tensors=local_tensors,
         reverse_segments=reverse_segments,
+        cut_windows=cut_windows,
         gradient_buckets=gradient_buckets,
+        scatter_width=scatter_width,
         rank=rank,
         batch_size=bsz,
         device=resolved_device,
@@ -398,8 +727,15 @@ def execute_torch_distributed_mps_reverse(
         fused_reverse_segments=fused_segment_count,
         reverse_autograd_grad_invocations=reverse_autograd_calls,
         reverse_python_dispatches=len(reverse_segments),
-        gradient_collective_count=len(gradient_buckets),
-        gradient_collective_bytes=gradient_bucket_payload_bytes,
+        gradient_collective_count=(
+            1 if scatter_width else len(gradient_buckets) - len(local_buckets)
+        ),
+        gradient_collective_bytes=(
+            scatter_width * world * parameters[0].element_size()
+            if scatter_width
+            else gradient_bucket_payload_bytes
+            - sum(bucket_sizes[i] for i in local_buckets)
+        ),
         gradient_bucket_count=len(gradient_buckets),
         gradient_bucket_fill_ratio=(
             gradient_bucket_payload_bytes

@@ -68,6 +68,7 @@ def test_reserved_pair_restores_exact_source_and_reruns_the_same_artifact(
         GIT_CONFIG_NOSYSTEM="1",
         GIT_CONFIG_GLOBAL=os.devnull,
         RUNNER_TEMP=str(temporary),
+        TRAINING_PROFILE="exact",
         GITHUB_RUN_ID="123",
         GITHUB_RUN_ATTEMPT="1",
         GITHUB_OUTPUT=str(temporary / "output"),
@@ -92,6 +93,7 @@ def test_reserved_pair_restores_exact_source_and_reruns_the_same_artifact(
         ("config", "user.email", "liuwei.chem.phys@gmail.com"),
     ):
         run(["git", *args], source)
+    run(["git", "commit", "--allow-empty", "-m", "unpacked ancestor"], source)
     (source / "workload.txt").write_text("frozen circuit\n")
     (source / "binary.dat").write_bytes(bytes(range(256)))
     run(["git", "add", "."], source)
@@ -108,10 +110,61 @@ def test_reserved_pair_restores_exact_source_and_reruns_the_same_artifact(
         assert (restored / "binary.dat").read_bytes() == bytes(range(256))
         assert (restored / "workload.txt").read_text() == "frozen circuit\n"
         (restored / "workload.txt").write_text("dirty\n")
+    # A new campaign reuses a detached checkout. Its previous HEAD has
+    # parents absent from both of the single-revision source packs.
+    (source / "workload.txt").write_text("next circuit\n")
+    run(["git", "commit", "-am", "next"], source)
+    env["GITHUB_SHA"] = run(["git", "rev-parse", "HEAD"], source).stdout.strip()
+    env["RUNNER_TEMP"] = str(tmp_path / "next-artifact")
+    Path(env["RUNNER_TEMP"]).mkdir()
+    run(["bash", "-eo", "pipefail", "-c", pack], source)
+    shallow = restored / ".git" / "shallow"
+    if inherited_index:
+        # Simulate a previous interrupted restore losing the old boundary.
+        shallow.write_text("")
+    run(["bash", "-eo", "pipefail", "-c", restore], target)
+    assert sorted(shallow.read_text().splitlines()) == sorted([sha, env["GITHUB_SHA"]])
+    assert (
+        run(["git", "rev-parse", "HEAD"], restored).stdout.strip() == env["GITHUB_SHA"]
+    )
+    assert (restored / "workload.txt").read_text() == "next circuit\n"
+    assert not run(["git", "status", "--porcelain"], restored).stdout
+    temporary = Path(env["RUNNER_TEMP"])
     (temporary / "mps-source/source.sha").write_text("0" * 40 + "\n")
     assert (
         run(["bash", "-eo", "pipefail", "-c", restore], target, False).returncode != 0
     )
+    # A fresh consumer must recover both trees from the paired artifact alone.
+    env.update(TRAINING_PROFILE="exact-paired", PAIRED_CONTROL=sha)
+    env["RUNNER_TEMP"] = str(tmp_path / "paired-artifact")
+    Path(env["RUNNER_TEMP"]).mkdir()
+    run(["bash", "-eo", "pipefail", "-c", pack], source)
+    fresh = tmp_path / "fresh"
+    fresh.mkdir()
+    run(["bash", "-eo", "pipefail", "-c", restore], fresh)
+    paired = fresh / "capacity-series-source"
+    for revision, expected in [
+        (sha, "frozen circuit"),
+        (env["GITHUB_SHA"], "next circuit"),
+    ]:
+        assert (
+            run(["git", "show", revision + ":workload.txt"], paired).stdout.strip()
+            == expected
+        )
+        assert (
+            "workload.txt"
+            in run(
+                ["git", "rev-list", "--objects", "--no-walk", revision], paired
+            ).stdout
+        )
+
+    for invalid in ("HEAD~1", env["GITHUB_SHA"], "f" * 40):
+        env["RUNNER_TEMP"] = str(tmp_path / ("reject-" + invalid))
+        Path(env["RUNNER_TEMP"]).mkdir()
+        env["PAIRED_CONTROL"] = invalid
+        assert (
+            run(["bash", "-eo", "pipefail", "-c", pack], source, False).returncode != 0
+        )
     if inherited_index:
         assert runner_index.read_bytes() == index_bytes
 
@@ -178,3 +231,195 @@ def test_cleanup_of_an_exited_worker_is_idempotent(
     series.stop_worker(pid_file)
     series.stop_worker(pid_file)
     assert not pid_file.exists()
+
+
+@pytest.mark.parametrize("matches", [True, False])
+def test_staging_checks_revision_before_compilation(tmp_path, monkeypatch, matches):
+    calls = []
+    revision = "a" * 40
+
+    def run(command, *, cwd=None, timeout=60):
+        calls.append((command, cwd, timeout))
+        if command[:2] == ["git", "rev-parse"]:
+            return revision if matches else "b" * 40
+        return ""
+
+    monkeypatch.setattr(series, "_run", run)
+    if matches:
+        series._checkout_staged_source(tmp_path, revision)
+        assert "compileall" in calls[-1][0] and calls[-1][2] == 600
+    else:
+        with pytest.raises(RuntimeError, match="revision mismatch"):
+            series._checkout_staged_source(tmp_path, revision)
+        assert len(calls) == 2
+    assert calls[0][0][-3:] == ["checkout", "--detach", revision]
+    assert calls[0][1:] == (tmp_path, 600)
+    assert calls[1] == (["git", "rev-parse", "HEAD"], tmp_path, 60)
+
+
+def test_staged_benchmark_import_does_not_require_an_editable_install(tmp_path):
+    import sys
+
+    root = Path(__file__).resolve().parents[2]
+    completed = subprocess.run(
+        [
+            sys.executable,
+            "-S",
+            "-c",
+            "from flagquantum_benchmarks import contract; print(contract.__file__)",
+        ],
+        cwd=tmp_path,
+        env=dict(os.environ, PYTHONPATH=series._worker_pythonpath(root)),
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=20,
+    )
+    assert (
+        Path(completed.stdout.strip()).resolve()
+        == root / "benchmarks/src/flagquantum_benchmarks/contract.py"
+    )
+
+
+def test_paired_campaign_counterbalances_each_world_and_isolates_output() -> None:
+    ordinary = list(series._campaign_points(False))
+    paired = list(series._campaign_points(True))
+    assert paired[0] == ordinary[0] == (16, True, "")
+    worlds = (1, 2, 4, 8, 16)
+    assert ordinary[1:] == [(world, False, "") for world in worlds]
+    assert paired[1:] == [
+        (world, False, case)
+        for world in worlds
+        for case in ("control-1", "candidate-1", "candidate-2", "control-2")
+    ]
+
+
+def test_paired_identity_binds_rank_order_and_recovery(tmp_path: Path) -> None:
+    path = tmp_path / "world-2.json"
+    source = {"code_version": "a" * 40, "dirty": False}
+    ranks = [{"device_uuid": "first"}, {"device_uuid": "second"}]
+    point = dict(
+        source=source,
+        status="completed",
+        recovery_passed=True,
+        world_size=2,
+        ranks=ranks,
+        torch="torch",
+        cuda_runtime="cuda",
+        protocol_canonical_sha256="workload",
+    )
+
+    def read() -> tuple[str, ...]:
+        path.write_text(json.dumps(point))
+        return series._paired_identity(path, "a" * 40, 2)
+
+    identity = read()
+    ranks.reverse()
+    assert read() != identity
+    for bad in (
+        {"recovery_passed": False},
+        {"world_size": 1},
+        {"source": dict(source, dirty=True)},
+        {"source": dict(source, code_version="b" * 40)},
+        {"ranks": [ranks[0]] * 2},
+    ):
+        original = point.copy()
+        point.update(bad)
+        with pytest.raises(ValueError, match="invalid paired"):
+            read()
+        point = original
+
+
+@pytest.mark.parametrize("world", [1, 2, 4, 8, 16])
+def test_forward_series_preserves_frozen_runner_and_transport_check(world: int) -> None:
+    source, output = Path("/nfs/fq-mps-capacity-test"), Path("/nfs/test-out")
+    for node in range(2 if world == 16 else 1):
+        args = (world, node, source, output, "10.1.15.172", 29640)
+        cmd = series.point_command(*args, forward_series=True)
+        assert cmd[-3:] == [
+            str(source / "benchmarks/mps_forward_strong_scaling.py"),
+            "--output",
+            str(output / f"world-{world}.json"),
+        ]
+        assert cmd[cmd.index("--node-rank") + 1] == str(node)
+        assert series.point_command(
+            *args, forward_series=True, transport_check=True
+        ) == series.point_command(*args, transport_check=True)
+
+
+@pytest.mark.parametrize("field,value", [("memory_mib", "257"), ("utilization", "1")])
+def test_busy_pair_is_rechecked_before_launch(
+    monkeypatch: pytest.MonkeyPatch, field: str, value: str
+) -> None:
+    idle = [{"memory_mib": "256", "utilization": "0"} for _ in range(8)]
+    busy = [*idle[:-1], {**idle[-1], field: value}]
+    clock = [0.0]
+
+    def inventory(peer: str | None = None) -> list[dict[str, str]]:
+        return busy if peer and clock[0] < 60 else idle
+
+    def sleep(seconds: float) -> None:
+        clock[0] += seconds
+
+    monkeypatch.setattr(series, "_inventory", inventory)
+    monkeypatch.setattr(series.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(series.time, "sleep", sleep)
+    with pytest.raises(SystemExit, match="sixteen idle"):
+        series._idle_pair("peer", wait_seconds=0)
+    with pytest.raises(SystemExit, match="sixteen idle"):
+        series._idle_pair("peer", wait_seconds=5)
+    assert clock == [5.0]
+    assert series._idle_pair("peer", wait_seconds=300) == [idle, idle]
+    assert clock == [65.0]
+    monkeypatch.setattr(series, "_inventory", lambda peer=None: idle[:-1])
+    with pytest.raises(SystemExit, match="eight GPUs per host"):
+        series._idle_pair("peer", wait_seconds=300)
+    assert clock == [65.0]
+
+
+def test_forward_install_is_confined_to_temporary_interpreter(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from unittest.mock import patch
+
+    monkeypatch.setenv("FORWARD_WHEELS", "/example/wheels")
+    with patch.object(series.subprocess, "run") as run:
+        with series._comparison_python() as python:
+            folder = Path(python).parent.parent
+            assert folder.is_dir()
+            create, install = run.call_args_list
+            assert create.args[0] == [
+                series.sys.executable,
+                "-m",
+                "venv",
+                "--system-site-packages",
+                str(folder),
+            ]
+            assert install.args[0][:4] == [python, "-m", "pip", "install"]
+            assert "--only-binary=:all:" in install.args[0]
+            assert install.args[0][-1] == "cuquantum-python-cu13==26.12.0"
+            assert create.kwargs["check"] and install.kwargs["check"]
+            assert install.args[0][-4:-1] == [
+                "--no-index",
+                "--find-links",
+                "/example/wheels",
+            ]
+        assert not folder.exists()
+
+
+def test_comparison_timeout_keeps_completed_points_and_fails(tmp_path: Path) -> None:
+    import hashlib
+
+    point = tmp_path / "world-16.json"
+    point.write_bytes(b"{}")
+    digest = tmp_path / "raw-digests.json"
+    digest.write_text("stale")
+    with (
+        pytest.raises(subprocess.TimeoutExpired),
+        series._record_digests(tmp_path, "revision"),
+    ):
+        raise subprocess.TimeoutExpired(["pip"], 2700)
+    assert json.loads(digest.read_text()) == {
+        "commit": "revision",
+        "sha256": {point.name: hashlib.sha256(point.read_bytes()).hexdigest()},
+    }

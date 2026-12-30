@@ -6,7 +6,7 @@ from typing import Protocol
 
 import torch
 
-from .transport import _recv_tensor_p2p, _send_tensor_p2p
+from .transport import _known_shape_p2p, _recv_tensor_p2p, _send_tensor_p2p
 
 TORCH_DISTRIBUTED_P2P_PRIMITIVE = "torch.distributed_point_to_point"
 
@@ -68,6 +68,84 @@ class TorchDistributedMPSTensorTransport:
             reference=reference,
             process_group=self.process_group,
         )
+
+
+class _CappedGateTransport(TorchDistributedMPSTensorTransport):
+    """Track the bond dimensions of an ordered zero-cutoff circuit."""
+
+    def __init__(
+        self, rank: int, process_group: object | None, sites: int, batch: int, cap: int
+    ) -> None:
+        super().__init__(process_group)
+        self.rank = rank
+        self.batch = batch
+        self.cap = cap
+        self.dimensions = [1] * (sites + 1)
+        self.before = self.after = (batch, 1, 2, 1)
+
+    def advance(self, left: int, *, boundary: bool) -> None:
+        # All ranks replay the cuts, even for local gates elsewhere. Migration
+        # changes ownership but leaves this site-indexed dimension table intact.
+        dims = self.dimensions
+        right = dims[left + 2]
+        inner = min(self.cap, 2 * min(dims[left], right))
+        if boundary:
+            self.before = (self.batch, dims[left + 1], 2, right)
+            self.after = (self.batch, inner, 2, right)
+        dims[left + 1] = inner
+
+    def send(self, tensor: torch.Tensor, *, dst: int) -> None:
+        # The right owner sends the original site and receives its update.
+        expected = self.before if dst < self.rank else self.after
+        if tuple(tensor.shape) != expected:
+            raise RuntimeError(
+                f"expected MPS site {expected}, got {tuple(tensor.shape)}"
+            )
+        _known_shape_p2p(
+            tensor.contiguous(),
+            peer=dst,
+            sending=True,
+            process_group=self.process_group,
+        )
+
+    def receive(self, *, src: int, reference: torch.Tensor) -> torch.Tensor:
+        site = reference.new_empty(self.before if src > self.rank else self.after)
+        _known_shape_p2p(
+            site, peer=src, sending=False, process_group=self.process_group
+        )
+        return site
+
+
+class _SquareTransferTransport(TorchDistributedMPSTensorTransport):
+    """Payload-only transport scoped to a shape-preserving canonicalization sweep."""
+
+    def __init__(self, rank: int, process_group: object | None):
+        super().__init__(process_group)
+        self.rank = rank
+
+    def send(self, tensor: torch.Tensor, *, dst: int) -> None:
+        if (
+            tensor.ndim != 4
+            or tensor.shape[1] != tensor.shape[2]
+            or tensor.shape[3] != 1
+        ):
+            raise RuntimeError(
+                f"expected a square MPS transfer, got {tuple(tensor.shape)}"
+            )
+        _known_shape_p2p(
+            tensor.contiguous(),
+            peer=dst,
+            sending=True,
+            process_group=self.process_group,
+        )
+
+    def receive(self, *, src: int, reference: torch.Tensor) -> torch.Tensor:
+        bond = reference.shape[1 if src < self.rank else 3]
+        transfer = reference.new_empty((reference.shape[0], bond, bond, 1))
+        _known_shape_p2p(
+            transfer, peer=src, sending=False, process_group=self.process_group
+        )
+        return transfer
 
 
 TORCH_DISTRIBUTED_P2P = TorchDistributedMPSTensorTransport()

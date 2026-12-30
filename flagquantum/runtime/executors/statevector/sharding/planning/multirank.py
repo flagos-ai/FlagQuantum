@@ -45,6 +45,7 @@ class _State:
 
 
 _WIDTH = 8
+_MAX_HOST_STEPS = 24
 
 
 @dataclass(frozen=True)
@@ -69,7 +70,7 @@ class _Dependencies:
 
     @cached_property
     def commuting(self) -> _Dependencies | None:
-        """Share relaxed cones between the host search and one tighter retry."""
+        """Share relaxed cones between the host search and tighter retries."""
         # Within a run of diagonal operands and controls on a qubit, only
         # other qubits impose order. A target must still precede the entire
         # run and the next target, so its cone includes every later use.
@@ -90,9 +91,42 @@ class _Dependencies:
             cones[i] = cone
         return replace(self, cones=cones) if cones != self.cones else None
 
+    @cached_property
+    def last_blockers(self) -> int:
+        """A cone reaches every active qubit iff it contains all final targets."""
+        return _last_blockers(self.blocking_uses)
+
     def blocked(self, w: int, remaining: int) -> int:
         pending = remaining & self.blocking_uses[w]
         return self.cones[(pending & -pending).bit_length() - 1] if pending else 0
+
+    @cached_property
+    def crossing_masks(self) -> tuple[int, ...]:
+        """Mark the last blocker per qubit that defeats each relaxed budget."""
+        last = self.last_blockers
+        if not last:
+            return ()
+        masks = [last]
+        pending = self.blocking_uses.copy()
+        # A suffix cannot finish in one step if it blocks every qubit.
+        # For another step, a blocker still fails if its cone contains
+        # every marker of the previous budget. Blockers on one qubit have
+        # nested cones, so scan backwards and never revisit a success.
+        for _ in range(1, _MAX_HOST_STEPS):
+            mask = 0
+            for wire, uses in enumerate(pending):
+                while uses:
+                    index = uses.bit_length() - 1
+                    if self.cones[index] & masks[-1] == masks[-1]:
+                        mask |= 1 << index
+                        break
+                    uses ^= 1 << index
+                if not uses:
+                    # This qubit can now finish every suffix.
+                    return tuple(masks)
+                pending[wire] = uses
+            masks.append(mask)
+        return tuple(masks)
 
 
 def _dependencies(
@@ -190,6 +224,18 @@ def _host_candidates(
         yield from _host_routes(relaxed, budget, crossings=crossings, lookahead=True)
 
 
+def _last_blockers(blocking_uses: list[int]) -> int:
+    """Mark the last blocking gate per qubit, or return zero for an idle qubit."""
+    # A cone containing any blocker on a qubit includes its last blocker,
+    # even when controls commute. One gate may block multiple qubits.
+    mask = 0
+    for pending in blocking_uses:
+        if not pending:
+            return 0
+        mask |= 1 << (pending.bit_length() - 1)
+    return mask
+
+
 def _host_routes(
     graph: _Dependencies,
     budget: int,
@@ -203,15 +249,16 @@ def _host_routes(
     full = (1 << len(graph.ir.instructions)) - 1
     roots = [graph.blocked(w, full) for w in range(n)]
     seeds: list[tuple[bool, int, int, int, tuple[int, ...], int]] = []
+    last = graph.last_blockers
     for target, uses in enumerate(graph.blocking_uses):
         # A projected prefix can leave target on the host bit until its
         # next blocking gate. Find the earliest such gate whose dependency
         # cone leaves at least one finished qubit to replace target.
         forbidden = 0
-        while uses:
+        while last and uses:
             bit = uses & -uses
             cone = graph.cones[bit.bit_length() - 1]
-            if any(not pending & cone for pending in graph.blocking_uses):
+            if cone & last != last:
                 break
             forbidden |= bit
             uses ^= bit
@@ -276,6 +323,18 @@ def _host_routes(
             allow_replacement,
             transfers_left=crossings - 1 if lookahead else None,
         )
+        if path is None and lookahead and allow_replacement:
+            # A local tie can consume the only viable next host qubit.
+            # Retry once, preserving long free prefixes for host swaps.
+            path = _extend_host_route(
+                graph,
+                budget,
+                _State(ranks, mask),
+                anchor,
+                allow_replacement,
+                transfers_left=crossings - 1,
+                reserve_host=True,
+            )
         if path:
             # Preserve the original preference among shorter routes.
             if (
@@ -289,26 +348,19 @@ def _host_routes(
 
 
 def _can_reduce_crossings(graph: _Dependencies, frontier: set[int], steps: int) -> bool:
-    # Relax all local-rank constraints. After projection and each host
-    # exchange we may choose any qubit and execute its entire free prefix.
-    # A larger remaining suffix cannot finish sooner than its subset.
-    # Each step consumes one boundary, including the initial projection
-    # if the caller has not already applied it.
-    for _ in range(min(steps, 12)):
-        tails = {
-            graph.blocked(w, mask) for mask in frontier for w in range(graph.ir.n_wires)
-        }
-        if 0 in tails:
-            return True
-        frontier = set()
-        for tail in sorted(tails, key=int.bit_count):
-            if not any(head & tail == head for head in frontier):
-                frontier.add(tail)
-                # Give up pruning on a wide frontier. Exact placement
-                # still checks the payload before adopting any route.
-                if len(frontier) > 16:
-                    return True
-    return False
+    # Relax local rank constraints, allowing any host qubit at each step.
+    # Every suffix here is a union of cones. A missing marker means the
+    # corresponding qubit has passed all blockers that exceed this budget.
+    if steps == 0:
+        return 0 in frontier
+    if steps < 0 or not frontier:
+        return False
+    steps = min(steps, _MAX_HOST_STEPS)
+    masks = graph.crossing_masks
+    if steps > len(masks):
+        return True
+    required = masks[steps - 1]
+    return any(tail & required != required for tail in frontier)
 
 
 def _extend_host_route(
@@ -319,9 +371,10 @@ def _extend_host_route(
     allow_replacement: bool,
     *,
     transfers_left: int | None = None,
+    reserve_host: bool = False,
 ) -> list[_State] | None:
     n = graph.ir.n_wires
-    for step in range(12):
+    for step in range(min(budget, _MAX_HOST_STEPS)):
         todo = state.remaining
         heads = [graph.blocked(w, todo) for w in range(n)]
         available = [w for w in range(n) if w not in state.ranks]
@@ -368,13 +421,17 @@ def _extend_host_route(
             if w not in incoming:
                 base |= heads[w]
         candidates = [w for w in available if heads[w] and w not in outgoing]
+        if reserve_host:
+            candidates.sort(key=lambda w: heads[w].bit_count(), reverse=True)
         best: tuple[int, int, tuple[int, ...]] | None = None
         for extra in combinations(candidates, len(incoming) - len(outgoing)):
             remaining = base
             for w in extra:
                 remaining |= heads[w]
             key = (remaining.bit_count(), remaining, extra)
-            if best is None or key < best:
+            # Keep the first combination on a tie. The default candidate
+            # order is lexicographic, as in the original route search.
+            if best is None or key[:2] < best[:2]:
                 best = key
         if best is None or best[1] == todo:
             return None
@@ -386,89 +443,25 @@ def _extend_host_route(
     return None
 
 
+def _grouped_search(
+    graph: _Dependencies, swap_budget: int
+) -> tuple[_State | None, int | None]:
+    """Return the grouped route and its next budget from the cut planner."""
+    from .cuts import _grouped_search as search
+
+    return search(graph, swap_budget)
+
+
 def _search(
     ir: CircuitIR, graph: _Dependencies, *, reuse: bool = False, swap_budget: int = 0
 ) -> _State | None:
     """Expand one swap or one joint boundary per round."""
     n = ir.n_wires
-    uses = graph.uses
     blocked = graph.blocked
 
     width = _WIDTH
     if swap_budget:
-        beam = graph.grouped
-        # Each round must release at least one rank qubit. Bound the
-        # depth by the incumbent route as well as the planning budget.
-        for _ in range(min(8, swap_budget)):
-            choices = {}
-            for state in beam:
-                if not state.remaining:
-                    return state
-                heads = [blocked(w, state.remaining) for w in range(n)]
-                incoming = tuple(w for w in state.ranks if heads[w])
-                spent = 0
-                ancestor = state.parent
-                while ancestor is not None:
-                    spent += 1
-                    ancestor = ancestor.parent
-                # Every new rank qubit with pending gates will need to
-                # come back at least once before the program ends.
-                available = [w for w in range(n) if w not in state.ranks]
-                # Prefer finished qubits that just arrived in the leading
-                # local slots. Evicting them keeps the next send contiguous.
-                previous = state.parent
-                if previous is not None:
-                    while (
-                        previous.parent
-                        and previous.parent.remaining == previous.remaining
-                    ):
-                        previous = previous.parent
-                    available.sort(key=lambda w: w not in previous.ranks)
-                done = [w for w in available if not heads[w]][: len(incoming)]
-                need = len(incoming) - len(done)
-                if spent + len(incoming) + need > swap_budget:
-                    continue
-                pool = nsmallest(
-                    width,
-                    (w for w in available if heads[w]),
-                    key=lambda w: heads[w].bit_count(),
-                )
-                origin = state
-                while origin.parent:
-                    origin = origin.parent
-                for extra in combinations(pool, need):
-                    remaining = 0
-                    for w in extra:
-                        remaining |= heads[w]
-                    if remaining == state.remaining:
-                        continue
-                    outgoing = (*done, *extra)
-                    if not remaining:
-                        return _advance(state, incoming, outgoing, remaining)
-                    ranks = tuple(
-                        sorted((*[w for w in state.ranks if not heads[w]], *outgoing))
-                    )
-                    key = (remaining, ranks)
-                    if key in choices:
-                        continue
-                    # All still-active evictions must return. Rank against the
-                    # original slots before constructing parent chains.
-                    packed = sum(bool(uses[w] & remaining) for w in origin.ranks)
-                    priority = (
-                        need,
-                        packed,
-                        remaining.bit_count(),
-                        -(remaining & -remaining).bit_length(),
-                        ranks,
-                    )
-                    choices[key] = (priority, state, incoming, outgoing, remaining)
-            beam = [
-                _advance(state, incoming, outgoing, mask)
-                for _, state, incoming, outgoing, mask in nsmallest(
-                    width, choices.values(), key=lambda item: item[0]
-                )
-            ]
-        return None
+        return _grouped_search(graph, swap_budget)[0]
     beam = graph.serial
     for _ in range(64):
         if not beam or not beam[0].remaining:
@@ -760,7 +753,12 @@ def multi_layout(
         "FQ_STATEVECTOR_RANK_COSTS" in os.environ or bool(model.cross_node_rank_bits)
     )
     if topology_enabled:
-        from ..communication.topology import link_times, place, projection_enabled
+        from ..communication.topology import (
+            link_times,
+            place,
+            projection_enabled,
+            rank_placement,
+        )
 
         links = link_times(model, bits)
 
@@ -788,7 +786,9 @@ def multi_layout(
             elif cached is None:
                 return finish((ir, identity, geometry[1]))
             else:
-                return finish(_emit(ir, cached, geometry))
+                # Ordinary schedules store the final rank slots. The key
+                # covers projection eligibility and transport settings.
+                return _emit(ir, cached, geometry)
             # A policy change can make a stored rotation inapplicable.
             cache.pop(key, None)
 
@@ -835,8 +835,9 @@ def multi_layout(
             or len(path) - 1 < bits
             or (len(path) - 1 == bits and path[0].remaining == path[bits - 1].remaining)
         ):
-            remember(path, prior)
-            return finish(_emit(ir, path, prior))
+            result = finish(_emit(ir, path, prior))
+            remember(path, result[1:])
+            return result
         route = _path(_search(ir, graph, swap_budget=len(path) - 1))
         if route and len(route) <= len(path):
             route_geometry = _geometry(ir, route, bits, model)
@@ -878,7 +879,7 @@ def multi_layout(
                 ):
                     prior = wider
         remember(path, prior)
-        return finish(_emit(ir, path, prior))
+        return _emit(ir, path, prior)
 
     assert links is not None
 
@@ -928,11 +929,16 @@ def multi_layout(
     alternate = _search(ir, graph, reuse=True) if len(path) > 2 else None
     add_route(_path(alternate))
 
-    # Grouped swaps can reduce the number of boundaries. Try each affordable
-    # budget because the first complete route is not necessarily widest.
-    for budget in range(bits, min(len(path) - 1, 8 * bits) + 1):
-        grouped = _search(ir, graph, swap_budget=budget)
+    # Between two admission thresholds every beam sees the same choices.
+    # Each round spends at least one swap, so increasing the depth limit
+    # alone cannot extend a path without admitting a rejected choice.
+    budget = bits
+    while budget <= min(len(path) - 1, 8 * bits):
+        grouped, next_budget = _grouped_search(graph, budget)
         add_route(_path(grouped))
+        if next_budget is None:
+            break
+        budget = next_budget
 
     if pairwise:
         from .cuts import (
@@ -970,9 +976,9 @@ def multi_layout(
     prefer_local = projection_enabled(model, bits)
     margin = model.launch + 2 * model.shard_bytes / model.memory
 
-    # During a single search adjacent candidates often agree on many
-    # qubits. Retain at most one remapping per source instruction.
-    previous = list(ir.instructions)
+    # Preserve logical qubits until the winning route and rank slots are known.
+    slots: tuple[int, ...]
+    best_slots: tuple[int, ...] = ()
     baseline_signature = (
         tuple((s.ranks, s.remaining) for s in baseline_route)
         if baseline_route is not None
@@ -983,13 +989,13 @@ def multi_layout(
             (s.ranks, s.remaining) for s in candidate_route
         ):
             candidate = baseline_candidate
-            placed_key, placement = baseline_key, baseline_placement
+            placed_key, slots = baseline_key, ()
         else:
             geometry = _geometry(ir, candidate_route, bits, model)
             if prefer_local and _host_floor(geometry, local, bits, model) > best_key[0]:
                 continue
-            candidate = _emit(ir, candidate_route, geometry, previous)
-            placed_key, placement = place(candidate, model, links)
+            candidate = (_scheduled(ir, candidate_route), *geometry)
+            placed_key, slots = rank_placement(candidate, model, links, logical=True)
         better = placed_key[0] < best_key[0] or (
             placed_key[0] == best_key[0]
             and (
@@ -1008,13 +1014,22 @@ def multi_layout(
             best_route = candidate_route
             best_candidate = candidate
             best_key = placed_key
-            best_placement = placement
+            best_slots = slots
 
-    if prefer_local and best_key[0] >= model.shard_bytes:
+    # Even the last half-shard transfer can disappear if the projected
+    # prefix finishes a qubit that can stay on the host slot thereafter.
+    if prefer_local and best_key[0] > 0:
         crossings = best_key[2]
-        budget = min(len(original.swaps), (10 if crossings >= 4 else 8) * bits)
+        # A host qubit can remain resident across several local changes.
+        # Allow one local boundary per crossing plus the projected prefix
+        # and final drain. Keep short searches and total swaps bounded.
+        stages = min(_MAX_HOST_STEPS, max(8, 2 * crossings + 2))
+        budget = min(len(original.swaps), stages * bits)
         paths = _host_candidates(graph, budget, crossings)
-        for attempt in range(2):
+        # A strict route and a commuting route can each save a crossing.
+        # Allow one more tightening pass after both improve, while bounding
+        # planning time independently of the original number of crossings.
+        for attempt in range(3):
             prior_bytes = best_key[0]
             for host_path in paths:
                 geometry = _geometry(ir, host_path, bits, model)
@@ -1023,15 +1038,17 @@ def multi_layout(
                 # remapping gates or pricing local tiles for each permutation.
                 if _host_floor(geometry, local, bits, model) >= best_key[0]:
                     continue
-                host_candidate = _emit(ir, host_path, geometry, previous)
-                host_key, host_placement = place(host_candidate, model, links)
+                host_candidate = (_scheduled(ir, host_path), *geometry)
+                host_key, slots = rank_placement(
+                    host_candidate, model, links, logical=True
+                )
                 if host_key[0] < best_key[0]:
                     best_route = host_path
                     best_candidate = host_candidate
-                    best_placement = host_placement
+                    best_slots = slots
                     best_key = host_key
                     break
-            if attempt or best_key[0] == prior_bytes or best_key[2] < 2:
+            if attempt == 2 or best_key[0] == prior_bytes or best_key[2] == 0:
                 break
             # Tightening the limit can expose a different anchor even if
             # the first improvement already used commuting controls.
@@ -1041,11 +1058,20 @@ def multi_layout(
             paths = _host_routes(relaxed, budget, crossings=best_key[2], lookahead=True)
 
     selected = baseline_route if best_route is None else best_route
-    remember(
-        None if selected is None else list(selected),
-        (best_candidate[1], best_candidate[2]),
-    )
-    return best_placement
+    if best_candidate is baseline_candidate:
+        if selected is None:
+            remember(None, baseline_candidate[1:])
+        else:
+            remember(list(selected), best_placement[1:])
+        return best_placement
+    program, order, plan = best_candidate
+    if best_slots:
+        from .residency import place_slots
+
+        _, order, plan = place_slots(order, plan, rank_order=best_slots)
+    assert selected is not None
+    remember(list(selected), (order, plan))
+    return _remap(program, order, plan)
 
 
 def _path(best: _State | None) -> list[_State]:
@@ -1131,37 +1157,31 @@ def _geometry(
     return order, plan
 
 
-def _emit(
-    ir: CircuitIR,
-    path: list[_State],
-    geometry: Geometry,
-    previous: list[Instruction] | None = None,
-) -> Candidate:
-    """Remap each instruction once, using the final composed permutation."""
-    order, plan = geometry
+def _scheduled(ir: CircuitIR, path: list[_State]) -> CircuitIR:
+    """Reorder the source instructions without changing their qubits."""
     gates: list[Instruction] = []
-    dest = order.__getitem__
     pending = (1 << len(ir.instructions)) - 1
     for stage in path:
         ready = pending ^ stage.remaining
         while ready:
             bit = ready & -ready
             index = bit.bit_length() - 1
-            gate = ir.instructions[index]
-            if previous is None:
-                gates.append(remap_instruction_qubits(gate, order))
-            else:
-                prior = previous[index]
-                wires = tuple(map(dest, gate.wires))
-                if prior.wires != wires:
-                    prior = gate if gate.wires == wires else replace(gate, wires=wires)
-                    previous[index] = prior
-                gates.append(prior)
+            gates.append(ir.instructions[index])
             ready ^= bit
         pending = stage.remaining
+    return replace(ir, instructions=tuple(gates))
+
+
+def _emit(ir: CircuitIR, path: list[_State], geometry: Geometry) -> Candidate:
+    return _remap(_scheduled(ir, path), *geometry)
+
+
+def _remap(
+    ir: CircuitIR, order: tuple[int, ...], plan: PersistentStatevectorLayoutPlan
+) -> Candidate:
     scheduled = replace(
         ir,
-        instructions=tuple(gates),
+        instructions=tuple(remap_instruction_qubits(g, order) for g in ir.instructions),
         metadata={
             **ir.metadata,
             "statevector_dependency_scheduled": True,

@@ -11,14 +11,15 @@ pytestmark = [pytest.mark.distributed, pytest.mark.distributed_cpu]
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def test_two_rank_heisenberg_mpo_matches_termwise_value_and_gradient() -> None:
+@pytest.mark.parametrize("world_size", (2, 3, 4))
+def test_heisenberg_mpo_matches_termwise_value_and_gradient(world_size: int) -> None:
     completed = subprocess.run(
         [
             sys.executable,
             "-m",
             "torch.distributed.run",
             "--standalone",
-            "--nproc-per-node=2",
+            f"--nproc-per-node={world_size}",
             str(ROOT / "tests/distributed/mps_heisenberg_mpo_runtime.py"),
         ],
         cwd=ROOT,
@@ -28,7 +29,12 @@ def test_two_rank_heisenberg_mpo_matches_termwise_value_and_gradient() -> None:
         timeout=180,
         env=dict(os.environ),
     )
-    assert completed.stdout.count('"heisenberg_mpo_value_passed": true') == 2
-    assert completed.stdout.count('"heisenberg_mpo_gradient_passed": true') == 2
-    assert completed.stdout.count('"statevector_gradient_parity_passed": true') == 2
-    assert completed.stdout.count('"objective_scan_pairs": 1') == 2
+    assert completed.stdout.count('"heisenberg_mpo_value_passed": true') == world_size
+    assert (
+        completed.stdout.count('"heisenberg_mpo_gradient_passed": true') == world_size
+    )
+    assert (
+        completed.stdout.count('"statevector_gradient_parity_passed": true')
+        == world_size
+    )
+    assert completed.stdout.count('"objective_scan_pairs": 1') == world_size

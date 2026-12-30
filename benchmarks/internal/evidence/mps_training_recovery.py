@@ -98,7 +98,11 @@ def local_diagnostic(values: list[float], protocol: dict[str, Any]) -> dict[str,
         ),
         "max_bond": max(state.bond_dims),
         "finite_difference_epsilon": epsilon,
-        "scope": "independent local MPS execution at identical parameters; outside distributed timing; approximate VJP disagreement with finite differences is not sharding error",
+        "scope": (
+            "Untruncated local MPS and finite differences at identical parameters outside distributed timing."
+            if protocol["gradient_policy"] == "exact"
+            else "independent local MPS execution at identical parameters; outside distributed timing; approximate VJP disagreement with finite differences is not sharding error"
+        ),
     }
 
 
@@ -164,6 +168,34 @@ def execute(
     *,
     resume: bool = False,
 ) -> tuple[Any, list[float], float]:
+    # Keep frozen overrides out of both default execution profiles.
+    overrides: dict[str, Any] = {}
+    policy = protocol.get("execution_policy")
+    if policy != "exact_defaults":
+        overrides.update(
+            max_bond=protocol["max_bond"],
+            cutoff=protocol["cutoff"],
+            gradient_policy=protocol["gradient_policy"],
+            gradient_tolerance=protocol["gradient_tolerance"],
+        )
+    elif (
+        protocol["max_bond"],
+        protocol["cutoff"],
+        protocol["gradient_policy"],
+        protocol["gradient_tolerance"],
+    ) != (None, 0, "exact", 0):
+        raise ValueError("exact defaults require uncapped, zero-cutoff exact gradients")
+    if policy is None:
+        overrides.update(
+            {
+                "canonicalization_policy": protocol["canonicalization_policy"],
+                "compile_site_kernels": False,
+                "prefetch_layer_halos": False,
+                "fuse_local_reverse": False,
+            }
+        )
+    elif policy not in {"runtime_defaults", "exact_defaults"}:
+        raise ValueError("unknown MPS execution policy")
     params = parameters(protocol, device)
     dist.barrier()
     if device.type == "cuda":
@@ -189,20 +221,13 @@ def execute(
                 ({wire: "z"}, -1 / protocol["n_sites"])
                 for wire in range(protocol["n_sites"])
             ],
-            max_bond=protocol["max_bond"],
-            cutoff=protocol["cutoff"],
-            gradient_policy=protocol["gradient_policy"],
-            gradient_tolerance=protocol["gradient_tolerance"],
-            canonicalization_policy=protocol["canonicalization_policy"],
-            compile_site_kernels=False,
-            prefetch_layer_halos=False,
-            fuse_local_reverse=False,
             record_parameter_gradients=True,
             checkpoint_dir=root,
             checkpoint_interval=protocol["checkpoint_step"],
             checkpoint_retention_generations=None,
             memory_leak_tolerance_bytes=64 << 20,
             resume=resume,
+            **overrides,
         )
     if device.type == "cuda":
         torch.cuda.synchronize(device)

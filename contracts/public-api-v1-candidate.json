@@ -26,7 +26,11 @@
       "OutputRequest",
       "Parameter",
       "ParameterExpression",
+      "Register",
       "RuntimePolicy",
+      "Sx",
+      "Sy",
+      "Sz",
       "TrainingResult",
       "X",
       "Y",
@@ -255,7 +259,7 @@
     "compile_for_backend": "flagquantum.compile"
   },
   "rules": {
-    "root_export_budget": 44,
+    "root_export_budget": 48,
     "root_backend_specific_exports": 0,
     "root_evidence_exports": 0,
     "breaking_changes_require_approved_proposal": true,

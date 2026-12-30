@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from unittest.mock import patch
+
 import pytest
 import torch
 
@@ -69,6 +71,16 @@ def _autograd_reference(args: tuple[torch.Tensor, ...]) -> torch.Tensor:
     return torch.autograd.grad(torch.sum(weights * values), variable)[0].detach()
 
 
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+def test_hermitian_cpu_adjoint_rectangular_bonds(dtype: torch.dtype) -> None:
+    with torch.random.fork_rng(devices=[]):
+        torch.manual_seed(115)
+        *inputs, weights = _inputs(3, 7, 4, device="cpu")
+    args = (*(x.to(dtype) for x in inputs), weights.to(inputs[0].to(dtype).real.dtype))
+    actual = mps_local_observable_adjoint(*args, hermitian=True)
+    torch.testing.assert_close(actual, _autograd_reference(args))
+
+
 def test_mps_observable_adjoint_dispatch_binds_exact_catalog_implementation() -> None:
     implementation = _require_mps_observable_adjoint_kernel(
         device_type="cuda",
@@ -127,6 +139,26 @@ def test_mps_observable_adjoint_rollout_defaults_on_and_supports_kill_switch(
 
     monkeypatch.setenv("FQ_TRITON_MPS_OBSERVABLE_ADJOINT", "1")
     assert _mps_observable_adjoint_dispatch_enabled()
+
+
+@pytest.mark.parametrize(("batch", "eligible"), [(2, True), (3, False)])
+def test_adjoint_work_limit_before_catalog_lookup(
+    monkeypatch: pytest.MonkeyPatch, batch: int, eligible: bool
+) -> None:
+    monkeypatch.delenv("FQ_TRITON_MPS_OBSERVABLE_ADJOINT", raising=False)
+    inputs = _inputs(batch, 32, 64, device="cpu")
+    # Two items reach exactly 2**25 products. Only the catalog can
+    # reject a well-formed request at that boundary for its device.
+    with patch.object(
+        adjoint_dispatch, "_find_cataloged_operand_kernel", return_value=None
+    ) as lookup:
+        assert not _mps_observable_adjoint_kernel_enabled(*inputs, hermitian=True)
+        assert lookup.call_count == int(eligible)
+        lookup.reset_mock()
+        assert not _mps_observable_adjoint_kernel_enabled(
+            *inputs[:-1], inputs[-1].double(), hermitian=True
+        )
+        lookup.assert_not_called()
 
 
 def test_mps_observable_adjoint_route_rejects_cpu_by_default(monkeypatch) -> None:

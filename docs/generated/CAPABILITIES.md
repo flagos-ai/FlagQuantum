@@ -118,6 +118,9 @@ This catalog is generated from the machine-validated
 | Preserve parameter updates below one FP32 ULP | Single-device precision-preserving Double-Single SGD P5 | Experimental | [Read guide](../../docs/reference/SPLIT_REAL_IMAG_STATEVECTOR_P5_AUTOGRAD_OPTIMIZER_CONTRACT.md) |
 | Compare Double-Single and FP32-master optimization against complex128 trajectories | Single-device precision-preserving Double-Single SGD P5 | Experimental | [Read guide](../../docs/reference/SPLIT_REAL_IMAG_STATEVECTOR_P5_AUTOGRAD_OPTIMIZER_CONTRACT.md) |
 | Run auditable precision SGD without claiming torch.optim compatibility | Single-device precision-preserving Double-Single SGD P5 | Experimental | [Read guide](../../docs/reference/SPLIT_REAL_IMAG_STATEVECTOR_P5_AUTOGRAD_OPTIMIZER_CONTRACT.md) |
+| Estimate ground energies | Local two-site MPS DMRG | Experimental | [Read guide](../../docs/guides/DMRG.md) |
+| Inspect local residuals and truncation | Local two-site MPS DMRG | Experimental | [Read guide](../../docs/guides/DMRG.md) |
+| Reuse an optimized MPS | Local two-site MPS DMRG | Experimental | [Read guide](../../docs/guides/DMRG.md) |
 | Reproduce small open-chain imaginary-time TEBD studies | Constrained local MPS TEBD | Experimental | [Read guide](../../docs/guides/TEBD.md) |
 | Cross-check MPS evolution against an independent oracle | Constrained local MPS TEBD | Experimental | [Read guide](../../docs/guides/TEBD.md) |
 | Inspect truncation and normalization evidence | Constrained local MPS TEBD | Experimental | [Read guide](../../docs/guides/TEBD.md) |
@@ -130,6 +133,8 @@ This catalog is generated from the machine-validated
 | Write a channel directly in a circuit | Exact and trajectory-based noisy simulation | Experimental | [Run example](../../examples/simulation/noisy_simulation_v1.py) |
 | Evaluate low-entanglement noisy circuits with MPS trajectories | Exact and trajectory-based noisy simulation | Experimental | [Run example](../../examples/simulation/noisy_simulation_v1.py) |
 | Resume reproducible trajectory ensembles | Exact and trajectory-based noisy simulation | Experimental | [Run example](../../examples/simulation/noisy_simulation_v1.py) |
+| Train a qutrit circuit | Experimental mixed-dimensional qudit simulation | Development evidence | [Run example](../../examples/simulation/mixed_plan.py) |
+| Sample mixed-dimensional states | Experimental mixed-dimensional qudit simulation | Development evidence | [Run example](../../examples/simulation/mixed_plan.py) |
 | Simulate driven amplitude damping | Continuous-time Lindblad density-matrix evolution | Production supported | [Run example](../../examples/simulation/lindblad_evolution.py) |
 | Inspect time-resolved populations and observables | Continuous-time Lindblad density-matrix evolution | Production supported | [Run example](../../examples/simulation/lindblad_evolution.py) |
 | Audit trace drift and numerical provenance | Continuous-time Lindblad density-matrix evolution | Production supported | [Run example](../../examples/simulation/lindblad_evolution.py) |
@@ -809,6 +814,20 @@ Consume explicit P4 high/low parameter-shift gradients and return updated high/l
 - **Documentation:** [guide](../../docs/reference/SPLIT_REAL_IMAG_STATEVECTOR_P5_AUTOGRAD_OPTIMIZER_CONTRACT.md)
 - **Known boundary:** Explicit single-device functional high/low master-parameter SGD using P4 high/low parameter-shift gradients. CPU, native CUDA on A800, and CUDA-backed Torch-FL flagos:0 portability trajectories are recorded; the A800 routes do not certify a domestic accelerator or provider internals. It is not torch.optim compatible and has no momentum, weight decay, loss scaling, Adam-family algorithm, checkpoint/state-dict compatibility, higher-order autograd, FlagCX, distributed execution, automatic selection, convergence certification, hardware certification, performance, or production claim.
 
+### Local two-site MPS DMRG
+
+Minimize the energy of an open spin chain with two-site sweeps and matrix-free Lanczos.
+
+- **Maturity:** Experimental
+- **Public API:** `fq.experimental.simulation.run_dmrg`
+- **Runtime modes:** `mps_dmrg`
+- **Hardware:** `cpu`, `single_gpu`
+- **Gradient support:** `unsupported`
+- **Distribution semantics:** `single_device_fast_path`
+- **Start:** [quick-start guide](../../docs/guides/DMRG.md)
+- **Documentation:** [guide](../../docs/guides/DMRG.md)
+- **Known boundary:** Single MPS on CPU or one CUDA device. Static real Pauli coefficients and open chains with one-site or nearest-neighbor terms only. Sweep convergence does not certify the global ground state. No gradients, symmetry sectors, distributed execution or scalability claims.
+
 ### Constrained local MPS TEBD
 
 Evolve open-chain local Pauli Hamiltonians with fail-closed second-order imaginary-time TEBD.
@@ -850,6 +869,20 @@ Write a channel into a circuit or lower a validated Kraus noise model into FlagQ
 - **Start:** [quick example](../../examples/simulation/noisy_simulation_v1.py)
 - **Documentation:** [guide](../../docs/guides/NOISY_SIMULATION.md)
 - **Known boundary:** Validated Markovian Kraus channels, timestamped DeviceNoiseProfile input, ASAP gate/idle thermal lowering, classical readout confusion, exact density execution, and reproducible MPS trajectories with single-rank adaptive stopping are available. Four channel opcodes (bit_flip, phase_flip, depolarizing, amplitude_damping) declare the scalar their factory takes, so they can be written directly into a circuit as well as attached to a gate through a NoiseModel rule; the two routes lower to the same instruction, and a program is planned as noisy because it carries a channel, not because a model was passed. That same reading of the program decides the trajectory representation under mode='auto' and restores it from a saved plan, so an inline channel and an equivalent NoiseModel rule select the same route. A representation that holds amplitudes -- mps, tensor_network, and statevector -- refuses a channel instead of returning the noiseless number, and mode='stabilizer' names its own obstacle. A channel instruction's matrix field is the Kraus tuple, so consumers read it as a sequence rather than as one tensor. Only those four opcodes are reachable by name: the remaining flagquantum.noise callables, including thermal relaxation, readout error, and coherent overrotation, are NoiseModel rules only. Channel parameters are bound real scalars; a trainable channel probability has no gradient path. Lowering refuses a rule naming a qubit outside the program width and refuses a model whose rules match no instruction at all, so a misspelled gate name cannot yield a clean result; a model that matches some instructions stays legal. Pulse overlap, crosstalk, leakage, provider calibration adapters, distributed adaptive stopping, batched statevector trajectories, production multi-GPU scheduling, and noisy gradients remain unsupported. Multi-qubit MPS channels use an explicitly dense correctness fallback.
+
+### Experimental mixed-dimensional qudit simulation
+
+Contract mixed-dimensional circuits with exact MPS or tensor networks and train batched spin Hamiltonians.
+
+- **Maturity:** Development evidence
+- **Public API:** `flagquantum.Circuit`, `flagquantum.Register`, `flagquantum.plan`, `flagquantum.run`, `flagquantum.experimental.simulation.QuditCircuit`, `flagquantum.experimental.simulation.QuditOptions`
+- **Runtime modes:** `statevector`, `density_matrix`, `mps`, `tensor_network`
+- **Hardware:** `cpu`
+- **Gradient support:** `torch_autograd`
+- **Distribution semantics:** `single_device_fast_path`
+- **Start:** [quick example](../../examples/simulation/mixed_plan.py)
+- **Documentation:** [guide](../../flagquantum/simulation/README.md)
+- **Known boundary:** Single-device complex64/complex128 batches. Mixed MPS requires pure circuits. Adaptive truncation is opt-in and excludes live gradients. Auto prioritizes exact methods by estimated storage. Mixed tensor networks accept local noise. Cost depends on contraction width and requested outputs. CPU tested. CUDA requires hardware validation. Mixed CircuitIR 2.0 and plan 2.0 preserve registers and numerical gates. Seed required for planned sampling. Direct execution retains live gradients. Plans freeze values. Admission estimates tensor storage only. No dynamic control, readout noise, calibration profiles or distributed execution.
 
 ### Continuous-time Lindblad density-matrix evolution
 

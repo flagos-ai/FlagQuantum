@@ -78,10 +78,13 @@ def test_live_hooks_and_invalid_binaries_do_not_take_shortcut(
     assert aot.product_expansion_aot_function(DEVICE) is None
 
 
-def test_catalog_sources_resolve_in_the_kernel_package() -> None:
+def test_catalog_sources_resolve_in_the_kernel_package(monkeypatch) -> None:
     """Every source-verified artifact must include its packaged JIT dependencies."""
+    monkeypatch.setattr(
+        validation, "_source_files_digest", validation._source_files_digest.__wrapped__
+    )
     for kind in (*catalog._SOURCE_FILES, "matrix1", "matrix2"):
-        assert validation._source_digest.__wrapped__(kind) is not None, kind
+        assert validation._source_digest(kind) is not None, kind
 
 
 def test_nested_phase_source_invalidation(tmp_path, monkeypatch):
@@ -89,7 +92,10 @@ def test_nested_phase_source_invalidation(tmp_path, monkeypatch):
     for name in ("tiles/layers", "factors/quad", "tiles/inplace"):
         (tmp_path / name).parent.mkdir(exist_ok=True)
         (tmp_path / f"{name}.py").write_text(name)
-    digest = validation._source_digest.__wrapped__
+    monkeypatch.setattr(
+        validation, "_source_files_digest", validation._source_files_digest.__wrapped__
+    )
+    digest = validation._source_digest
     before = digest("staggered")
     assert before is not None
     (tmp_path / "tiles/inplace.py").write_text("changed")

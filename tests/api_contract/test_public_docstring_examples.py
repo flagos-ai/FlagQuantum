@@ -104,6 +104,7 @@ from flagquantum.experimental.qec import (
     run_stim_matching_experiment,
     run_surgery,
 )
+from flagquantum.experimental.simulation import run_dmrg
 from flagquantum.gradients import parameter_shift_hvp
 from flagquantum.qec import (
     BeliefPropagationOsdDecoder,
@@ -167,8 +168,10 @@ REFERENCE_DOCTEST_MODULES = (
     "flagquantum.drawer.resources.call_graph",
     "flagquantum.drawer.resources.flame_graph",
     "flagquantum.drawer.registers.register_score_data",
+    "flagquantum.simulation.mps.dmrg",
     "flagquantum.simulation.numerics.qsp_fft_complement",
     "flagquantum.simulation.numerics.qsp_optimization",
+    "flagquantum.simulation.qudit",
 )
 
 # Every entry whose docstrings carry examples. `fq.plan` and `planner.plan` are
@@ -254,6 +257,7 @@ REFERENCE_DOCTEST_MODULES = (
 # figures a caller takes from one run rather than a second execution.
 
 ENTRIES = (
+    run_dmrg,
     parameter_shift_hvp,
     synth.qdrift,
     synth.Program.numeric_probabilities,

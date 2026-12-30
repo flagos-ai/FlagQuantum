@@ -850,6 +850,23 @@ owner = "numerical trust maintainers"
 limitations = "Explicit single-device functional high/low master-parameter SGD using P4 high/low parameter-shift gradients. CPU, native CUDA on A800, and CUDA-backed Torch-FL flagos:0 portability trajectories are recorded; the A800 routes do not certify a domestic accelerator or provider internals. It is not torch.optim compatible and has no momentum, weight decay, loss scaling, Adam-family algorithm, checkpoint/state-dict compatibility, higher-order autograd, FlagCX, distributed execution, automatic selection, convergence certification, hardware certification, performance, or production claim."
 focused_tests = "tests/test_split_real_imag_optimizer_conformance.py"
 
+[capabilities.local_mps_dmrg]
+title = "Local two-site MPS DMRG"
+summary = "Minimize the energy of an open spin chain with two-site sweeps and matrix-free Lanczos."
+category = "simulation_and_training"
+user_goals = ["Estimate ground energies", "Inspect local residuals and truncation", "Reuse an optimized MPS"]
+public_apis = ["experimental.simulation.run_dmrg"]
+runtime_modes = ["mps_dmrg"]
+hardware = ["cpu", "single_gpu"]
+gradient_support = "unsupported"
+distribution_semantics = "single_device_fast_path"
+quick_start = "docs/guides/DMRG.md"
+documentation = "docs/guides/DMRG.md"
+level = "experimental"
+owner = "MPS maintainers"
+limitations = "Single MPS on CPU or one CUDA device. Static real Pauli coefficients and open chains with one-site or nearest-neighbor terms only. Sweep convergence does not certify the global ground state. No gradients, symmetry sectors, distributed execution or scalability claims."
+focused_tests = "tests/test_dmrg.py"
+
 [capabilities.local_mps_tebd]
 title = "Constrained local MPS TEBD"
 summary = "Evolve open-chain local Pauli Hamiltonians with fail-closed second-order imaginary-time TEBD."
@@ -979,6 +996,25 @@ owner = "noise runtime maintainers"
 limitations = "Validated Markovian Kraus channels, timestamped DeviceNoiseProfile input, ASAP gate/idle thermal lowering, classical readout confusion, exact density execution, and reproducible MPS trajectories with single-rank adaptive stopping are available. Four channel opcodes (bit_flip, phase_flip, depolarizing, amplitude_damping) declare the scalar their factory takes, so they can be written directly into a circuit as well as attached to a gate through a NoiseModel rule; the two routes lower to the same instruction, and a program is planned as noisy because it carries a channel, not because a model was passed. That same reading of the program decides the trajectory representation under mode='auto' and restores it from a saved plan, so an inline channel and an equivalent NoiseModel rule select the same route. A representation that holds amplitudes -- mps, tensor_network, and statevector -- refuses a channel instead of returning the noiseless number, and mode='stabilizer' names its own obstacle. A channel instruction's matrix field is the Kraus tuple, so consumers read it as a sequence rather than as one tensor. Only those four opcodes are reachable by name: the remaining flagquantum.noise callables, including thermal relaxation, readout error, and coherent overrotation, are NoiseModel rules only. Channel parameters are bound real scalars; a trainable channel probability has no gradient path. Lowering refuses a rule naming a qubit outside the program width and refuses a model whose rules match no instruction at all, so a misspelled gate name cannot yield a clean result; a model that matches some instructions stays legal. Pulse overlap, crosstalk, leakage, provider calibration adapters, distributed adaptive stopping, batched statevector trajectories, production multi-GPU scheduling, and noisy gradients remain unsupported. Multi-qubit MPS channels use an explicitly dense correctness fallback."
 focused_tests = "tests/unit/test_channel_instruction_parameters.py"
 integration_tests = "tests/test_noise.py"
+
+[capabilities.experimental_qudit_statevector]
+development_artifact = "flagquantum/simulation/README.md"
+title = "Experimental mixed-dimensional qudit simulation"
+summary = "Contract mixed-dimensional circuits with exact MPS or tensor networks and train batched spin Hamiltonians."
+category = "simulation_and_training"
+user_goals = ["Train a qutrit circuit", "Sample mixed-dimensional states"]
+public_apis = ["flagquantum.Circuit", "flagquantum.Register", "flagquantum.plan", "flagquantum.run", "flagquantum.experimental.simulation.QuditCircuit", "flagquantum.experimental.simulation.QuditOptions"]
+runtime_modes = ["statevector", "density_matrix", "mps", "tensor_network"]
+hardware = ["cpu"]
+gradient_support = "torch_autograd"
+distribution_semantics = "single_device_fast_path"
+quick_start = "examples/simulation/mixed_plan.py"
+documentation = "flagquantum/simulation/README.md"
+level = "development_evidence"
+owner = "simulation maintainers"
+limitations = "Single-device complex64/complex128 batches. Mixed MPS requires pure circuits. Adaptive truncation is opt-in and excludes live gradients. Auto prioritizes exact methods by estimated storage. Mixed tensor networks accept local noise. Cost depends on contraction width and requested outputs. CPU tested. CUDA requires hardware validation. Mixed CircuitIR 2.0 and plan 2.0 preserve registers and numerical gates. Seed required for planned sampling. Direct execution retains live gradients. Plans freeze values. Admission estimates tensor storage only. No dynamic control, readout noise, calibration profiles or distributed execution."
+focused_tests = "tests/unit/test_qudit.py"
+integration_tests = "tests/integration/test_qudit_networks.py"
 
 [capabilities.continuous_time_lindblad]
 title = "Continuous-time Lindblad density-matrix evolution"

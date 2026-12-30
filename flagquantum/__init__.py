@@ -10,7 +10,7 @@ from .version import __version__
 if TYPE_CHECKING:
     from . import experimental, twin
     from ._api import compile, from_openqasm, gradient, jacobian, jvp, plan, run, vjp
-    from .circuit import Circuit
+    from .circuit import Circuit, Register
     from .compute.remote.jobs import restore_job, submit
     from .core.ir import (
         IR_VERSION,
@@ -19,16 +19,14 @@ if TYPE_CHECKING:
         IRSerializationError,
         IRValidationError,
     )
-    from .core.measurement import (
-        OutputRequest,
-        counts,
-        density_matrix,
-        expectation,
-        probabilities,
-        samples,
-        vn_entropy,
-    )
-    from .core.operators.observable import I, Observable, X, Y, Z
+    from .core.measurement import OutputRequest as OutputRequest
+    from .core.measurement import counts as counts
+    from .core.measurement import density_matrix as density_matrix
+    from .core.measurement import expectation as expectation
+    from .core.measurement import probabilities as probabilities
+    from .core.measurement import samples as samples
+    from .core.measurement import vn_entropy as vn_entropy
+    from .core.operators.observable import I, Observable, Sx, Sy, Sz, X, Y, Z
     from .core.parameters import Parameter, ParameterExpression
     from .runtime.contracts import (
         ExecutionOptions,
@@ -44,6 +42,8 @@ if TYPE_CHECKING:
 
 __author__, __license__ = "FlagQuantum Team", "Apache-2.0"
 
+_MEASUREMENTS = "OutputRequest counts density_matrix expectation probabilities samples vn_entropy".split()
+
 __all__ = (
     "Circuit",
     "CircuitIR",
@@ -58,34 +58,32 @@ __all__ = (
     "MeasurementResult",
     "Module",
     "Observable",
-    "OutputRequest",
+    *_MEASUREMENTS,
     "Parameter",
     "ParameterExpression",
+    "Register",
     "RuntimePolicy",
+    "Sx",
+    "Sy",
+    "Sz",
     "TrainingResult",
     "X",
     "Y",
     "Z",
     "compile",
-    "counts",
-    "density_matrix",
     "distributed",
-    "expectation",
     "from_openqasm",
     "gradient",
     "jacobian",
     "jvp",
     "plan",
-    "probabilities",
     "run",
     "save",
     "load",
     "submit",
     "restore_job",
-    "samples",
     "train",
     "vjp",
-    "vn_entropy",
     "__version__",
     "experimental",
     "twin",
@@ -97,7 +95,7 @@ def __getattr__(name: str) -> Any:
         return import_module(f".{name}", __name__)
     if name in {"save", "load"}:
         return getattr(import_module(".runtime.experiment", __name__), name)
-    if name == "Circuit":
+    if name in {"Circuit", "Register"}:
         return getattr(import_module(".circuit", __name__), name)
     if name in ("CircuitIR", "IRSerializationError", "IRValidationError", "IR_VERSION"):
         return getattr(import_module(".core.ir", __name__), name)
@@ -119,19 +117,15 @@ def __getattr__(name: str) -> Any:
         return getattr(import_module(".runtime.training", __name__), name)
     if name == "distributed":
         return getattr(import_module(".runtime.distributed", __name__), name)
-    if name in {"I", "Observable", "X", "Y", "Z"}:
+    if name in {"I", "Observable", "Sx", "Sy", "Sz", "X", "Y", "Z"}:
         return getattr(import_module(".core.operators.observable", __name__), name)
-    if name in ("OutputRequest", "counts", "density_matrix", "expectation"):
-        return getattr(import_module(".core.measurement", __name__), name)
-    if name in ("probabilities", "samples", "vn_entropy"):
+    if name in _MEASUREMENTS:
         return getattr(import_module(".core.measurement", __name__), name)
     if name in {"submit", "restore_job"}:
         return getattr(import_module(".compute.remote.jobs", __name__), name)
-    if name in {"compile", "from_openqasm", "gradient", "plan", "run"} or name in {
-        "jacobian",
-        "jvp",
-        "vjp",
-    }:
+    if name in {"compile", "from_openqasm", "gradient", "plan", "run"}:
+        return getattr(import_module("._api", __name__), name)
+    if name in {"jacobian", "jvp", "vjp"}:
         return getattr(import_module("._api", __name__), name)
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 

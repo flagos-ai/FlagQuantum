@@ -3,15 +3,214 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from typing import cast
 
 import torch
 
 from flagquantum.core.ir.circuit import Instruction
 
+from .. import matrices as gate_matrices
+from ..gate_matrix import parameter_tensor
 from .factorization import _split_pair_matrix, _split_pair_matrix_bucket
 from .models import MPSConfig, MpsSplitInfo
-from .rank_local import apply_one_mps_tensor, instruction_matrix_for_mps
+from .rank_local import (
+    apply_one_mps_tensor,
+    apply_pauli_product_site,
+    instruction_matrix_for_mps,
+)
 from .site_kernels import apply_ry_bucket, apply_two_site_gate_contraction_bucket
+
+_ROTATIONS = {
+    "rx": gate_matrices.rx_mat,
+    "ry": gate_matrices.ry_mat,
+    "rz": gate_matrices.rz_mat,
+    "rxx": gate_matrices.rxx_mat,
+    "ryy": gate_matrices.ryy_mat,
+    "rzz": gate_matrices.rzz_mat,
+}
+
+
+def packed_rotation_matrices(
+    instructions: Sequence[Instruction],
+    *,
+    bsz: int,
+    device: torch.device | str,
+    dtype: torch.dtype,
+) -> torch.Tensor | None:
+    """Build one rotation batch, keeping the usual parameter conversions."""
+    if len(instructions) < 2:
+        return None
+    first = instructions[0]
+    builder = _ROTATIONS.get(first.name)
+    if builder is None or gate_matrices.gate_entry(first.name) is not builder:
+        return None
+    if any(
+        gate.name != first.name
+        or gate.matrix is not None
+        or gate.metadata.get("is_channel")
+        for gate in instructions
+    ):
+        return None
+    # Identity is scoped to this call. Values from a previous optimizer
+    # step are never reused. Distinct views retain their own gradient edges.
+    theta = first.params.get("theta")
+    if isinstance(theta, torch.Tensor) and all(
+        gate.params.get("theta") is theta for gate in instructions[1:]
+    ):
+        matrix = instruction_matrix_for_mps(first, bsz=bsz, device=device, dtype=dtype)
+        return matrix.unsqueeze(0).expand(len(instructions), -1, -1, -1)
+    angles = []
+    for gate in instructions:
+        angle = parameter_tensor(
+            gate.name, gate.params, bsz=bsz, device=device, complex_dtype=dtype
+        )
+        if angle is None:
+            return None
+        angles.append(angle)
+    matrices = builder(torch.cat(angles)).to(device=device, dtype=dtype)
+    return matrices.reshape(len(instructions), bsz, *matrices.shape[1:])
+
+
+def _scalar_angles(
+    gates: Sequence[Instruction], reference: torch.Tensor
+) -> torch.Tensor | None:
+    """Pack scalar angles before device transfer, retaining their autograd edges."""
+    dtype = torch.float64 if reference.dtype == torch.complex128 else torch.float32
+    angles = [gate.params.get("theta") for gate in gates]
+    first = angles[0]
+    if type(first) is torch.Tensor and all(
+        type(x) is torch.Tensor
+        and x.ndim == 0
+        and x.dtype == first.dtype
+        and x.device == first.device
+        for x in angles
+    ):
+        return torch.stack(cast(list[torch.Tensor], angles)).to(
+            device=reference.device, dtype=dtype
+        )
+    if all(type(x) in (float, int) for x in angles):
+        return torch.tensor(angles, device=reference.device, dtype=dtype)
+    return None
+
+
+def apply_local_product_run(
+    instructions: Sequence[Instruction],
+    local_tensors: dict[int, torch.Tensor],
+    *,
+    max_bytes: int,
+) -> None:
+    """Batch each owned side of disjoint product gates without remote sites."""
+    groups: dict[tuple[str, bool, tuple[int, ...]], list[tuple[int, Instruction]]] = {}
+    for gate in instructions:
+        low = min(gate.wires)
+        for wire in (low, low + 1):
+            if wire in local_tensors:
+                key = (gate.name, wire == low, tuple(local_tensors[wire].shape))
+                groups.setdefault(key, []).append((wire, gate))
+    for (_, left, _), entries in groups.items():
+        sample = local_tensors[entries[0][0]]
+        bsz = sample.shape[0]
+        capacity = max(1, max_bytes // ((sample.numel() + bsz) * sample.element_size()))
+        for start in range(0, len(entries), capacity):
+            chunk = entries[start : start + capacity]
+            if len(chunk) == 1:
+                wire, gate = chunk[0]
+                local_tensors[wire] = apply_pauli_product_site(
+                    local_tensors[wire], gate, left=left
+                )
+                continue
+            wires, gates = zip(*chunk, strict=True)
+            angle = None
+            if left:
+                scalars = _scalar_angles(gates, sample)
+                if scalars is not None:
+                    angle = scalars[:, None].expand(-1, bsz)
+                else:
+                    rows = []
+                    for gate in gates:
+                        row = parameter_tensor(
+                            gate.name,
+                            gate.params,
+                            bsz=bsz,
+                            device=sample.device,
+                            complex_dtype=sample.dtype,
+                        )
+                        if row is None:
+                            raise ValueError(f"Gate {gate.name!r} requires parameters.")
+                        rows.append(row)
+                    angle = torch.cat(rows)
+            packed = torch.cat([local_tensors[w] for w in wires])
+            result = apply_pauli_product_site(
+                packed, gates[0], left=left, packed_angle=angle
+            )
+            local_tensors.update(zip(wires, torch.split(result, bsz), strict=True))
+            del packed, result
+
+
+def _rotation_column(
+    gates: Sequence[Instruction], reference: torch.Tensor
+) -> torch.Tensor:
+    name = gates[0].name
+    builder = _ROTATIONS[name]
+    bsz = reference.shape[0]
+    if gate_matrices.gate_entry(name) is builder:
+        values = _scalar_angles(gates, reference)
+        if values is not None:
+            return builder(values[:, None]).unsqueeze(1).expand(-1, bsz, -1, -1)
+    return _packed_instruction_matrices(
+        gates, bsz=bsz, device=reference.device, dtype=reference.dtype
+    )
+
+
+def apply_local_rotation_run(
+    instructions: Sequence[Instruction],
+    local_tensors: dict[int, torch.Tensor],
+    *,
+    max_bytes: int,
+) -> tuple[int, bool]:
+    """Execute independent local rotation sequences in bounded shape buckets."""
+    by_wire: dict[int, list[Instruction]] = {}
+    count = 0
+    for gate in instructions:
+        wire = int(gate.wires[0])
+        if wire in local_tensors:
+            by_wire.setdefault(wire, []).append(gate)
+            count += 1
+    groups: dict[tuple[tuple[int, ...], tuple[str, ...]], list[int]] = {}
+    for wire, gates in by_wire.items():
+        signature = (tuple(local_tensors[wire].shape), tuple(g.name for g in gates))
+        groups.setdefault(signature, []).append(wire)
+    batched = False
+    for wires in groups.values():
+        sample = local_tensors[wires[0]]
+        capacity = max(
+            1,
+            max_bytes
+            // ((sample.numel() + 4 * sample.shape[0]) * sample.element_size()),
+        )
+        for start in range(0, len(wires), capacity):
+            chunk = wires[start : start + capacity]
+            if len(chunk) == 1:
+                wire = chunk[0]
+                tensor = local_tensors[wire]
+                for gate in by_wire[wire]:
+                    matrix = instruction_matrix_for_mps(
+                        gate,
+                        bsz=tensor.shape[0],
+                        device=tensor.device,
+                        dtype=tensor.dtype,
+                    )
+                    tensor = apply_one_mps_tensor(tensor, matrix)
+                local_tensors[wire] = tensor
+                continue
+            batched = True
+            packed = torch.stack([local_tensors[wire] for wire in chunk])
+            for column in zip(*(by_wire[wire] for wire in chunk), strict=True):
+                matrices = _rotation_column(column, sample)
+                packed = torch.matmul(matrices.unsqueeze(2), packed)
+                del matrices
+            local_tensors.update(zip(chunk, packed.unbind(0), strict=True))
+    return count, batched
 
 
 def _packed_instruction_matrices(
@@ -21,6 +220,11 @@ def _packed_instruction_matrices(
     device: torch.device | str,
     dtype: torch.dtype,
 ) -> torch.Tensor:
+    rotations = packed_rotation_matrices(
+        instructions, bsz=bsz, device=device, dtype=dtype
+    )
+    if rotations is not None:
+        return rotations.contiguous()
     matrices = []
     for instruction in instructions:
         matrix = instruction_matrix_for_mps(
@@ -179,5 +383,6 @@ __all__ = (
     "apply_compiled_mps_one_site_bucket",
     "apply_compiled_mps_two_site_bucket",
     "apply_mps_one_site_bucket",
+    "apply_local_rotation_run",
     "contract_mps_two_site_bucket",
 )

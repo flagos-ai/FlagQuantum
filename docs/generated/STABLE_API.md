@@ -20,7 +20,11 @@ Do not edit. Source: `docs/public_api_v1.json`.
 | `fq.OutputRequest` | Stable | executable contract |
 | `fq.Parameter` | Stable | executable contract |
 | `fq.ParameterExpression` | Stable | executable contract |
+| `fq.Register` | Stable | executable contract |
 | `fq.RuntimePolicy` | Stable | executable contract |
+| `fq.Sx` | Stable | executable contract |
+| `fq.Sy` | Stable | executable contract |
+| `fq.Sz` | Stable | executable contract |
 | `fq.TrainingResult` | Stable | executable contract |
 | `fq.X` | Stable | executable contract |
 | `fq.Y` | Stable | executable contract |
