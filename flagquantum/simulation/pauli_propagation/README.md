@@ -159,3 +159,23 @@ and 12 evenly spaced RZ rotations. Compare the same script with and without
 the CPU extension. Verify the native entry point before timing a built wheel
 with `from flagquantum.simulation.kernels.native_cpu import _C` followed by
 `assert callable(_C.sparse_readout)`.
+
+### Mixed rotation workloads on CUDA
+
+For plans with at most 512 compiled gates and at least one branching
+rotation, a single CUDA block can process the initial expansion across
+multiple rotations. The disjoint scalar path above still takes precedence.
+Each step reads at most 1024 terms and may produce up to 2048 candidates.
+The block compares every word when matching XOR partners, applies pruning
+after merging, and compacts in primary-then-secondary order. Two 2048-row
+buffers alternate. If more than 1024 terms survive, the general algorithm
+resumes at the next gate with the current loss and remaining rotation count.
+A cap of 1024 or less keeps the entire propagation in the block. Output
+reduction, optional dictionary conversion and status readback are separate.
+
+Run `python benchmarks/internal/evidence/mixed_pauli.py --device cuda`
+on both revisions using the same script. It interleaves CX, CZ and RZ
+with repeated generators on 9, 14 and 19 active qubits. Each case reports
+the median of nine warm readouts, retained count, zero-state expectation
+and discarded L1 mass. Compare each pruning mode against the same mode.
+The hard cap of 512 terms does not enforce the adaptive budget of 0.01.

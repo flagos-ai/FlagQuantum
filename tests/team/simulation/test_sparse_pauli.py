@@ -311,3 +311,44 @@ def test_idle_letters_and_native_limb_boundaries() -> None:
         assert result.term_count == 2
         expected = math.sin(0.2) if letter in "IZ" else 0.0
         assert result.expectation == pytest.approx(expected)
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize("active", [9, 10, 11, 13])
+def test_cuda_frontier_handoff(active: int) -> None:
+    pytest.importorskip("cupy")
+    circuit = fq.Circuit(65)
+    for i in range(active):
+        circuit.h(i)
+    for i in range(4):
+        circuit.cz(i, 64).rz(i, 0.23).rz(64, -0.17)
+    sites = [*range(active - 1), 64]
+    for i, q in enumerate(sites):
+        circuit.rz(q, 0.15 + 0.003 * i)
+    label = "".join("X" if i in sites else "I" for i in range(65))
+    plan = SparsePauliPlan(circuit.to_ir(), device="cuda")
+    reference = SparsePauliPlan(circuit.to_ir(), device="cuda")
+    assert plan._frontier is not None
+    reference._frontier = None
+    for cap, cutoff, budget in (
+        (None, 0.0, None),
+        (None, 1e-5, None),
+        (None, 0.0, 0.01),
+        (512, 0.0, None),
+        (1024, 1e-6, None),
+        (1025, 0.0, None),
+    ):
+        actual, expected = [
+            p.readout(
+                label,
+                max_terms=cap,
+                cutoff=cutoff,
+                error_budget=budget,
+                return_terms=True,
+            )
+            for p in (plan, reference)
+        ]
+        assert actual.term_count == expected.term_count
+        assert actual.expectation == pytest.approx(expected.expectation, abs=1e-12)
+        assert actual.discarded_l1 == pytest.approx(expected.discarded_l1, abs=1e-12)
+        assert actual.terms == pytest.approx(expected.terms, abs=1e-12)
