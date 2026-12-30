@@ -111,6 +111,7 @@ def test_bad_lead():
 
 
 @pytest.mark.gpu
+@pytest.mark.triton
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
 def test_graded_csr_matches_index_add():
     pytest.importorskip("triton")
