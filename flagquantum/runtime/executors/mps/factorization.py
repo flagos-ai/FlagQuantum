@@ -44,6 +44,8 @@ def _forward_svd_policy(
         # physical sites on each side. One more site admits a second cut.
         multi_cut = backend == "nccl" and (
             (ranks in (2, 4, 8) and sites >= 24)
+            # Match the distributed driver on measured singleton sweeps.
+            or (ranks == 1 and sites >= 24 and max_bond in (96, 160, 192))
             or (
                 ranks == 2
                 and type(max_bond) is int

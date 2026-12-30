@@ -290,6 +290,7 @@ supply an explicit `FactorizationWorkspacePolicy` with the same driver.
 
 On NVIDIA A100-SXM4-40GB, complete single-sample sweeps can automatically
 use the FP64 Gram eigensolver at caps 8, 16, 32, 64, 128, 256 and 512.
+A singleton NCCL group also covers caps 96, 160 and 192 from 24 sites.
 On 2, 4 or 8 NCCL ranks with at least 24 sites, the same single-sample
 A100 policy also covers multiples of 32 from 96 through 1024. On two
 NCCL ranks this range also applies to shorter sweeps when
@@ -327,12 +328,23 @@ solver policy. The larger gains include solver selection. All three
 modes use two GPUs. Two-process Gloo timings were mixed, including a
 0.7% slowdown at 16 sites and cap 96.
 
-At caps 64 and 128, complete single-sample canonical sweeps on this A100
-can batch the alignment between projections. Each rank uses ordinary
-QR on its first long pass. Later passes group consecutive local sites
-with both bonds at the cap. Segments span 6–32 sites at cap 64 and 6–16
-at cap 128. A rank absorbs the incoming transfer, propagates the Gram
-matrices in complex128 and batches the Cholesky and triangular solves.
+### Checked block alignment
+
+On this A100, complete single-sample canonical sweeps can batch the
+alignment between projections. Each rank uses ordinary QR on its first
+long pass. Later passes group consecutive local sites with both bonds
+at the cap. Each batch needs at least six sites. Limits bound input
+storage to 8 MiB per batch, excluding workspace and validation buffers.
+
+Cap | 32 | 64 | 96 | 128 | 160 | 192 | 256
+---|---:|---:|---:|---:|---:|---:|---:
+Maximum sites | 32 | 32 | 24 | 16 | 12 | 10 | 8
+
+The planner scans each contiguous run once and reserves six sites for
+each remaining batch where possible. At cap 128, a run of 17 sites
+uses blocks of 11 and 6, avoiding a final single-site QR. Each rank
+absorbs its incoming transfer, propagates the Gram matrices in complex128
+and batches the Cholesky and triangular solves within a block.
 The executor checks finiteness, orthogonality and rounded reconstruction
 before replacing any site. A failed check leaves the original segment
 available for sequential QR. The last site sends the usual transfer to
@@ -347,7 +359,36 @@ absorbs its incoming transfer before solving the local segment. No extra
 boundary messages are needed. Ineligible runs keep the existing final
 sweep policy.
 
-At caps 8 and 16 the executor requests this solver directly because the
+[Two A100-SXM4-40GB GPUs](https://github.com/flagos-ai/FlagQuantum/actions/runs/52694562954/job/163079629769),
+complex64, seed 407. The [probe](https://github.com/flagos-ai/FlagQuantum/blob/c308786cba51afb15df7ee3c3c5596298b5e85e8/tests/distributed/mps_auto_gpu.py)
+runs RX and RY at every site followed by RZZ on each adjacent pair.
+The table reports medians of four alternating synchronized maximum-rank
+times after warmup. Prior uses the original widths and greedy blocks.
+Single uses the new policy in a singleton group. The three modes used
+equal FP64 Gram projection counts with zero solver fallbacks in the
+diagnostic passes. Gain compares the two pair times. Peak change is
+the difference in maximum rank allocation.
+
+Sites/layers/cap | Direction | Single ms | Prior pair ms | New pair ms | Gain | Single/pair | Δ peak MiB
+---|---|---:|---:|---:|---:|---:|---:
+64/9/32 | ascending | 476.26 | 378.14 | 361.09 | 1.047× | 1.319× | +2.67
+64/10/96 | descending | 932.36 | 880.58 | 813.37 | 1.083× | 1.146× | +27.83
+48/11/160 | ascending | 832.12 | 842.58 | 779.49 | 1.081× | 1.068× | +27.08
+48/11/192 | descending | 972.55 | 1028.89 | 919.02 | 1.120× | 1.058× | +40.09
+40/11/256 | ascending | 733.75 | 740.01 | 695.46 | 1.064× | 1.055× | +59.01
+54/10/128 | ascending | 624.97 | 578.45 | 576.73 | 1.003× | 1.084× | -5.62
+128/8/64 | ascending | 978.25 | 817.80 | 819.81 | 0.998× | 1.193× | 0.00
+
+The 128-site control accepted the same 114 sites in both modes and ran
+0.2% slower. At 54 sites, rebalancing increased accepted sites from
+64 to 76. Normalized infidelity versus the prior distributed result stayed
+below 4e-11. Message counts and transferred bytes were unchanged on
+each rank. The algorithm parallelizes local solves within a block.
+Consecutive projections still depend on prior truncations.
+
+### Gram solver details
+
+At caps 8 and 16 the executor requests FP64 Gram directly because the
 pair matrices fall below the general automatic selection threshold.
 At caps 32 and 64 on PyTorch 2.13.0+cu126, the left Gram solve for a
 single 64×64 or 128×128 matrix uses a two-entry broadcast batch to

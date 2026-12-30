@@ -326,6 +326,17 @@ class _TruncationSweep:
             self.last = max(self.last, right)
 
 
+def _alignment_chunk(length: int, limit: int) -> int:
+    """Use the fewest blocks, reserving six sites for each subsequent solve."""
+    if length <= limit:
+        return length
+    blocks = (length + limit - 1) // limit
+    if length < blocks * MIN_ALIGNMENT_SITES:
+        # Even a perfect partition leaves a short QR tail.
+        return limit
+    return min(limit, length - (blocks - 1) * MIN_ALIGNMENT_SITES)
+
+
 def _local_steps(
     state: RankOwnedMPSState,
     qubits: range,
@@ -342,29 +353,36 @@ def _local_steps(
         return
     local = state.local_tensors
     offset = 0
-    selected = tuple(qubits)
+    selected = qubits
     width = segment or 64
     limit = ALIGNMENT_LIMIT[width] if segment else 8
     factor = try_alignment_segment if segment else try_canonical_chain
+    stop = 0
     while offset < len(selected):
         first = selected[offset]
         if first not in local:
             yield first, None, 0
             offset += 1
             continue
-        run = []
-        for wire in selected[offset : offset + limit]:
-            tensor = local.get(wire)
-            if tensor is None or tensor.shape != (1, width, 2, width):
-                break
-            run.append(wire)
+        # A transfer between equal-width sites preserves their shape. Scan
+        # the run once, but fetch each block only after absorbing its input.
+        if stop <= offset:
+            stop = offset
+            while stop < len(selected):
+                tensor = local.get(selected[stop])
+                if tensor is None or tensor.shape != (1, width, 2, width):
+                    break
+                stop += 1
+        length = stop - offset
+        size = _alignment_chunk(length, limit) if segment else min(length, limit)
+        run = selected[offset : offset + size]
         result = (
             factor([local[wire] for wire in run], right=right)
             if len(run) >= 2
             else None
         )
         if result is None:
-            for wire in run or [first]:
+            for wire in run or (first,):
                 yield wire, None, 0
             offset += max(1, len(run))
             continue

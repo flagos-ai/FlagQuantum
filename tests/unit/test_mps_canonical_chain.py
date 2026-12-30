@@ -221,7 +221,7 @@ def test_grouped_local_sweep_preserves_canonical_state(
 
 
 @pytest.mark.parametrize("right", [False, True])
-@pytest.mark.parametrize("bond", [64, 128])
+@pytest.mark.parametrize("bond", sorted(chain.ALIGNMENT_LIMIT))
 @pytest.mark.parametrize("singular", [False, True])
 @pytest.mark.parametrize("square_gauges", [False, True])
 @torch.no_grad()
@@ -241,11 +241,11 @@ def test_alignment_segment_sends_one_checked_transfer(
             / (2 * bond) ** 0.5
         )
 
-    local = {wire: sample() for wire in range(9, 17)}
+    local = {wire: sample() for wire in range(10, 18)}
     if singular:
         local[12].zero_()
     incoming = sample()[:, :, 0, :].unsqueeze(-1)
-    ownership = (tuple(range(9)), tuple(local), tuple(range(17, 26)))
+    ownership = (tuple(range(10)), tuple(local), tuple(range(18, 28)))
     results = []
     factor = sweep.try_alignment_segment
 
@@ -271,16 +271,16 @@ def test_alignment_segment_sends_one_checked_transfer(
             local_tensors=local.copy(),
             ownership=ownership,
             rank=1,
-            owner=lambda wire: 0 if wire < 9 else 2 if wire >= 17 else 1,
+            owner=lambda wire: 0 if wire < 10 else 2 if wire >= 18 else 1,
         )
         plan = sweep._TruncationSweep(
-            26, bond, SimpleNamespace(receive=receive, send=send)
+            28, bond, SimpleNamespace(receive=receive, send=send)
         )
-        plan.bonds = [min(2**i, 2 ** (26 - i), bond) for i in range(27)]
-        plan.first, plan.last = 8, 17
+        plan.bonds = [min(2**i, 2 ** (28 - i), bond) for i in range(29)]
+        plan.first, plan.last = 9, 18
         plan.square_gauges = square_gauges
         plan.segment = width
-        plan.prepare(state, 7 if right else 17)
+        plan.prepare(state, 8 if right else 18)
         assert plan.messages == 2 and len(sent) == 1
         return state.local_tensors, sent[0].squeeze(-1)
 
@@ -299,10 +299,10 @@ def test_alignment_segment_sends_one_checked_transfer(
         torch.testing.assert_close(
             gram(transfer), gram(reference), atol=2e-5, rtol=2e-5
         )
-        assert float(local_mixed_canonical_residual(actual, 7 if right else 17)) < 2e-5
+        assert float(local_mixed_canonical_residual(actual, 8 if right else 18)) < 2e-5
 
 
-@pytest.mark.parametrize("bond", [64, 128])
+@pytest.mark.parametrize("bond", sorted(chain.ALIGNMENT_LIMIT))
 def test_alignment_segment_bounds_and_policy(bond: int) -> None:
     site = torch.zeros(1, bond, 2, bond, dtype=torch.complex64)
     with torch.no_grad():
@@ -332,7 +332,10 @@ def test_alignment_default_respects_device_and_overrides(
     monkeypatch.setattr(torch, "get_device_module", lambda device: module)
     assert chain.alignment_width(site, 64) == 64
     assert chain.alignment_width(site, 128) == 128
-    assert chain.alignment_width(site, 256) == 0
+    for width, limit in chain.ALIGNMENT_LIMIT.items():
+        assert chain.alignment_width(site, width) == width
+        assert limit * width**2 * 2 * 8 <= 8 * 1024**2
+    assert chain.alignment_width(site, 512) == 0
     for key in keys:
         monkeypatch.setenv(key, "0")
         assert chain.alignment_width(site, 64) == 0
@@ -396,3 +399,89 @@ def test_final_center_segment_after_boundary_receive(
     for i in local:
         torch.testing.assert_close(actual[i], baseline[i], atol=3e-5, rtol=3e-5)
     assert float(local_mixed_canonical_residual(actual, target)) < 2e-5
+
+
+@pytest.mark.parametrize("right", [False, True])
+@pytest.mark.parametrize("singular", [False, True])
+@torch.no_grad()
+def test_alignment_rebalances_short_tail_with_local_fallback(
+    right: bool, singular: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A remote transfer must follow both blocks, including a rejected second block."""
+    bond = 128
+    count = chain.ALIGNMENT_LIMIT[bond] + 1
+    rng = torch.Generator().manual_seed(731)
+    wires = list(range(1, count + 1))
+    if right:
+        wires.reverse()
+    local = {
+        i: torch.randn(1, bond, 2, bond, dtype=torch.complex64, generator=rng) / 16
+        for i in wires
+    }
+    if singular:
+        local[wires[-3]].zero_()
+    sizes = []
+
+    def checked(sites, *, right):
+        result = chain.try_alignment_segment(sites, right=right)
+        sizes.append((len(sites), result is not None))
+        return result
+
+    monkeypatch.setattr(sweep, "try_alignment_segment", checked)
+    sent = []
+    state = SimpleNamespace(
+        local_tensors=local.copy(),
+        rank=1,
+        owner=lambda wire: 1 if wire in local else (0 if right else 2),
+    )
+    transport = SimpleNamespace(send=lambda value, dst: sent.append(value.squeeze(-1)))
+    step = sweep._right_step if right else sweep._left_step
+    for wire, ready, _ in sweep._local_steps(
+        state,
+        range(count, 0, -1) if right else range(1, count + 1),
+        right=right,
+        grouped=True,
+        segment=bond,
+    ):
+        step(state, wire, transport=transport, ready=ready, normalize_phase=False)
+    assert sizes == [(11, True), (6, not singular)]
+    assert len(sent) == 1
+    assert (
+        float(
+            local_mixed_canonical_residual(
+                state.local_tensors, 0 if right else count + 1
+            )
+        )
+        < 2e-5
+    )
+
+    # Contract against a product basis without materializing the full state.
+    def contract(sites):
+        value = torch.eye(bond, dtype=torch.complex128)
+        for i in sorted(sites):
+            value = value @ sites[i][0, :, i % 2, :].to(torch.complex128)
+        return value
+
+    transfer = sent[0][0].to(torch.complex128)
+    result = contract(state.local_tensors)
+    result = transfer @ result if right else result @ transfer
+    torch.testing.assert_close(result, contract(local), atol=1e-8, rtol=2e-5)
+
+
+@pytest.mark.parametrize("limit", sorted(set(chain.ALIGNMENT_LIMIT.values())))
+def test_alignment_chunk_avoids_unnecessary_serial_sites(limit: int) -> None:
+    minimum = chain.MIN_ALIGNMENT_SITES
+    assert sweep._alignment_chunk(0, limit) == 0
+    for length in range(1, 257):
+        remaining = length
+        chunks = []
+        while remaining:
+            take = sweep._alignment_chunk(remaining, limit)
+            assert 0 < take <= min(remaining, limit)
+            chunks.append(take)
+            remaining -= take
+        assert len(chunks) == (length + limit - 1) // limit
+        if length >= minimum * len(chunks):
+            assert min(chunks) >= minimum
+        else:
+            assert chunks[:-1] == [limit] * (len(chunks) - 1)
