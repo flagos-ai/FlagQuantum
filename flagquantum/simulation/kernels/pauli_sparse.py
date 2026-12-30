@@ -113,7 +113,7 @@ def merge_partners(
 # matching a stable sort. A positive allowance removes a prefix of ascending
 # magnitudes. A cap keeps a prefix of descending magnitudes instead.
 _SELECT = r"""
-extern "C" __global__ void select_terms(
+__device__ void select_block(
     const double* values, unsigned char* keep, int n, int padded,
     double cutoff, int cap, double allowance) {
     __shared__ double mag[2048];
@@ -163,6 +163,12 @@ extern "C" __global__ void select_terms(
         sum += mag[i];
         keep[row[i]] = sum > allowance;
     }
+}
+
+extern "C" __global__ void select_terms(
+    const double* values, unsigned char* keep, int n, int padded,
+    double cutoff, int cap, double allowance) {
+    select_block(values, keep, n, padded, cutoff, cap, allowance);
 }
 """
 
@@ -251,3 +257,28 @@ def path_kernel() -> cp.RawKernel:
     import cupy as cp
 
     return cp.RawKernel(_PATHS, "paths")
+
+
+def gather_terms(
+    rows: cp.ndarray, keys: cp.ndarray, change: cp.ndarray, weights: cp.ndarray
+) -> tuple[cp.ndarray, cp.ndarray]:
+    """Collect surviving keys and coefficients without intermediate index arrays."""
+    import cupy as cp
+
+    n, words = keys.shape
+    out = cp.empty((len(rows), words), dtype=cp.uint64)
+    values = cp.empty(len(rows), dtype=cp.float64)
+    gather = cp.ElementwiseKernel(
+        "int64 index, raw uint64 keys, raw uint64 change, raw float64 weights, "
+        "int64 n, int32 words",
+        "raw uint64 out, float64 value",
+        """
+        const long long src = (index < n ? index : index-n) * words;
+        for (int k = 0; k < words; ++k)
+            out[(long long)i*words+k] = keys[src+k] ^ (index < n ? 0ULL : change[k]);
+        value = weights[index];
+        """,
+        "fq_sparse_gather",
+    )
+    gather(rows, keys, change, weights, cp.int64(n), cp.int32(words), out, values)
+    return out, values
