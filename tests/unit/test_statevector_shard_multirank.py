@@ -1040,3 +1040,39 @@ def test_serial_beam_shares_heads_for_identical_pending_gates(monkeypatch):
     result = multirank._search(ir, graph)
     assert result == multirank._State((2, 3), 0, second)
     assert calls == [(w, 1) for w in range(4)]
+
+
+@pytest.mark.parametrize("seed", [42, 778])
+def test_deep_pipeline_changes_only_local_axes(
+    seed: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from flagquantum.runtime.executors.statevector.sharding.planning import multirank
+
+    rng = Random(seed)
+    circuit = fq.Circuit(32)
+    for q in range(32):
+        circuit.ry(q, rng.random())
+    for _ in range(80):
+        qubits = rng.sample(range(32), 32)
+        for a, b in zip(qubits[::2], qubits[1::2], strict=True):
+            circuit.gate("cry", (a, b), theta=rng.random())
+            circuit.cz(a, b).rx(b, rng.random())
+    ir = circuit.to_ir()
+    monkeypatch.delenv("FQ_STATEVECTOR_RANK_COSTS", raising=False)
+    monkeypatch.setenv("FQ_STATEVECTOR_JOINT_EXCHANGE", "auto")
+    monkeypatch.setenv("FQ_STATEVECTOR_JOINT_PIPELINE", "0")
+    _, old, before = multirank.multi_layout(ir, 8, merge=True, local_world_size=8)
+    monkeypatch.setenv("FQ_STATEVECTOR_JOINT_PIPELINE", "1")
+    _, new, after = multirank.multi_layout(ir, 8, merge=True, local_world_size=8)
+    assert before is not None and after is not None
+    perm = tuple(new[old.index(q)] for q in range(32))
+    assert 0 < perm[0] < 24
+    assert perm[perm[0]] == 0
+    assert perm[24:] == tuple(range(24, 32))
+    for left, right in zip(before.swaps, after.swaps, strict=True):
+        assert left.before_instruction == right.before_instruction
+        assert left.sharded_physical_qubit == right.sharded_physical_qubit
+        assert perm[left.local_physical_qubit] == right.local_physical_qubit
+    assert _check(ir, 8, local_world_size=8) == after
+    monkeypatch.setenv("FQ_STATEVECTOR_SECTOR_COPY", "0")
+    assert _check(ir, 8, local_world_size=8) == before

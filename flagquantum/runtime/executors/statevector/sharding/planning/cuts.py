@@ -719,4 +719,9 @@ def reduce_traffic(
             score = cost + _local_cost(ir, delayed, placed, replay)
             if score < best:
                 path, prior, best = delayed, placed, score
+    if deep and path is not incumbent and model.local_bits == 29:
+        from .multirank import _scheduled
+        from .pipeline_axis import place_deep_axis
+
+        prior = place_deep_axis(_scheduled(ir, path), *prior)
     return path, prior

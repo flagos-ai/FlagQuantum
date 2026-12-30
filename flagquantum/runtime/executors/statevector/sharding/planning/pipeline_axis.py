@@ -125,3 +125,72 @@ def configure_pipeline_axis(sweep: _ShardedForwardSweep) -> None:
                 sweep.ir, sweep.logical_to_physical, sweep.persistent_plan
             )
         )
+
+
+def place_deep_axis(
+    ir: CircuitIR,
+    order: tuple[int, ...],
+    plan: PersistentStatevectorLayoutPlan,
+) -> tuple[tuple[int, ...], PersistentStatevectorLayoutPlan]:
+    """Expose independent local tiles during the second wave of long joint cuts."""
+    from ..communication.topology import joint_mode
+    from .partition import _admit
+    from .residency import _rename
+
+    if (
+        ir.dtype != "complex64"
+        or joint_mode() is False
+        or not get_bool("FQ_STATEVECTOR_JOINT_PIPELINE", True)
+        or not get_bool("FQ_STATEVECTOR_SECTOR_COPY", True)
+        or not get_bool("FQ_STATEVECTOR_PLAN_FUSION", True)
+    ):
+        return order, plan
+
+    local = plan.n_qubits - plan.rank_bits
+    # Preserve the five low address bits for coalesced copies. A single
+    # exchange must retain its axis. The first cut can be a local projection.
+    scores = [0] * (local - 5)
+    excluded = set()
+    boundaries = set()
+    for start, group in groupby(plan.swaps, key=lambda s: s.before_instruction):
+        positions = {swap.local_physical_qubit for swap in group}
+        if len(positions) != 3:
+            excluded.update(positions)
+        elif positions == {0, 1, 2} and start != plan.swaps[0].before_instruction:
+            return order, plan
+        else:
+            boundaries.add(start)
+    if 0 in excluded or len(boundaries) <= 8:
+        return order, plan
+
+    for segment in plan.segments[1:]:
+        start = segment.start_instruction
+        if start not in boundaries:
+            continue
+        gates = ir.instructions[start : min(start + 512, segment.stop_instruction)]
+        mapping = segment.logical_to_physical
+        axes = tuple(local - 1 - mapping[q] for q in order)
+        word = tuple(tuple(axes[q] for q in g.wires) for g in gates)
+        admitted = _admit(word, 8, tuple(g.name for g in gates))
+        if admitted is None:
+            continue
+        factors, _, tiles = admitted
+        # Count the prefix before each axis first participates. The second
+        # transfer hides only a few half-shard passes, even for a long tail.
+        available = set(range(len(scores)))
+        for tile in tiles[:5]:
+            for index in tile:
+                for bit in factors[index]:
+                    available.discard(local - 1 - bit)
+            for axis in available:
+                scores[axis] += 1
+
+    axis = max(
+        (i for i in range(len(scores)) if i not in excluded), key=scores.__getitem__
+    )
+    if scores[axis] < scores[0] + len(boundaries):
+        return order, plan
+    perm = list(range(plan.n_qubits))
+    perm[0], perm[axis] = axis, 0
+    _, placed, mapped = _rename(order, plan, tuple(perm))
+    return placed, mapped

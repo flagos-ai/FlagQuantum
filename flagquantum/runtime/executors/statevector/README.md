@@ -627,6 +627,17 @@ than one modeled local pass after accounting for fusion. The search
 keeps the original route if no candidate qualifies. Set
 `FQ_STATEVECTOR_FUSION_CUTS=0` on every worker to disable this retry.
 
+For a winning long eight-rank route with 29 local bits and complex64
+amplitudes, the planner also scores possible half-shard axes. It counts
+up to five initial tiles per joint interval that can execute without
+touching each axis. A new leading axis must expose at least one extra
+tile per full joint boundary on average. The permutation preserves rank
+ownership and the five lowest address bits. It can change the physical
+output mapping and split transfers into more messages. The estimate uses
+only circuit dependencies, independent of local kernel availability.
+Disabling joint pipelining, sector copies or plan fusion also disables
+this placement.
+
 Set `FQ_STATEVECTOR_SHARD_COST=0` to disable
 this ranking even when a profile is present. Benchmark both policies
 for the intended workload. Reducing packing can split local fusion groups
@@ -1004,7 +1015,11 @@ rotations with absolute angles at most eight radians.
 
 On a single NCCL host with two, four or eight ranks and at least 23 local
 qubits, the same optimization applies when the first change swaps all
-rank qubits with the leading local axes. This path accepts up to 512
+rank qubits with the leading local axes. A 32-qubit eight-rank sweep
+with 2049 to 4096 gates and multiple boundaries can also project when
+axis zero moves to a middle slot. The first cut must select local axes
+1 and 2 plus one axis from 3 through 23. This retains at least 32
+contiguous amplitudes per slice. This path accepts up to 512
 gates under the same gate restrictions. If the X-basis writer is selected,
 every rank builds the common state and applies the Hadamard passes before
 selecting its own sector. Without projection only rank zero has support
