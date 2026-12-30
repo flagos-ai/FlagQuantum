@@ -64,7 +64,7 @@ class PauliBatch:
     def readout(self, labels: Sequence[str]) -> tuple[PauliReadout, ...]:
         """Return letters, phase and zero-state expectation in input order.
 
-        Each label uses uppercase I, X, Y and Z, with wire zero first. Repeated
+        Each label uses uppercase I, X, Y and Z, with qubit zero first. Repeated
         labels are allowed and an empty batch returns an empty tuple.
         """
 
@@ -106,7 +106,7 @@ class PauliBatch:
         tuple[np.ndarray, np.ndarray, np.ndarray]
         | tuple[cp.ndarray, cp.ndarray, cp.ndarray]
     ):
-        """Read a uint8 (batch, wires) array with I=0, X=1, Z=2 and Y=3.
+        """Read a uint8 (batch, qubits) array with I=0, X=1, Z=2 and Y=3.
 
         Return output codes, powers of i and signed expectations on the input
         device. Use NumPy for CPU and CuPy for CUDA. Inputs are never modified.
