@@ -505,3 +505,19 @@ def test_sweep_storage_preserves_cut_shapes(cap: int, world: int) -> None:
     if world == 4 and cap == 16:
         assert maximum(balanced) < maximum(initial)
     assert balanced is initial or maximum(balanced) < maximum(initial)
+
+
+@pytest.mark.parametrize("cap", [128, 256])
+@pytest.mark.parametrize("world, width", [(4, 2), (8, 1)])
+def test_taper_shards_bound_saturated_storage(cap: int, world: int, width: int) -> None:
+    edge = cap.bit_length() - 1
+    sizes = (edge, *([width] * (world - 2)), edge)
+    sites = sum(sizes)
+    initial = forward.initial_mps_ownership(sites, world)
+    result = _balance_sweep_storage(initial, cap)
+    assert tuple(map(len, result)) == sizes
+    assert [wire for part in result for wire in part] == list(range(sites))
+    assert _balance_sweep_storage(result, cap) is result
+    bonds = [min(cap, 2 ** min(i, sites - i)) for i in range(sites + 1)]
+    storage = [sum(bonds[i] * bonds[i + 1] for i in part) for part in result]
+    assert max(storage) == width * cap**2

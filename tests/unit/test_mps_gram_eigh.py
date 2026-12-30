@@ -559,6 +559,7 @@ def test_capped_forward_driver_guards(monkeypatch: pytest.MonkeyPatch) -> None:
         sweeps: bool = False,
         sectors: bool = False,
         dense: bool = False,
+        layout: tuple[str, int, int] | None = None,
     ) -> str:
         return runtime_factorization._forward_svd_policy(
             device,
@@ -571,6 +572,7 @@ def test_capped_forward_driver_guards(monkeypatch: pytest.MonkeyPatch) -> None:
             canonical_sweeps=sweeps,
             parity_sectors=sectors,
             dense_center=dense,
+            sweep_layout=layout,
         )[0]
 
     with torch.enable_grad():
@@ -618,6 +620,14 @@ def test_capped_forward_driver_guards(monkeypatch: pytest.MonkeyPatch) -> None:
                 assert resolve(cap=cap, sweeps=True, batch=batch, budget=0.0) == "gesvd"
             assert resolve(cap=cap, sweeps=True, batch=3) == "gesvd"
             assert resolve(cap=cap, sweeps=True, cutoff=1e-6) == "gesvd"
+        for ranks in (2, 4, 8):
+            for sites in (24, 26):
+                layout = ("nccl", ranks, sites)
+                assert resolve(cap=1024, sweeps=True, layout=layout) == "gram_eigh_fp64"
+                assert resolve(cap=1024, layout=layout) == "gesvd"
+                assert resolve(cap=1024, sweeps=True, layout=layout, batch=2) == "gesvd"
+        for layout in (("gloo", 4, 24), ("nccl", 3, 24), ("nccl", 8, 28)):
+            assert resolve(cap=1024, sweeps=True, layout=layout) == "gesvd"
         dense = resolve(cap=1024, sweeps=True, dense=True)
         assert dense == "gram_eigh_fp64"
         center = torch.empty((1, 2048, 2048), dtype=torch.complex64, device="meta")

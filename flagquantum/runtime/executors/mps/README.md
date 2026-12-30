@@ -108,8 +108,12 @@ potentially truncating cap, the default rebalance threshold starts from
 equal site counts through cap 32. For larger caps, if the planner predicts a
 migration, the executor starts from the proposed destination partition.
 Before allocating the zero state, it can shift interior boundaries among
-cuts with identical bond growth to reduce the largest final shard. It keeps
-the original proposal on ties and leaves cuts near the ends in place.
+cuts with identical bond growth to reduce the largest final shard.
+At caps 128 and 256 it also compares a symmetric layout when four ranks
+share four full-width sites or eight ranks share six. Each outer rank
+owns one tapered end, and the remaining ranks divide the full-width
+sites equally. This can increase traffic on eight ranks. A new layout
+must strictly reduce the predicted largest shard.
 This estimates persistent site storage only. Temporary solver buffers and
 elapsed time depend on the gate sequence. Both shortcuts avoid migration
 and report `stationary_canonical_sweeps`. Each sweep may run in
@@ -229,6 +233,13 @@ supply an explicit `FactorizationWorkspacePolicy` with the same driver.
 
 On NVIDIA A100-SXM4-40GB, complete single-sample sweeps can automatically
 use the FP64 Gram eigensolver at caps 8, 16, 32, 64, 128, 256 and 512.
+At cap 1024 the same A100 policy covers 24- and 26-site complete
+canonical sweeps on 2, 4 or 8 NCCL ranks. These have three or five
+potentially truncating cuts. Each active owner solves its local or
+boundary pair in order, keeping the usual QR gauges between projections.
+The measured two-rank speedup comes from solver selection. Additional
+ranks do not make dependent projections concurrent.
+
 At caps 8 and 16 the executor requests this solver directly because the
 pair matrices fall below the general automatic selection threshold.
 At caps 32 and 64 on PyTorch 2.13.0+cu126, the left Gram solve for a

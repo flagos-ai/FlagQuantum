@@ -824,7 +824,7 @@ def plan_pauli_product_splits(
 def _balance_sweep_storage(
     ownership: tuple[tuple[int, ...], ...], cap: int
 ) -> tuple[tuple[int, ...], ...]:
-    """Balance final tensor storage without moving cuts across tapered ends."""
+    """Reduce peak final site storage on complete canonical sweeps."""
     world = len(ownership)
     sites = ownership[-1][-1] + 1
     edge = (cap - 1).bit_length()
@@ -843,8 +843,7 @@ def _balance_sweep_storage(
 
     cuts = [part[0] for part in ownership] + [sites]
     candidate = cuts.copy()
-    # Only move cuts with saturated bonds on both sides, so each
-    # crossing exchanges the same shapes throughout the sweeps.
+    # First try moving only cuts with identical bond growth.
     for rank, cut in enumerate(cuts[1:-1], 1):
         if edge < cut < sites - edge:
             target = (prefix[-1] * rank / world - prefix[edge]) / (cap * cap)
@@ -853,11 +852,23 @@ def _balance_sweep_storage(
     def largest(bounds: list[int]) -> int:
         return max(prefix[b] - prefix[a] for a, b in pairwise(bounds))
 
-    if any(a >= b for a, b in pairwise(candidate)):
+    best = cuts
+    valid = all(a < b for a, b in pairwise(candidate))
+    if valid and largest(candidate) < largest(best):
+        best = candidate
+
+    # Each tapered end weighs less than one full site. Give each end
+    # its own rank when the interior divides evenly in the measured
+    # layouts. The outer boundaries then use one-way exact transfers.
+    middle = sites - 2 * edge
+    if cap in (128, 256) and (world, middle) in ((4, 4), (8, 6)):
+        stride = middle // (world - 2)
+        symmetric = [0, *range(edge, sites - edge + 1, stride), sites]
+        if largest(symmetric) < largest(best):
+            best = symmetric
+    if best is cuts:
         return ownership
-    if largest(candidate) >= largest(cuts):
-        return ownership
-    return tuple(tuple(range(a, b)) for a, b in pairwise(candidate))
+    return tuple(tuple(range(a, b)) for a, b in pairwise(best))
 
 
 def _plan_mps_rebalance(

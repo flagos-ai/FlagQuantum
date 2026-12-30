@@ -281,8 +281,7 @@ def execute_torch_distributed_mps_forward(
                 compile_site_kernels,
                 p2p_transport,
             )
-        # Product splits fit the thin rank, but changing gauge before any
-        # later truncation can change its retained subspace.
+        # Changing gauge before a projection can change its retained subspace.
         exact_plan = max_bond is None or (
             type(max_bond) is int
             and max_bond > 0
@@ -367,6 +366,7 @@ def execute_torch_distributed_mps_forward(
                 canonical_sweeps=full_sweeps or share_splits,
                 parity_sectors=sectors,
                 dense_center=square_gauges and not sectors,
+                sweep_layout=(backend, world_size, ir.n_wires),
                 truncation_gradient_policy=truncation_gradient_policy,
             )
             factorization_workspace_policy = FactorizationWorkspacePolicy(
