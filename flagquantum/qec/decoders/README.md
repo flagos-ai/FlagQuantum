@@ -100,3 +100,35 @@ nvcc -std=c++17 -arch=sm_80 -O3 --shared -Xcompiler -fPIC "$base/csrc/osd_cuda.c
 nm -D "$base/_osd_kernels.so" | grep detector_solve_packed
 python -m pytest -q tests/qec/test_cuda_osd.py
 ```
+
+### Independent-shot Sparse Blossom matching
+
+The bundled CPU decoder uses [Sparse Blossom](https://arxiv.org/abs/2303.15933)
+on a graph of independent matching edges. It reads packed syndromes in
+increasing detector order by visiting the set bits of each byte. Set
+`FQ_SPARSE_BLOSSOM_THREADS` before constructing a `SparseBlossomDecoder`
+to split independent shots across CPU workers. The default is 1 and the
+accepted range is 1 through 32. Each requested worker allocates its own
+graph and solver arenas at construction, so memory grows with this setting.
+Each call uses at most one worker per eight rows, with at least one worker
+for any nonempty batch. Additional workers launch per call. Calls on one
+decoder still serialize. Keep the default for small batches or when
+parallelizing externally.
+
+To measure prepared rotated Z memory circuits, install the embedded Stim
+build, the bundled matching extension, Stim, NumPy and PyMatching 2.4.
+From the checkout run
+
+```sh
+python tools/development/compare_surface_matching.py --threads 8 --shots 256 --seed 71
+```
+
+The benchmark samples the original noisy circuit using the CPU detector
+event plan. Only the decoder graph uses decomposed errors. It checks
+logical predictions on identical inputs against the PyMatching adapter.
+Pipeline timings include sampling, packing, prediction and failure counting.
+Single-shot timings cover a packed batch of one complete memory experiment.
+Neither metric measures streaming feedback. A live controller also needs
+a sustained syndrome input test, a final-round feedback deadline and a
+backlog measurement. Independent shots cannot stand in for consecutive
+rounds of a single evolving state.

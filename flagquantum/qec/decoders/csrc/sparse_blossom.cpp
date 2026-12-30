@@ -7,6 +7,10 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <charconv>
+#include <cstdlib>
+#include <functional>
+#include <future>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -42,6 +46,7 @@ struct Matcher {
     size_t detectors;
     size_t observables;
     std::mutex mutex;
+    std::vector<std::unique_ptr<Matcher>> replicas;
 };
 
 // All Python-owned buffers stay alive through the argument tuple or local
@@ -95,7 +100,7 @@ std::unique_ptr<Matcher> make_matcher(
     }
     return std::unique_ptr<Matcher>(new Matcher{
         pm::Mwpm(pm::GraphFlooder(std::move(graph)), pm::SearchFlooder(std::move(search))),
-        detectors, observables, {}});
+        detectors, observables, {}, {}});
 }
 
 bool read_edges(PyObject* records, Py_ssize_t detectors, Py_ssize_t observables, std::vector<Edge>& edges) {
@@ -149,7 +154,19 @@ PyObject* create(PyObject*, PyObject* arguments) {
         if (!read_edges(records, detectors, observables, edges)) {
             return nullptr;
         }
+        size_t threads = 1;
+        if (const char* value = std::getenv("FQ_SPARSE_BLOSSOM_THREADS")) {
+            const char* end = value + std::strlen(value);
+            auto result = std::from_chars(value, end, threads);
+            if (result.ec != std::errc{} || result.ptr != end || threads < 1 || threads > 32) {
+                PyErr_SetString(PyExc_ValueError, "FQ_SPARSE_BLOSSOM_THREADS must be between 1 and 32.");
+                return nullptr;
+            }
+        }
         auto matcher = make_matcher(detectors, observables, edges);
+        for (size_t i = 1; i < threads; ++i) {
+            matcher->replicas.push_back(make_matcher(detectors, observables, edges));
+        }
         PyObject* capsule = PyCapsule_New(matcher.get(), capsule_name, dispose_matcher);
         if (capsule != nullptr) {
             matcher.release();
@@ -259,41 +276,64 @@ PyObject* decode_batch_impl(
             // A solver mutates its arenas even for a single decode. Acquire
             // and release this lock entirely outside the interpreter lock.
             std::lock_guard<std::mutex> lock(matcher->mutex);
-            std::vector<size_t> events;
-            events.reserve(matcher->detectors);
-            for (size_t shot = 0; shot < shots; ++shot) {
-                events.clear();
-                const auto* row = reinterpret_cast<const unsigned char*>(data);
-                const size_t remainder = matcher->detectors % 8;
-                if (packed_shots && remainder && (row[input_width - 1] >> remainder)) {
-                    throw std::invalid_argument("Unused packed detector padding bits must be zero.");
-                }
-                for (size_t detector = 0; detector < matcher->detectors; ++detector) {
-                    bool fired = packed_shots ? ((row[detector / 8] >> (detector % 8)) & 1) : row[detector] != 0;
-                    if (fired) {
-                        events.push_back(detector);
+            auto decode = [&](pm::Mwpm& solver, size_t begin, size_t end) {
+                std::vector<size_t> events;
+                events.reserve(matcher->detectors);
+                for (size_t shot = begin; shot < end; ++shot) {
+                    char* dest = predictions + shot * output_width;
+                    events.clear();
+                    const auto* row = reinterpret_cast<const unsigned char*>(data + shot * input_width);
+                    const size_t remainder = matcher->detectors % 8;
+                    if (packed_shots && remainder && (row[input_width - 1] >> remainder)) {
+                        throw std::invalid_argument("Unused packed detector padding bits must be zero.");
+                    }
+                    if (packed_shots) {
+                        // Visit only set bits, in the same detector order as dense input.
+                        for (size_t byte = 0; byte < input_width; ++byte) {
+                            unsigned bits = row[byte];
+                            while (bits) {
+                                events.push_back(byte * 8 + std::countr_zero(bits));
+                                bits &= bits - 1;
+                            }
+                        }
+                    } else {
+                        for (size_t detector = 0; detector < matcher->detectors; ++detector) {
+                            if (row[detector]) events.push_back(detector);
+                        }
+                    }
+                    auto result = decode_row(solver, events);
+                    auto mask = result.obs_mask;
+                    if (with_weights) {
+                        // Match upstream's rescaling of the quantized matching cost.
+                        double weight = static_cast<double>(result.weight) /
+                                        solver.flooder.graph.normalising_constant;
+                        std::memcpy(weight_data + shot * sizeof(double), &weight, sizeof(double));
+                    }
+                    if (packed_predictions) {
+                        // Extract bytes explicitly to preserve little-endian bit order on every host.
+                        for (size_t byte = 0; byte < output_width; ++byte) {
+                            *dest++ = static_cast<char>((mask >> (8 * byte)) & 0xff);
+                        }
+                    } else {
+                        for (size_t observable = 0; observable < matcher->observables; ++observable) {
+                            *dest++ = (mask >> observable) & 1;
+                        }
                     }
                 }
-                data += input_width;
-                auto result = decode_row(matcher->solver, events);
-                auto mask = result.obs_mask;
-                if (with_weights) {
-                    // Match upstream's rescaling of the quantized matching cost.
-                    double weight = static_cast<double>(result.weight) /
-                                    matcher->solver.flooder.graph.normalising_constant;
-                    std::memcpy(weight_data + shot * sizeof(double), &weight, sizeof(double));
-                }
-                if (packed_predictions) {
-                    // Extract bytes explicitly to preserve little-endian bit order on every host.
-                    for (size_t byte = 0; byte < output_width; ++byte) {
-                        *predictions++ = static_cast<char>((mask >> (8 * byte)) & 0xff);
-                    }
-                } else {
-                    for (size_t observable = 0; observable < matcher->observables; ++observable) {
-                        *predictions++ = (mask >> observable) & 1;
-                    }
-                }
+            };
+            // Each worker owns a solver and a disjoint range of output rows.
+            // Async futures join on destruction, including launch or solve failures.
+            const size_t workers = std::min(1 + matcher->replicas.size(), std::max<size_t>(1, shots / 8));
+            auto split = [=](size_t i) {
+                return (shots / workers) * i + std::min(i, shots % workers);
+            };
+            std::vector<std::future<void>> tasks;
+            for (size_t i = 1; i < workers; ++i) {
+                tasks.push_back(std::async(std::launch::async, decode,
+                    std::ref(matcher->replicas[i - 1]->solver), split(i), split(i + 1)));
             }
+            decode(matcher->solver, 0, split(1));
+            for (auto& task : tasks) task.get();
         }
         if (!with_weights) {
             return output;
