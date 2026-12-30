@@ -6,7 +6,11 @@ import pytest
 import torch
 
 import flagquantum as fq
-from flagquantum.runtime.executors.tensor_network import slice_replay, training_cuts
+from flagquantum.runtime.executors.tensor_network import (
+    slice_replay,
+    training_cuts,
+    training_rotations,
+)
 from flagquantum.runtime.executors.tensor_network.sliced_reverse import (
     execute_sliced_tn_explicit_reverse,
 )
@@ -67,7 +71,7 @@ def test_refined_training_path_matches_dense(
     plan = build_tensor_network_expectation(circuit, z=[0])
     initial = plan.slicing_plan(sliced_labels=(13, 14))
     with monkeypatch.context() as patch:
-        patch.setattr(training_cuts, "refine_subtrees", lambda *_: False)
+        patch.setattr(training_rotations, "refine_subtrees", lambda *_: False)
         training_cuts._project_binary_cuts.cache_clear()
         original = training_cuts.select_training_cuts(plan, initial)
     training_cuts._project_binary_cuts.cache_clear()

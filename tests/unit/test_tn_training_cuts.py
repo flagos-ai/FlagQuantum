@@ -583,7 +583,7 @@ def test_paired_row_order_preserves_grid_gradients(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from flagquantum.runtime.executors.tensor_network.training_cone import training_cone
-    from flagquantum.runtime.executors.tensor_network.training_cuts import (
+    from flagquantum.runtime.executors.tensor_network.training_rotations import (
         _rotate_binary_path,
     )
     from flagquantum.runtime.executors.tensor_network.training_sweep import (
@@ -638,7 +638,7 @@ def test_over_budget_grid_sweeps_pairs_of_rows(monkeypatch: pytest.MonkeyPatch) 
 
 
 def test_binary_rotations_revisit_changed_child_and_parent() -> None:
-    from flagquantum.runtime.executors.tensor_network.training_cuts import (
+    from flagquantum.runtime.executors.tensor_network.training_rotations import (
         _rotate_binary_path,
     )
     from flagquantum.simulation.tensor_network.contraction import (
@@ -1531,7 +1531,9 @@ def test_group_local_cuts_preserves_expensive_branches(
 def test_annealed_orders_share_only_the_starting_tree(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from flagquantum.runtime.executors.tensor_network import training_cuts as cuts
+    from flagquantum.runtime.executors.tensor_network import (
+        training_rotations as rotations,
+    )
     from flagquantum.simulation.tensor_network.contraction import (
         _pair_steps_from_dynamic_path,
     )
@@ -1549,14 +1551,14 @@ def test_annealed_orders_share_only_the_starting_tree(
     )
     specs = tuple((node.name, node.labels, tuple(node.tensor.shape)) for node in nodes)
     path = _pair_steps_from_dynamic_path(nodes, (), [(0, 1)] * 5)
-    prepare = Mock(wraps=cuts._rotation_tree)
-    monkeypatch.setattr(cuts, "_rotation_tree", prepare)
-    orders = list(cuts._annealed_orders(path, specs, ()))
+    prepare = Mock(wraps=rotations._rotation_tree)
+    monkeypatch.setattr(rotations, "_rotation_tree", prepare)
+    orders = list(rotations._annealed_orders(path, specs, ()))
     prepare.assert_called_once()
     assert len(orders) == 4
     for seed, order in enumerate(orders):
         assert order == next(
-            cuts._annealed_orders(path, specs, (), ((seed, DEFAULT_WRITE_WEIGHT),))
+            rotations._annealed_orders(path, specs, (), ((seed, DEFAULT_WRITE_WEIGHT),))
         )
 
 
