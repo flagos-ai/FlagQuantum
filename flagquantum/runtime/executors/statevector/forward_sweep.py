@@ -238,7 +238,7 @@ class _ShardedForwardSweep:
         placement = self.world_size, self.local_world_size
         wide_forward = (
             self.ir.n_wires == 33
-            and placement == (8, 4)
+            and placement in ((8, 4), (8, 8), (16, 8))
             and self.dtype == torch.complex64
             and infer_literals
             and _ket_checkpoint_mode() != "all"
