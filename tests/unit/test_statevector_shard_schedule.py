@@ -275,3 +275,36 @@ def test_single_connector_keeps_alternative_filler_pairs() -> None:
         if len(group) == 6
     }
     assert fillers == {frozenset((2, 3)), frozenset((2, 4))}
+
+
+def test_promoting_either_ready_connector_builds_the_bridge_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from unittest.mock import Mock
+
+    from flagquantum.runtime.executors.statevector.sharding.planning import search
+
+    bits = ((0, 1), (2, 3), (4, 5), (6, 7), (1, 2), (5, 6))
+    graph = search.factor_frontier(bits)
+    start = search._Prefix(0.0, graph.indegree, set(range(4)), (), (), 0)
+    build = Mock(wraps=search._path_group)
+    monkeypatch.setattr(search, "_path_group", build)
+    assert list(search._choices(bits, graph, start, 12)) == [
+        ((0, 1, 2, 3), ()),
+        ((0, 1, 2, 3, 4, 5), ()),
+    ]
+    build.assert_called_once()
+
+
+def test_ready_parent_cannot_skip_an_intervening_single_gate() -> None:
+    from flagquantum.runtime.executors.statevector.sharding.planning.schedule import (
+        _connectors,
+        factor_frontier,
+    )
+
+    bits = ((0, 1), (2, 3), (2,), (1, 2))
+    graph = factor_frontier(bits)
+    assert not _connectors(bits, graph, graph.indegree, [0, 1])
+    degree = graph.indegree.copy()
+    degree[3] -= 1
+    assert _connectors(bits, graph, degree, [0]) == {0: [((0, None, 3), {0, 1, 2})]}
