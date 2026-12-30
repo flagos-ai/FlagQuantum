@@ -196,6 +196,9 @@ def measure_sweeps(
     seed: int,
     dtype: torch.dtype,
     driver: str,
+    *,
+    group: torch.distributed.ProcessGroup | None = None,
+    krylov_dim: int = 8,
 ) -> dict[str, object]:
     """Run both sweep directions with compatible charge labels and zero cutoff."""
     state = _initial_state(bond, device, dtype)
@@ -215,7 +218,8 @@ def measure_sweeps(
         cutoff=0.0,
         max_sweeps=sweeps,
         max_iterations=iterations,
-        krylov_dim=8,
+        krylov_dim=krylov_dim,
+        process_group=group,
         local_tolerance=1e-5 if dtype == torch.complex64 else 1e-9,
         seed=seed,
         svd_driver=driver,

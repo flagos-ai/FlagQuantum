@@ -8,7 +8,7 @@ import torch
 
 from .models import MPSConfig
 from .state import MPSState
-from .u1_factorization import factor_blocks
+from .u1_factorization import SpectrumGroup, factor_blocks
 
 # Each key is (incoming charge, physical bit). The outgoing charge is their sum.
 Site = dict[tuple[int, int], torch.Tensor]
@@ -194,6 +194,7 @@ class Window:
         move_left: bool,
         *,
         driver: str = "gesvd",
+        group: SpectrumGroup | None = None,
         counts: dict[str, int] | None = None,
     ) -> tuple[Site, Site, Bond, float]:
         """Split by middle charge with a single global singular value budget."""
@@ -211,7 +212,7 @@ class Window:
             )
             matrices.append(matrix.T if move_left else matrix)
             layouts.append((rows, cols))
-        factors, loss, method = factor_blocks(matrices, cap, cutoff, driver)
+        factors, loss, method = factor_blocks(matrices, cap, cutoff, driver, group)
         del matrices
         if counts is not None:
             counts[method] = counts.get(method, 0) + 1

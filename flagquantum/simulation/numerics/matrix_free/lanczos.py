@@ -74,7 +74,11 @@ def _exclude_ritz_check(
     return squared < 0.25
 
 
-def _reorthogonalize(active: torch.Tensor, w: torch.Tensor) -> torch.Tensor:
+def _reorthogonalize(
+    active: torch.Tensor,
+    w: torch.Tensor,
+    reduce_sum: Callable[[torch.Tensor], torch.Tensor] | None = None,
+) -> torch.Tensor:
     """Use two passes even near invariant subspaces."""
     # Conjugating vectors avoids materializing a full conjugated basis.
     # For small matrices the extra vector launches can cost more than a copy.
@@ -86,6 +90,8 @@ def _reorthogonalize(active: torch.Tensor, w: torch.Tensor) -> torch.Tensor:
     )
     for _ in range(2):
         coeff = (active @ w.conj()).conj() if large else active.conj() @ w
+        if reduce_sum is not None:
+            coeff = reduce_sum(coeff)
         w = w - coeff @ active
     return w
 
@@ -109,6 +115,8 @@ def lowest_ritz_pair(
     tolerance: float,
     verify: Callable[[torch.Tensor], torch.Tensor] | None = None,
     krylov_dim: int | None = None,
+    reduce_sum: Callable[[torch.Tensor], torch.Tensor] | None = None,
+    global_size: int | None = None,
 ) -> RitzPair:
     """Find the smallest Ritz value accessible from the supplied seed.
 
@@ -133,7 +141,11 @@ def lowest_ritz_pair(
     ):
         raise ValueError("Expected a single or double precision floating tensor.")
     validate_krylov_dim(krylov_dim)
-    limit = min(max_iterations, initial.numel())
+    if (reduce_sum is None) != (global_size is None):
+        raise ValueError("Sharded Lanczos requires both reduction and global size.")
+    if reduce_sum is not None and initial.dtype != torch.complex128:
+        raise ValueError("Sharded Lanczos requires complex128.")
+    limit = min(max_iterations, initial.numel() if global_size is None else global_size)
     budget = limit
     if krylov_dim is not None and krylov_dim < limit:
         limit = krylov_dim
@@ -142,7 +154,7 @@ def lowest_ritz_pair(
     seed = initial
     while True:
         count = min(limit, budget - used)
-        pair = _cycle(apply, seed, count, tolerance, verify)
+        pair = _cycle(apply, seed, count, tolerance, verify, reduce_sum)
         used += pair.iterations
         # A one-vector restart would only reassess the same vector.
         if pair.converged or pair.iterations < count or budget - used < 2:
@@ -158,9 +170,15 @@ def _cycle(
     count: int,
     tolerance: float,
     verify: Callable[[torch.Tensor], torch.Tensor] | None,
+    reduce_sum: Callable[[torch.Tensor], torch.Tensor] | None,
 ) -> RitzPair:
     """One fully reorthogonalized cycle, releasing the basis before restart."""
-    norm = torch.linalg.vector_norm(initial)
+
+    def length(x: torch.Tensor) -> torch.Tensor:
+        local = torch.linalg.vector_norm(x)
+        return local if reduce_sum is None else reduce_sum(local.square()).sqrt()
+
+    norm = length(initial)
     if not 0 < float(norm) < math.inf:
         raise ValueError("Expected a finite nonzero seed.")
     basis = initial.new_empty((count, initial.numel()))
@@ -197,7 +215,7 @@ def _cycle(
             value = torch.vdot(vector, applied).real / torch.vdot(vector, vector).real
         else:
             vector, applied = x, action(x)
-        residual = float(torch.linalg.vector_norm(applied - value * vector))
+        residual = float(length(applied - value * vector))
         if not math.isfinite(residual):
             raise ValueError("Non-finite Ritz residual.")
         return value, residual
@@ -213,15 +231,17 @@ def _cycle(
             del q64
         else:
             alpha = torch.vdot(q, y)
+            if reduce_sum is not None:
+                alpha = reduce_sum(alpha)
 
         tri[j, j] = alpha.real
         w = y - alpha.real * q
         if j:
             w = w - tri[j, j - 1] * basis[j - 1]
         active = basis[: j + 1]
-        w = _reorthogonalize(active, w)
-        beta = torch.linalg.vector_norm(w)
-        scale = torch.linalg.vector_norm(y)
+        w = _reorthogonalize(active, w, reduce_sum)
+        beta = length(w)
+        scale = length(y)
         del y
         skip = False
         if beta.is_cuda:
@@ -247,7 +267,7 @@ def _cycle(
                 coeff = vectors[:, 0]
             if stop or bool(beta * coeff[-1].abs() <= tolerance):
                 x = coeff.to(initial.dtype) @ active
-                x = x / torch.linalg.vector_norm(x)
+                x = x / length(x)
                 if stop:
                     # Verification can need a second, wider two-site workspace.
                     del q, active, basis, w
