@@ -195,6 +195,13 @@ no explicit workspace policy and no global error budget.
 | 20 | 512 | Square gauges and eligible sectors | Square gauges and eligible sectors |
 | 22 | 1024 | Parity-preserving sweeps only | Square gauges and eligible sectors |
 
+Entries with sector support also cover complete descending sweeps and
+sweeps that switch direction between layers. The executor reserves the
+balanced partition before planning migrations, keeping the only
+potentially truncating cut at the rank boundary. The additional routing
+requires parity preservation. Dense reverse sweeps keep their usual
+partition planner.
+
 A circuit made entirely of built-in RZ, RXX, RYY and RZZ rotations
 preserves computational parity from the zero state. For a candidate
 projection the left owner groups the pair matrix by Hamming parity and
@@ -203,7 +210,10 @@ selects the ordinary full-matrix split on both ranks. No tolerance is
 used to discard matrix entries.
 
 The left owner factors the even block and sends the odd block to the
-right owner. Both exchange spectra and complementary factors. A stable
+right owner. When the center moves left, both owners factor the transpose
+of their block. Transposing the factors back puts the singular weights
+on the left and orthonormal rows on the right. A declined split uses the
+same orientation. Both exchange spectra and complementary factors. A stable
 descending sort selects the globally largest singular values across both
 blocks, with even values first on exact ties. The discarded weight and
 gap refer to this same global cutoff. Degenerate cutoffs may select a
@@ -217,7 +227,7 @@ On the measured A100, the cap-1024 sector path can use FP64 Gram for
 each 1024 × 1024 block. If a sector check fails, the full matrix
 still follows the general automatic size limit.
 
-For dense 22-qubit sweeps at cap 1024 on two NCCL ranks, the
+For ascending dense 22-qubit sweeps at cap 1024 on two NCCL ranks, the
 A100-SXM4-40GB policy requests FP64 Gram projection directly for the
 2048 × 2048 center. The left owner solves the entire matrix while the
 right owner can advance independent tail gates. The two site transfers
@@ -225,6 +235,35 @@ and the global cutoff are unchanged. This uses more memory than direct
 SVD. The promoted pair is released before the eigensolve and rebuilt
 for the right projection. An explicit workspace policy bypasses this
 specialization. Other shapes retain the general automatic size limit.
+
+#### Reverse and alternating parity sweeps
+
+Two A100-SXM4-40GB GPUs, complex64, 24 layers, batch one, seed 407.
+The [probe](https://github.com/flagos-ai/FlagQuantum/blob/231f7ae4f35229fbf0e7d0c11b60cfa916cf0952/tests/distributed/mps_auto_gpu.py)
+uses RZ and RXX/RYY with selected RZZ gates. Timings are medians of four
+synchronized maximum-rank samples after two warmups, reversing mode order
+on alternate runs. The [first job](https://github.com/flagos-ai/FlagQuantum/actions/runs/52688853885)
+finished five cases before the 180-second timeout. The
+[last case](https://github.com/flagos-ai/FlagQuantum/actions/runs/52689744996)
+ran separately. Prior uses the earlier reverse policy. Balanced keeps
+the new placement and gauges but solves the full matrix. Peak allocation
+is the maximum over both ranks.
+
+Sites/cap | Order | Prior ms | Balanced ms | Parallel ms | Prior/parallel | Peak MiB prior/parallel
+---|---|---:|---:|---:|---:|---:
+18/256 | Descending | 264.18 | 205.00 | 161.02 | 1.64× | 42.7/20.2
+18/256 | Alternate | 218.29 | 226.57 | 183.24 | 1.19× | 45.7/21.7
+20/512 | Descending | 489.73 | 386.86 | 232.92 | 2.10× | 141.8/53.3
+20/512 | Alternate | 442.63 | 402.14 | 255.08 | 1.74× | 149.8/59.3
+22/1024 | Descending | 5503.92 | 5439.44 | 484.90 | 11.35× | 309.5/181.8
+22/1024 | Alternate | 5545.64 | 5651.68 | 514.26 | 10.78× | 341.5/205.8
+
+Normalized infidelity versus the prior result stayed below 2e-10.
+The 1024 comparison includes a solver change from direct SVD to FP64
+Gram on smaller blocks. Both modes use two GPUs. Only the center cut
+can truncate, and the balanced placement increases traffic on alternating
+sweeps. At 20 sites, reported traffic summed across ranks rose from
+68.0 to 304.2 MiB on the alternating case.
 
 ### Batched boundary truncation
 

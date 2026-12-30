@@ -321,9 +321,13 @@ def execute_torch_distributed_mps_forward(
             if automatic and not ordered_sweep and global_error_budget is None
             else None
         )
-        stationary = brickwork or (
-            full_sweeps and max_bond is not None and max_bond <= 32
-        )
+        square_gauges = sectors = False
+        if full_sweeps and default_policy:
+            square_gauges, sectors = _center_projection_policy(
+                rotation_bonds, ownership, max_bond, names, backend
+            )
+        small_sweep = full_sweeps and max_bond is not None and max_bond <= 32
+        stationary = sectors or brickwork or small_sweep
         if plan_rebalances and not stationary and not shard_order:
             product_splits, planned_rebalance, migration_batches = _ordered_plan(
                 ir.instructions,
@@ -336,7 +340,8 @@ def execute_torch_distributed_mps_forward(
                 rotation_bonds=rotation_bonds,
             )
             if full_sweeps and planned_rebalance is not None:
-                # Allocate directly on the planned owners.
+                # Sector sweeps keep the balanced cut. Other plans may move it.
+                square_gauges = False
                 ownership = planned_rebalance[1]
                 planned_rebalance = None
                 stationary = True
@@ -345,11 +350,6 @@ def execute_torch_distributed_mps_forward(
         local_tensors = _zero_product_sites(
             ownership[rank], bsz, resolved_dtype, resolved_device
         )
-        square_gauges = sectors = False
-        if full_sweeps and default_policy:
-            square_gauges, sectors = _center_projection_policy(
-                rotation_bonds, ownership, max_bond, names, backend
-            )
         default_capped = (
             not exact_plan
             and rebalance_threshold == 1.5

@@ -894,21 +894,20 @@ def check_shared_projection(device: torch.device) -> None:
 
 
 @torch.no_grad()
-def check_parity_projection(device: torch.device) -> None:
+def check_parity_projection(device: torch.device, order: str = "ascending") -> None:
     """Compare global truncation, an exact two-sector split and a declined split."""
     import random
     from unittest.mock import patch
 
     from flagquantum.runtime.executors.mps import distribution
 
-    if dist.get_world_size() != 2:
-        return
     rng = random.Random(407)
     circuit = Circuit(18, device=device, dtype=torch.complex128)
     for layer in range(17):
         for site in range(18):
             circuit.rz(site, rng.uniform(-3, 3))
-        for cut in range(17):
+        descending = order == "descending" or (order == "alternate" and layer % 2)
+        for cut in (reversed(range(17)) if descending else range(17)):
             gate = circuit.rxx if layer % 2 == 0 else circuit.ryy
             if layer > 1 and (layer + cut) % 5 == 0:
                 gate = circuit.rzz
@@ -920,17 +919,19 @@ def check_parity_projection(device: torch.device) -> None:
         canonical_center=5,
         canonical_truncation=True,
     )
-    actual = execute_torch_distributed_mps_forward(circuit, **opts)
+    run = execute_torch_distributed_mps_forward
+    actual = run(circuit, **opts)
     assert actual.summary()["parity_boundary_splits"] == 9
     assert actual.canonicalization.residual < 1e-9
     assert sum(r["discarded_weight"] for r in actual.truncation_records) > 1e-9
-    reference = execute_torch_distributed_mps_forward(
-        circuit,
-        factorization_workspace_policy=mps_forward.FactorizationWorkspacePolicy(),
-        **opts,
-    )
+    if order == "ascending":
+        policy = mps_forward.FactorizationWorkspacePolicy()
+        reference = run(circuit, factorization_workspace_policy=policy, **opts)
+    else:
+        with patch.object(mps_forward, "parity_order", return_value=None):
+            reference = run(circuit, **opts)
     with patch.object(distribution, "parity_blocks", return_value=None):
-        fallback = execute_torch_distributed_mps_forward(circuit, **opts)
+        fallback = run(circuit, **opts)
     assert reference.parity_boundary_splits == fallback.parity_boundary_splits == 0
     assert actual.boundary_messages == reference.boundary_messages + 36
     assert fallback.boundary_messages == reference.boundary_messages + 9
@@ -1006,7 +1007,9 @@ def main() -> None:
             for batch in (2, 4):
                 check_cuda_multisample_gram(device, batch)
         check_shared_projection(device)
-        check_parity_projection(device)
+        if dist.get_world_size() == 2:
+            for order in ("ascending", "descending", "alternate"):
+                check_parity_projection(device, order)
         check_descending_centers(device)
         check_disjoint_layers(device)
         check_disjoint_layers(device, canonical=True)

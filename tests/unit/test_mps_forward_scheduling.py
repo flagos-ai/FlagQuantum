@@ -633,7 +633,7 @@ def test_independent_sweeps_require_isolated_truncating_shards() -> None:
 
 
 @pytest.mark.parametrize("cap", [128, 256, 512, 1024])
-def test_center_projection_requires_saturated_balanced_ascending_sweeps(
+def test_center_projection_requires_saturated_balanced_sweeps(
     cap: int,
 ) -> None:
     half = cap.bit_length()
@@ -653,7 +653,21 @@ def test_center_projection_requires_saturated_balanced_ascending_sweeps(
         )
     uneven = (left[:-1], (left[-1],) + right)
     assert policy(cuts, uneven, cap, rotations, "nccl") == (False, False)
-    assert policy(cuts[::-1], (left, right), cap, rotations, "nccl") == (False, False)
+    span = 2 * half - 1
+    for sequence in (cuts[::-1], cuts[:span] + cuts[span:][::-1]):
+        assert policy(sequence, (left, right), cap, rotations, "gloo") == (True, True)
+        assert policy(sequence, (left, right), cap, rotations, "nccl") == (
+            cap >= 256,
+            cap >= 256,
+        )
+        assert policy(sequence, (left, right), cap, rotations | {"rx"}, "nccl") == (
+            False,
+            False,
+        )
+        assert policy(sequence[:-1], (left, right), cap, rotations, "gloo") == (
+            False,
+            False,
+        )
     assert policy(cuts, (left, right), cap, rotations, "other") == (False, False)
 
 

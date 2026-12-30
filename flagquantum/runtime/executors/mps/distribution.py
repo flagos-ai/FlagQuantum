@@ -219,6 +219,7 @@ def _parity_boundary(
     instruction: Instruction,
     matrix: torch.Tensor | None,
     transport: _CappedGateTransport,
+    weights_left: bool,
     right_work: Callable[[], None] | None,
 ) -> tuple[int, int, dict[str, Any] | None]:
     """Solve one exact parity block per owner with a global truncation."""
@@ -240,7 +241,12 @@ def _parity_boundary(
         size = other.nbytes + flag.nbytes
         if blocks is None:
             a, b, info = _apply_two_mps_tensors_with_info(
-                local[left], other, matrix, state.config, reverse=reverse
+                local[left],
+                other,
+                matrix,
+                state.config,
+                reverse=reverse,
+                weights_left=weights_left,
             )
             local[left] = a
             transport.send(b, dst=peer)
@@ -262,7 +268,13 @@ def _parity_boundary(
             return 3, size + b.nbytes, None
         block = local[right].new_empty((k, k))
         _known_shape_p2p(block, peer=peer, sending=False, process_group=group)
-    u, values, v, driver = factor_sector(block, state.config.svd_driver)
+    # Factor B.T = Q R on descending cuts. B = R.T Q.T carries the
+    # weights left and leaves orthonormal rows on the right.
+    u, values, v, driver = factor_sector(
+        block.mT if weights_left else block, state.config.svd_driver
+    )
+    if weights_left:
+        u, v = v.mT, u.mT
     outgoing = torch.cat(((v if first else u).reshape(-1), values))
     incoming = torch.empty_like(outgoing)
     code = order.new_tensor([_DRIVERS.index(driver)])
@@ -318,7 +330,9 @@ def apply_rank_boundary_gate(
         and transport.parity_order is not None
         and 2 * min(transport.left_before[1], transport.before[3]) > transport.cap
     ):
-        return _parity_boundary(state, instruction, matrix, transport, right_work)
+        return _parity_boundary(
+            state, instruction, matrix, transport, weights_left, right_work
+        )
     if isinstance(transport, _CappedGateTransport) and transport.shared_projection:
         assert matrix is not None
         return _shared_boundary_split(state, instruction, matrix, transport)
