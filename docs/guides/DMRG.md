@@ -231,15 +231,23 @@ it first moves the two joined site factors to host memory until their
 replacement at the split. The maximum local size of this pair appears in
 `memory.peak_local_host_pair_bytes` when offloading is active.
 
-Ranks process at most one transition per output owner in a round.
-For each transition the planner counts the largest of the left boundary,
-right boundary and source vector block. It budgets 8 GiB for their sum
-across transitions, allowing one oversized transition to run alone.
-Each round reads the three inputs separately and updates the output
-in row tiles with a 128 MiB intermediate target. The three live inputs,
-communication buffers, Krylov basis and output require additional space.
-This policy trades repeated transfers for lower peak memory. Include both
-`action_sent_bytes` and `halo_sent_bytes` when measuring those transfers.
+The planner packs transitions into the earliest round that fits, keeping
+the original accumulation order for each output. For each of the left
+boundary, right boundary and vector routes, it budgets 4.5 GiB per rank
+for distinct inputs and another 4.5 GiB for outgoing copies. Reading a
+block twice on the same rank in one round counts once. Sending it to two
+different ranks counts twice on the sender. A single oversized transition
+can exceed a budget. The three live inputs, communication buffers, Krylov
+basis and output require additional space. Products use row tiles with
+a 128 MiB intermediate target.
+
+Each rank reserves up to 5 GiB of logical block space for frequently
+used boundary matrices. The cache fills on demand and expires with the
+bound action. Vector inputs are exchanged afresh on every application.
+Read `memory.peak_local_action_cache_bytes` for the largest planned cache
+on that rank. Include both `action_sent_bytes` and `halo_sent_bytes`
+when measuring traffic. The first application can transfer more than
+later applications in the same window.
 The default smaller-window path binds the boundary matrices once per solve.
 
 After the last sweep, the solver releases the environment caches. It

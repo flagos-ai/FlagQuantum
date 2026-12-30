@@ -91,6 +91,25 @@ def _check_routing(group: dist.ProcessGroup) -> None:
     assert mesh.calls == calls
 
 
+def test_stream_round_limits_and_reuse() -> None:
+    key = ("start", 0)
+    peer = ("done", 1)
+    src = (0, 0, 0)
+    term: u1_stream.Term = (src, src, key, peer, 1.0)
+    batch = u1_stream._Round()
+    with patch.object(u1_stream, "_TRANSFER_BYTES", 8):
+        assert batch.accept(term, 1, [(0, key, 0, 8)])
+        # The same reader reuses a resident input, another needs a new send.
+        assert batch.accept(term, 1, [(0, key, 0, 8)])
+        assert not batch.accept(term, 2, [(0, key, 0, 8)])
+        # A new sender cannot exceed the existing reader's input budget.
+        assert not batch.accept(term, 1, [(0, peer, 2, 8)])
+        # Rejected terms must not consume resources. Routes are independent.
+        assert batch.accept(term, 0, [(0, peer, 2, 8)])
+        assert batch.accept(term, 1, [(1, peer, 0, 8)])
+        assert len(batch.terms) == 4
+
+
 def _check_streaming(group: dist.ProcessGroup, device: str) -> None:
     # Rectangular matrices force multiple row tiles and repeated output updates.
     like = torch.empty((), device=device, dtype=torch.complex128)
@@ -133,18 +152,32 @@ def _check_streaming(group: dist.ProcessGroup, device: str) -> None:
             shard = Shard(mesh, window)
             action = u1_stream.StreamAction(shard, storage, i)
             assert all(len(batch) == 1 for batch in action.batches)
+            with patch.object(u1_stream, "_TRANSFER_BYTES", 1 << 20):
+                packed = u1_stream.StreamAction(shard, storage, i)
+            assert len(packed.batches) == 1 < len(action.batches)
+            assert packed.batches[0] == [t for batch in action.batches for t in batch]
             reference = u1_mpo.Action(window, expected, i)
+            traffic = []
             for _ in range(2):
                 x = like.new_empty(window.size).normal_(generator=gen)
                 local = like.new_empty(shard.vector.size)
                 for key in shard.vector.parts:
                     shard.vector.view(local, key).copy_(window.view(x, key))
                 y = action(local)
+                before = mesh.transfers["action_sent_bytes"]
+                torch.testing.assert_close(packed(local), y)
+                traffic.append(mesh.transfers["action_sent_bytes"] - before)
+                assert packed.ready == packed.keep
                 full = reference(x)
                 for key in shard.vector.parts:
                     torch.testing.assert_close(
                         shard.vector.view(y, key), window.view(full, key)
                     )
+            assert traffic[1] <= traffic[0]
+            if i == 1:
+                assert (
+                    mesh.sum(like.real.new_tensor(traffic[0] - traffic[1])).item() > 0
+                )
             for layer in storage.left[1:] + storage.right[1:]:
                 assert all(x.device.type == "cpu" for x in layer.values())
             storage.invalidate(i)
