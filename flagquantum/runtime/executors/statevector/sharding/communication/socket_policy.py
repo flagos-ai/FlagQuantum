@@ -240,7 +240,7 @@ def forward_group(
                 ir,
                 world,
                 local,
-                torch.cuda.get_device_name(device),
+                torch.get_device_module(device).get_device_name(device),
                 socket_job=socket_job,
                 detect=detect,
             )
