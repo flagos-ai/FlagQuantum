@@ -7,7 +7,8 @@
     "approval_record": "docs/api-changes/FQ-GRADIENT-API-20261002.md",
     "amendment_records": [
       "docs/api-changes/FQ-VECTOR-DERIVATIVES-20261026.md",
-      "docs/api-changes/FQ-JVP-RETURN-PAIR-20261226.md"
+      "docs/api-changes/FQ-JVP-RETURN-PAIR-20261226.md",
+      "docs/api-changes/FQ-GRADIENT-ADJOINT-20261228.md"
     ]
   },
   "implementation_authorized": true,
@@ -19,7 +20,7 @@
   ],
   "root_removals": [],
   "signatures": {
-    "gradient": "(program: 'Callable[[Tensor], Any]', parameters: 'Tensor', loss: 'Callable[[Any], Tensor] | None' = None, *, method: 'str' = 'auto', step: 'float | None' = None, directions: 'int' = 1, generator: 'Generator | None' = None) -> 'GradientResult'",
+    "gradient": "(program: 'Callable[[Tensor], Any] | Circuit', parameters: 'Tensor', loss: 'Callable[[Any], Tensor] | Observable | None' = None, *, method: 'str' = 'auto', step: 'float | None' = None, directions: 'int' = 1, generator: 'Generator | None' = None) -> 'GradientResult'",
     "jacobian": "(program: 'Callable[[Tensor], Tensor]', parameters: 'Tensor') -> 'Tensor'",
     "jvp": "(program: 'Callable[[Tensor], Tensor]', parameters: 'Tensor', tangents: 'Tensor') -> 'tuple[Tensor, Tensor]'",
     "vjp": "(program: 'Callable[[Tensor], Tensor]', parameters: 'Tensor', cotangents: 'Tensor') -> 'Tensor'"
@@ -43,6 +44,15 @@
     "primal_is_not_returned_by_vjp": true,
     "replaces_a_second_implementation": false
   },
+  "analytic_expectation": {
+    "pair": ["Circuit", "Observable"],
+    "methods": ["auto", "adjoint", "autograd"],
+    "adjoint_evidence": {
+      "backward_status": "completed",
+      "checkpoint_policy.strategy": "reversible_adjoint"
+    },
+    "fallback_reason": "Only automatic selection reports an unsupported gate or observable profile."
+  },
   "declared_methods": [
     "auto",
     "autograd",
@@ -51,14 +61,16 @@
     "spsa"
   ],
   "refused_methods": {
-    "adjoint": "no standalone adjoint entry point; the reversible sweep is reachable only as the backward pass behind PyTorch autograd, and no result reports whether backward used adjoint replay"
+    "adjoint": "callable programs cannot request a reversible sweep; supply a Circuit and an Observable together"
   },
   "documented_result_type": "flagquantum.gradients.GradientResult",
   "documented_result_fields": [
     "gradient",
     "method",
     "exact",
-    "step"
+    "step",
+    "fallback_reason",
+    "evidence"
   ],
   "rules": {
     "resolved_method_is_reported": true,

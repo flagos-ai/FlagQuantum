@@ -1,0 +1,178 @@
+{
+  "Register": {
+    "kind": "class",
+    "qualified_name": "flagquantum.core._register.Register",
+    "constructor": {
+      "parameters": [
+        {
+          "name": "size",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "annotation": "int",
+          "default": {
+            "kind": "missing"
+          }
+        },
+        {
+          "name": "dim",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "annotation": "int",
+          "default": {
+            "kind": "literal",
+            "value": 2
+          }
+        },
+        {
+          "name": "name",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "annotation": "str | None",
+          "default": {
+            "kind": "literal",
+            "value": null
+          }
+        }
+      ],
+      "return": "None"
+    },
+    "dataclass": [
+      {
+        "class_frozen": true,
+        "class_order": false
+      },
+      {
+        "name": "size",
+        "type": "int",
+        "default": {
+          "kind": "missing"
+        },
+        "default_factory": {
+          "kind": "missing"
+        },
+        "init": true,
+        "keyword_only": false
+      },
+      {
+        "name": "dim",
+        "type": "int",
+        "default": {
+          "kind": "literal",
+          "value": 2
+        },
+        "default_factory": {
+          "kind": "missing"
+        },
+        "init": true,
+        "keyword_only": false
+      },
+      {
+        "name": "name",
+        "type": "str | None",
+        "default": {
+          "kind": "literal",
+          "value": null
+        },
+        "default_factory": {
+          "kind": "missing"
+        },
+        "init": true,
+        "keyword_only": false
+      }
+    ]
+  },
+  "Sx": {
+    "kind": "callable",
+    "qualified_name": "flagquantum.core.operators.local.Sx",
+    "signature": {
+      "parameters": [
+        {
+          "name": "target",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "annotation": "int | RegisterIndex | Register",
+          "default": {
+            "kind": "missing"
+          }
+        }
+      ],
+      "return": "LocalObservable"
+    }
+  },
+  "Sy": {
+    "kind": "callable",
+    "qualified_name": "flagquantum.core.operators.local.Sy",
+    "signature": {
+      "parameters": [
+        {
+          "name": "target",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "annotation": "int | RegisterIndex | Register",
+          "default": {
+            "kind": "missing"
+          }
+        }
+      ],
+      "return": "LocalObservable"
+    }
+  },
+  "Sz": {
+    "kind": "callable",
+    "qualified_name": "flagquantum.core.operators.local.Sz",
+    "signature": {
+      "parameters": [
+        {
+          "name": "target",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "annotation": "int | RegisterIndex | Register",
+          "default": {
+            "kind": "missing"
+          }
+        }
+      ],
+      "return": "LocalObservable"
+    }
+  },
+  "Sm": {
+    "kind": "callable",
+    "qualified_name": "flagquantum.core.operators.local.Sm",
+    "signature": {
+      "parameters": [
+        {
+          "name": "target",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "annotation": "int | RegisterIndex | Register",
+          "default": {
+            "kind": "missing"
+          }
+        }
+      ],
+      "return": "LocalObservable"
+    }
+  },
+  "Sp": {
+    "kind": "callable",
+    "qualified_name": "flagquantum.core.operators.local.Sp",
+    "signature": {
+      "parameters": [
+        {
+          "name": "target",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "annotation": "int | RegisterIndex | Register",
+          "default": {
+            "kind": "missing"
+          }
+        }
+      ],
+      "return": "LocalObservable"
+    }
+  },
+  "boson": {
+    "kind": "module",
+    "module": "flagquantum.boson"
+  },
+  "fermion": {
+    "kind": "module",
+    "module": "flagquantum.fermion"
+  },
+  "states": {
+    "kind": "module",
+    "module": "flagquantum.states"
+  }
+}

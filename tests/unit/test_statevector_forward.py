@@ -1500,6 +1500,42 @@ def test_apply_swaps_without_persistent_plan_uses_the_legacy_exchange(monkeypatc
     assert len(fallback_calls) == 2
 
 
+@pytest.mark.parametrize("rank", [0, 1])
+@pytest.mark.parametrize("projected", [False, True])
+def test_projected_cx_uses_shard_dispatch_for_owned_control(
+    monkeypatch, rank, projected
+):
+    from flagquantum.runtime.executors.statevector import forward_sweep as fs
+    from flagquantum.runtime.executors.statevector.sharding.execution.prefix import (
+        LocalProjection,
+    )
+
+    monkeypatch.setattr(fs, "_collective_world_size", lambda group: 2)
+    monkeypatch.setattr(fs, "_collective_rank", lambda group: rank)
+    monkeypatch.setattr(fs, "_cross_shard_cx_packing_enabled", lambda: True)
+    sweep = _ShardedForwardSweep(
+        fq.Circuit(4).cx(0, 1), device="cpu", local_world_size=2, infer_literals=True
+    )
+    mapping = (3, 1, 2, 0)
+    sweep.persistent_mapping[:] = mapping
+    if projected:
+        sweep.local_projection = LocalProjection(mapping, (0,), (0,), 1, 0, True)
+    source = torch.arange(8, dtype=torch.float32).to(torch.complex64).reshape(1, 8)
+    sweep.shard_state.amplitudes.copy_(source)
+    calls = []
+    apply = forward_fusion._vectorized_local_gate
+
+    def record(*args, **kwargs):
+        calls.append(kwargs["local_1q"])
+        return apply(*args, **kwargs)
+
+    monkeypatch.setattr(forward_fusion, "_vectorized_local_gate", record)
+    assert sweep.after_swap(0) == 1
+    expected = source.view(2, 2, 2).flip(1).reshape_as(source) if rank else source
+    torch.testing.assert_close(sweep.shard_state.amplitudes, expected)
+    assert calls == ([sweep._local_1q] if projected and rank else [])
+
+
 def test_rank_control_requires_proven_block_structure_and_local_target() -> None:
     sweep = object.__new__(_ShardedForwardSweep)
     sweep.plan = _pair_exchange_plan(2, 8)

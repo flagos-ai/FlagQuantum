@@ -1,0 +1,250 @@
+"""Propagate auxiliary blocks and retain requested snapshots."""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Callable
+from dataclasses import dataclass, field
+
+import torch
+
+from ..drives import Drive, advance, stage_derivative
+from ..integrators import advance_interval
+from ..integrators.adaptive import RK4Interval, adaptive_interval
+from ..problem import _error, _solve_max_iterations
+from .generator import Generator, Operator, SearchWorkspace
+from .packing import HermitianPacking
+
+
+@dataclass(frozen=True)
+class Problem:
+    hamiltonian: Operator
+    couplings: tuple[Operator, ...]
+    mode_counts: tuple[int, ...]
+    coefficients: tuple[torch.Tensor, torch.Tensor, torch.Tensor]
+    initial: torch.Tensor
+    times: torch.Tensor
+    observables: dict[str, torch.Tensor]
+    max_tier: int
+    method: str
+    solve_tolerance: float
+    require_gradients: bool
+    collapse: tuple[torch.Tensor, ...] = ()
+    drives: tuple[Drive, ...] = ()
+    initial_blocks: torch.Tensor | None = None
+    store_hierarchy: str = "final"
+    compression: str | None = None
+    rk_tolerance: float | None = None
+
+    workspace: SearchWorkspace | None = field(default=None, compare=False, repr=False)
+
+    def generator(self, *, local_kernel: str | None = None) -> Generator:
+        domain = None
+        if local_kernel is not None:
+            from .shard import direct_domain
+
+            if self.workspace:
+                self.workspace.select(self.mode_counts, self.max_tier)
+                if self.workspace.domain is None:
+                    self.workspace.domain = direct_domain(self)
+                domain = self.workspace.domain
+            else:
+                domain = direct_domain(self)
+        generator = Generator(
+            self.hamiltonian,
+            self.couplings,
+            self.mode_counts,
+            self.coefficients,
+            self.max_tier,
+            self.collapse,
+            domain,
+            self.workspace,
+        )
+        if domain is not None:
+            generator.prepare_local(
+                self.initial,
+                workspace=self.workspace,
+                allow_fusion=local_kernel == "triton_csr",
+            )
+        return generator
+
+    @property
+    def auxiliary_count(self) -> int:
+        """Number of retained coefficients including the physical state."""
+        return math.comb(len(self.coefficients[0]) + self.max_tier, self.max_tier)
+
+
+def initial_blocks(problem: Problem) -> torch.Tensor:
+    """Return the full continuation state or the factorized initial hierarchy."""
+    if problem.initial_blocks is not None:
+        return problem.initial_blocks
+    rho = problem.initial
+    if not problem.couplings:
+        return rho.unsqueeze(0)
+    return torch.cat(
+        (rho[None], rho.new_zeros((problem.auxiliary_count - 1, *rho.shape)))
+    )
+
+
+Step = Callable[[torch.Tensor, torch.Tensor], torch.Tensor]
+Capture = Callable[[Step, torch.Tensor, torch.Tensor], Step]
+
+
+def propagate(
+    problem: Problem,
+    *,
+    capture: Capture | None = None,
+    local_kernel: str | None = None,
+    reduce_max: Callable[[torch.Tensor], torch.Tensor] | None = None,
+    rk_steps: list[RK4Interval] | None = None,
+) -> tuple[torch.Tensor, float, tuple[torch.Tensor, ...]]:
+    """Advance physical or operator-inserted blocks without normalization."""
+    physical, defect, snapshots, finite = propagate_tensors(
+        problem,
+        capture=capture,
+        rk_steps=rk_steps,
+        local_kernel=local_kernel,
+        reduce_max=reduce_max,
+    )
+    if reduce_max is not None:
+        finite = reduce_max((~finite).float()) == 0
+    check_finite(finite)
+    return physical, defect, snapshots
+
+
+def check_finite(finite: torch.Tensor) -> None:
+    if not finite.all():
+        raise _error(
+            "non_finite_value", "nonfinite evolution; refine the time grid", "times"
+        )
+
+
+def propagate_tensors(
+    problem: Problem,
+    *,
+    capture: Capture | None = None,
+    local_kernel: str | None = None,
+    reduce_max: Callable[[torch.Tensor], torch.Tensor] | None = None,
+    rk_steps: list[RK4Interval] | None = None,
+) -> tuple[torch.Tensor, float, tuple[torch.Tensor, ...], torch.Tensor]:
+    """Keep finite checks on device until the mapped parameter chunk is complete."""
+    rho = problem.initial
+    blocks = initial_blocks(problem)
+    generator: Callable[[torch.Tensor], torch.Tensor]
+    if not problem.couplings:
+        from ..lindblad.generator import Liouvillian
+
+        generator = Liouvillian(
+            problem.hamiltonian, problem.collapse, hilbert_dimension=rho.size(-1)
+        ).derivative
+        state = blocks[0]
+    else:
+        generator = problem.generator(local_kernel=local_kernel)
+        state = blocks
+    packing = None
+    if problem.compression:
+        packing = HermitianPacking(rho)
+        full = generator
+        state = packing.pack(state)
+
+        def packed_derivative(x: torch.Tensor) -> torch.Tensor:
+            return packing.pack(full(packing.unpack(x)))
+
+        generator = packed_derivative
+    keep_all = problem.store_hierarchy == "all" and bool(problem.couplings)
+    snapshots = [state] if keep_all else []
+    trajectory = [rho]
+    del blocks
+    defect = 0.0
+    intervals = problem.times.diff()
+    replay = None
+    if capture is not None and intervals.numel():
+
+        def step(x: torch.Tensor, dt: torch.Tensor) -> torch.Tensor:
+            return advance_interval(
+                generator,
+                x,
+                dt,
+                method=problem.method,
+                solve_tolerance=problem.solve_tolerance,
+                solve_max_iterations=_solve_max_iterations(
+                    math.ceil(math.sqrt(x.numel()))
+                ),
+            )[0]
+
+        replay = capture(step, state, intervals[0])
+    adaptive_rhs = (
+        stage_derivative(generator, problem.drives)
+        if problem.rk_tolerance is not None
+        else None
+    )
+
+    def error_norm(delta: torch.Tensor) -> torch.Tensor:
+        error = packing.max_abs(delta) if packing is not None else delta.abs().amax()
+        return reduce_max(error) if reduce_max is not None else error
+
+    for index, duration in enumerate(intervals):
+        if adaptive_rhs is not None:
+            assert problem.rk_tolerance is not None
+            state, stats = adaptive_interval(
+                adaptive_rhs,
+                state,
+                problem.times[index] if problem.drives else None,
+                duration,
+                problem.rk_tolerance / len(intervals),
+                error_norm=error_norm,
+            )
+            if rk_steps is not None:
+                rk_steps.append(stats)
+            residual = 0.0
+        elif replay is not None:
+            state, residual = replay(state, duration), 0.0
+        elif problem.drives:
+            state, residual = advance(
+                generator, problem.drives, state, problem.times[index], duration
+            )
+        else:
+            state, residual = advance_interval(
+                generator,
+                state,
+                duration,
+                method=problem.method,
+                solve_tolerance=problem.solve_tolerance,
+                solve_max_iterations=_solve_max_iterations(
+                    math.ceil(math.sqrt(state.numel()))
+                ),
+            )
+        if not math.isfinite(residual) or residual > problem.solve_tolerance:
+            raise _error(
+                "integration_not_converged",
+                f"relative defect {residual} exceeds tolerance",
+                "solve_tolerance",
+            )
+        defect = max(defect, residual)
+        if keep_all:
+            snapshots.append(state)
+        # A view alone would retain every full hierarchy in inference mode.
+        if packing is not None:
+            trajectory.append(packing.unpack(state[0]))
+        else:
+            trajectory.append(state[0].clone() if problem.couplings else state)
+    physical = torch.stack(trajectory)
+    finite = torch.isfinite(physical).all() & torch.isfinite(state).all()
+    if problem.couplings and problem.store_hierarchy == "final":
+        snapshots.append(state)
+    return physical, defect, tuple(snapshots), finite
+
+
+def observe(problem: Problem, physical: torch.Tensor) -> dict[str, torch.Tensor]:
+    """Use the physical vacuum trajectory for either solver."""
+    if problem.require_gradients and not physical.requires_grad:
+        raise _error(
+            "gradients_not_available",
+            "trajectory has no live gradient graph",
+            "require_gradients",
+        )
+    outputs = {
+        name: torch.einsum("...ij,ji->...", physical, matrix).real
+        for name, matrix in problem.observables.items()
+    }
+    return outputs

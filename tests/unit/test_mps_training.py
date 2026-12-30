@@ -860,6 +860,12 @@ def test_owner_rows_fall_back_for_other_types_and_large_byte_counts(
     assert calls == [group]
 
 
+def _reference_bytes(value: torch.Tensor) -> bytes:
+    """Read logical CPU bytes without NumPy or the production storage helpers."""
+    flat = value.detach().resolve_conj().resolve_neg().contiguous().flatten()
+    return bytes(flat.view(torch.uint8).tolist())
+
+
 @pytest.mark.parametrize("mixed", [False, True])
 def test_distinct_tensor_runs_preserve_checkpoint_and_shapes(mixed: bool) -> None:
     from flagquantum.runtime.executors.mps.records import _StaticTapeCache

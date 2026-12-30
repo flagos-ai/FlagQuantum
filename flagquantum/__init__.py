@@ -8,10 +8,11 @@ from typing import TYPE_CHECKING, Any
 from .version import __version__
 
 if TYPE_CHECKING:
-    from . import experimental, twin
+    from . import boson, dynamics, experimental, fermion, states, twin
     from ._api import compile, from_openqasm, gradient, jacobian, jvp, plan, run, vjp
     from .circuit import Circuit
     from .compute.remote.jobs import restore_job, submit
+    from .core._register import Register
     from .core.ir import (
         IR_VERSION,
         CircuitIR,
@@ -19,15 +20,14 @@ if TYPE_CHECKING:
         IRSerializationError,
         IRValidationError,
     )
-    from .core.measurement import (
-        OutputRequest,
-        counts,
-        density_matrix,
-        expectation,
-        probabilities,
-        samples,
-        vn_entropy,
-    )
+    from .core.measurement import OutputRequest as OutputRequest
+    from .core.measurement import counts as counts
+    from .core.measurement import density_matrix as density_matrix
+    from .core.measurement import expectation as expectation
+    from .core.measurement import probabilities as probabilities
+    from .core.measurement import samples as samples
+    from .core.measurement import vn_entropy as vn_entropy
+    from .core.operators.local import Sm, Sp, Sx, Sy, Sz
     from .core.operators.observable import I, Observable, X, Y, Z
     from .core.parameters import Parameter, ParameterExpression
     from .runtime.contracts import (
@@ -42,6 +42,10 @@ if TYPE_CHECKING:
     from .runtime.experiment import load, save
     from .runtime.training import TrainingResult, train
 
+_MEASUREMENTS = "OutputRequest counts density_matrix expectation probabilities samples vn_entropy".split()
+_SPINS = ("Sm", "Sp", "Sx", "Sy", "Sz")
+_NAMESPACES = ("boson", "dynamics", "experimental", "fermion", "states", "twin")
+_DERIVATIVES = ("gradient", "jacobian", "jvp", "vjp")
 __author__, __license__ = "FlagQuantum Team", "Apache-2.0"
 
 __all__ = (
@@ -58,45 +62,41 @@ __all__ = (
     "MeasurementResult",
     "Module",
     "Observable",
-    "OutputRequest",
+    *_MEASUREMENTS,
     "Parameter",
     "ParameterExpression",
+    "Register",
     "RuntimePolicy",
+    *_SPINS,
     "TrainingResult",
     "X",
     "Y",
     "Z",
     "compile",
-    "counts",
-    "density_matrix",
     "distributed",
-    "expectation",
+    *_NAMESPACES,
     "from_openqasm",
-    "gradient",
-    "jacobian",
-    "jvp",
+    *_DERIVATIVES,
     "plan",
-    "probabilities",
     "run",
     "save",
     "load",
     "submit",
     "restore_job",
-    "samples",
     "train",
-    "vjp",
-    "vn_entropy",
     "__version__",
-    "experimental",
-    "twin",
 )
 
 
 def __getattr__(name: str) -> Any:
-    if name in {"experimental", "twin"}:
+    if name in _NAMESPACES:
         return import_module(f".{name}", __name__)
     if name in {"save", "load"}:
         return getattr(import_module(".runtime.experiment", __name__), name)
+    if name == "Register":
+        return import_module(".core._register", __name__).Register
+    if name in _SPINS:
+        return getattr(import_module(".core.operators.local", __name__), name)
     if name == "Circuit":
         return getattr(import_module(".circuit", __name__), name)
     if name in ("CircuitIR", "IRSerializationError", "IRValidationError", "IR_VERSION"):
@@ -121,17 +121,11 @@ def __getattr__(name: str) -> Any:
         return getattr(import_module(".runtime.distributed", __name__), name)
     if name in {"I", "Observable", "X", "Y", "Z"}:
         return getattr(import_module(".core.operators.observable", __name__), name)
-    if name in ("OutputRequest", "counts", "density_matrix", "expectation"):
-        return getattr(import_module(".core.measurement", __name__), name)
-    if name in ("probabilities", "samples", "vn_entropy"):
+    if name in _MEASUREMENTS:
         return getattr(import_module(".core.measurement", __name__), name)
     if name in {"submit", "restore_job"}:
         return getattr(import_module(".compute.remote.jobs", __name__), name)
-    if name in {"compile", "from_openqasm", "gradient", "plan", "run"} or name in {
-        "jacobian",
-        "jvp",
-        "vjp",
-    }:
+    if name in ("compile", "from_openqasm", "plan", "run") or name in _DERIVATIVES:
         return getattr(import_module("._api", __name__), name)
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 

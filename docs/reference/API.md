@@ -488,10 +488,18 @@ assuming the route that was requested.
 takes `directions` and `generator` and is the only method that does. Passing
 `step` to an exact method is refused rather than ignored.
 
-`method="adjoint"` is refused. FlagQuantum has no standalone adjoint entry
-point: the reversible adjoint sweep is the backward pass behind PyTorch
-autograd, and no result reports whether backward used it. Use `"autograd"` and
-read the execution mode instead.
+For a callable program, requesting `method="adjoint"` raises `CapabilityError`.
+For a named static CPU circuit, use `fq.gradient(circuit, parameters, observable)`.
+Provide one finite real value per name in `circuit.parameter_names` order,
+in circuit precision. Use a single process, batch size one, default initial
+state and no classical control. See the [adjoint guide](../guides/ADJOINT_EXPECTATION.md).
+
+Use `method="adjoint"` to require a reversible sweep or `method="autograd"`
+for direct differentiation. The default tries the sweep first. An unsupported
+gate or observable profile selects autograd and sets `fallback_reason`.
+Only a completed sweep returns `evidence`, which reports `backward_status`
+as `completed` and `checkpoint_policy.strategy` as `reversible_adjoint`.
+Both new fields default to `None`.
 
 Differentiation needs an expectation value, which the stabilizer mode cannot
 serve. `"statevector"`, `"mps"`, and `"tensor_network"` all work and agree,
@@ -1408,3 +1416,118 @@ builds and installed native acceptance passed, including an environment without
 the Stim Python package. See the implementation acceptance record in
 `docs/development/QEC_COMPILED_DEM_SAMPLING_PROPOSAL.md`. This bounded
 capability makes no performance, threshold, full-parity or scalability claim.
+
+## Bosonic DQME-SQ evolution
+
+For one bath, pass the system Hamiltonian, coupling operator and bath directly.
+
+```python
+import flagquantum as fq
+
+d = fq.dynamics
+system = d.OpenQuantumSystem(
+    hamiltonian=fq.X(0),
+    coupling=fq.Z(0),
+    bath=d.BosonicBath(eta=[0.1], gamma=[1.0]),
+)
+result = fq.run(
+    system, solver=d.DQME(max_tier=3),
+    initial_state="0", times=[0., .01, .02],
+    outputs=fq.expectation(fq.Z(0)),
+)
+print(result.expectation())
+```
+
+`result.plan` holds the same plan as an explicit call to `fq.plan`.
+Use `DQME(integrator="krylov-exponential", solve_tolerance=1e-10, max_tier=3)`
+to configure a direct solve. The default is Runge-Kutta. For multiple
+independent baths use interactions and optionally inspect the plan before running.
+
+```python
+import flagquantum as fq
+
+system = fq.dynamics.OpenQuantumSystem(
+    hamiltonian=fq.X(0),
+    interactions=[
+        fq.dynamics.Interaction(operator=fq.Z(0), bath=fq.dynamics.DrudeLorentzBath(
+            reorganization_energy=0.16, cutoff=0.8, temperature=0.6).decompose("matsubara", order=2)),
+        fq.dynamics.Interaction(operator=fq.X(0), bath=fq.dynamics.BosonicBath([0.1], [1.0])),
+    ],
+)
+solver = fq.dynamics.DQME(max_tier=3)
+plan = fq.plan(system, solver=solver, initial_state="0", times=[0., .01, .02],
+               outputs=fq.expectation(fq.Z(0), name="spin"))
+result = fq.run(plan)
+print(result.expectation("spin"))
+```
+
+The in-process `fq.dynamics.DQMEPlan` fixes all execution inputs. Supply
+`method`, `solve_tolerance` and `options` when planning. A
+`fq.dynamics.DQMEResult` contains physical density matrices, probabilities,
+named expectations and diagnostics. Use `fq.dynamics.decompose(bath, "pade", order=4)`
+or the equivalent method on the bath. See the [differentiable CPU example](../../examples/simulation/dqme_spin_boson.py)
+and [convergence guide](../../flagquantum/simulation/dynamics/dqme/README.md).
+
+Each interaction represents an independent environment. The tier is shared
+across all modes. Choose the expansion per bath before planning. Legacy programs constructed as DQME with hamiltonian, coupling and
+bath still accept a string solver in fq.plan.
+
+To run the same system as projected native circuits, set
+`path="circuit"` on the DQME solver and select `"statevector"`, `"density_matrix"`, `"mps"` or
+`"tensor_network"` through `fq.ExecutionOptions(method=...)`. A circuit
+uses one symmetric product step per output interval. See the
+[backend comparison](../../examples/simulation/dqme_circuit.py).
+The optional result fields `pauli_terms`, `log_success_probabilities` and
+`success_probabilities` describe the projected circuit path. Direct runs
+retain `maximum_relative_defect`, which is absent for product formulas.
+
+With circuit `density_matrix`, `final_encoded_density_matrix` holds the
+conditional register after removing the ancilla. Only this mode accepts
+`noise_model` for gate channels. With noise, `density_matrices` and observables
+are trace-reference estimates that can violate Hermiticity or positivity.
+Inspect `diagnostics()` before interpreting them. Readout rules are refused.
+
+### Ordered registers in open systems
+
+`registers=[spin, atom]` defines the tensor order spin ⊗ atom. The first
+site is most significant. Run the [order example](../../examples/simulation/dqme_registers.py)
+to see both orders and their identical local predictions.
+
+```python
+import flagquantum as fq
+
+d = fq.dynamics
+spin = fq.Register(1, name="spin")
+atom = fq.Register(1, dim=3, name="atom")
+system = d.OpenQuantumSystem(
+    registers=[spin, atom],
+    hamiltonian=fq.X(spin) + 0.3 * fq.Sz(atom) + 0.1 * fq.Z(spin) * fq.Sx(atom),
+    coupling=fq.Sz(atom),
+    bath=d.BosonicBath([0.16 - 0.08j], [1.0]),
+)
+print(system)
+result = fq.run(system, solver=d.DQME(max_tier=2),
+                initial_state={spin: 0, atom: 2}, times=[0., .01, .02])
+print(result.expectation(fq.Sz(atom)))
+print(result.reduced_density_matrix(atom).shape)
+```
+
+The order is visible in `system.summary()` and `result.plan.to_dict()["tensor_order"]`.
+For registered systems, a tuple gives one level per site in that order.
+A dictionary can use register objects, unique names or indexed elements.
+Every site must be assigned exactly once. A register of size two takes two
+levels, for example `{pair: (0, 1)}`. Use a tensor for arbitrary amplitudes,
+density matrices and batches. Raw tensors follow declaration order.
+
+Pauli X, Y, Z require a two-level site. Sx, Sy, Sz use spin (dim−1)/2 in
+descending magnetic order. A one-site register may stand for its only element.
+For larger registers select an element such as `pair[0]`. A register belongs
+to the system by identity. Creating a second object with the same name is an error
+when it is used as an operand of the first system.
+
+After evolution, `result.expectation(operator)` uses stored matrices.
+`result.reduced_density_matrix([atom, spin])` keeps sites in the requested
+order, retaining time and optional batch axes. `result.marginal_probabilities(atom)`
+returns the real diagonal. `result.probabilities` still gives full populations.
+Mixed dimensions require direct evolution. All-qubit registered models also
+support the existing projected circuit path.

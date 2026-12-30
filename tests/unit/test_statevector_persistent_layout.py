@@ -161,3 +161,107 @@ def test_rank_local_bit_swap_transposes_global_basis_bits(monkeypatch):
 
     assert torch.equal(outputs[0], torch.tensor([[0, 2, 1, 3]], dtype=torch.complex64))
     assert torch.equal(outputs[1], torch.tensor([[4, 6, 5, 7]], dtype=torch.complex64))
+
+
+@pytest.mark.parametrize(
+    ("world_size", "order"),
+    [
+        (2, (1, 2, 3, 4, 6, 7, 8, 0, 5, 9)),
+        (4, (1, 2, 3, 4, 6, 0, 5, 9, 7, 8)),
+        (8, (1, 2, 3, 4, 0, 5, 9, 6, 7, 8)),
+    ],
+)
+def test_dependency_frontier_preserves_residency_and_source_order(
+    world_size: int, order: tuple[int, ...]
+) -> None:
+    # The first CX waits for two separate gates. Both wires then unlock
+    # the same successor, which must enter the frontier exactly once.
+    circuit = fq.Circuit(5).x(4).x(0).x(1).cx(0, 1).cx(0, 1)
+    ir = circuit.cx(4, 1).x(2).x(3).cx(2, 3).x(1).to_ir()
+    scheduled = schedule_statevector_dependency_dag(ir, world_size=world_size)
+    positions = {id(gate): index for index, gate in enumerate(ir.instructions)}
+    assert tuple(positions[id(gate)] for gate in scheduled.instructions) == order
+
+
+@pytest.mark.parametrize("rank", [0, 1])
+@pytest.mark.parametrize("axis", [0, 1])
+@pytest.mark.parametrize("inplace", [False, True])
+def test_swap_uses_disjoint_contiguous_storage(monkeypatch, rank, axis, inplace):
+    state = torch.arange(8).to(torch.complex64).view(1, 8)
+    before = state.clone()
+    packing = torch.full((1, 4), -1, dtype=state.dtype)
+    incoming = torch.empty_like(packing)
+    sent = _local_bit_view(state, bit_position=2 - axis, bit_value=1 - rank)
+    expected = state.clone()
+    _local_bit_view(expected, bit_position=2 - axis, bit_value=1 - rank).fill_(42)
+    buffers = []
+
+    def exchange(ops):
+        source, target = [op[1] for op in ops]
+        buffers.append(target)
+        assert torch.equal(source, sent)
+        assert source.data_ptr() == (sent if axis == 0 else packing).data_ptr()
+
+        class Work:
+            def wait(self):
+                assert torch.equal(before, state)
+                target.fill_(42)
+
+        return [Work()]
+
+    monkeypatch.setattr(torch.distributed, "P2POp", lambda *args: args)
+    monkeypatch.setattr(torch.distributed, "batch_isend_irecv", exchange)
+    result, count, size = distributed_swap_rank_local_bits(
+        state,
+        rank=rank,
+        n_qubits=4,
+        rank_bits=1,
+        local_physical_qubit=axis,
+        sharded_physical_qubit=3,
+        output=state if inplace else None,
+        send_buffer=packing,
+        receive_buffer=incoming if inplace else None,
+    )
+    assert (count, size) == (1, 32)
+    assert torch.equal(result, expected)
+    if axis == 0:
+        assert torch.all(packing == -1)
+        destination = _local_bit_view(result, bit_position=2, bit_value=1 - rank)
+        assert (
+            buffers[0].data_ptr() == (incoming if inplace else destination).data_ptr()
+        )
+    if not inplace:
+        assert torch.equal(before, state)
+
+
+@pytest.mark.parametrize("rank", [0, 1])
+def test_batched_swap_keeps_each_rows_local_half(monkeypatch, rank):
+    shards = torch.arange(48).to(torch.complex64).view(3, 2, 8)
+    state = shards[:, rank].contiguous()
+    before = state.clone()
+    expected = shards.view(3, 2, 2, 2, 2).transpose(1, 3).reshape(3, 2, 8)
+
+    def exchange(ops):
+        source, target = [op[1] for op in ops]
+        assert source.is_contiguous() and target.is_contiguous()
+
+        class Work:
+            def wait(self):
+                peer = shards[:, 1 - rank]
+                target.copy_(_local_bit_view(peer, bit_position=1, bit_value=rank))
+
+        return [Work()]
+
+    monkeypatch.setattr(torch.distributed, "P2POp", lambda *args: args)
+    monkeypatch.setattr(torch.distributed, "batch_isend_irecv", exchange)
+    result, count, size = distributed_swap_rank_local_bits(
+        state,
+        rank=rank,
+        n_qubits=4,
+        rank_bits=1,
+        local_physical_qubit=1,
+        sharded_physical_qubit=3,
+    )
+    assert (count, size) == (1, 96)
+    assert torch.equal(result, expected[:, rank])
+    assert torch.equal(state, before)

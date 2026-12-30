@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 import operator
 from collections.abc import Sequence
+from typing import Any
 
 import torch
 
@@ -24,6 +25,36 @@ def build_molecular_problem(
     Geometry is in angstrom; energies and integrals are in hartree. No network,
     credential or remote execution is used. Install the chemistry-pyscf extra.
     """
+    solve = _solve_rhf(geometry, basis, charge, convergence_tolerance, max_cycles)
+    from pyscf import ao2mo
+
+    molecule = solve.mol
+    energy = float(solve.e_tot)
+    coefficients = solve.mo_coeff
+    n = coefficients.shape[1]
+    one = torch.tensor(
+        coefficients.T @ solve.get_hcore() @ coefficients, dtype=torch.float64
+    )
+    two = torch.tensor(
+        ao2mo.kernel(molecule, coefficients, compact=False).reshape(n, n, n, n),
+        dtype=torch.float64,
+    )
+    return MolecularProblem(
+        one,
+        two,
+        int(molecule.nelectron),
+        float(molecule.energy_nuc()),
+        reference_energy=energy,
+    )
+
+
+def _solve_rhf(
+    geometry: Sequence[tuple[str, Sequence[float]]],
+    basis: str,
+    charge: int,
+    convergence_tolerance: float,
+    max_cycles: int,
+) -> Any:
     if isinstance(charge, bool):
         raise TypeError("charge must be an integer")
     charge = operator.index(charge)
@@ -49,7 +80,7 @@ def build_molecular_problem(
     if not atoms:
         raise ValueError("geometry must contain at least one atom")
     try:
-        from pyscf import ao2mo, gto, scf
+        from pyscf import gto, scf
     except ImportError as exc:
         raise ImportError(
             "install flagquantum[chemistry-pyscf] for the direct PySCF driver"
@@ -65,19 +96,29 @@ def build_molecular_problem(
     energy = float(solve.kernel())
     if not solve.converged:
         raise ValueError("PySCF RHF did not converge within the requested cycles")
-    coefficients = solve.mo_coeff
-    n = coefficients.shape[1]
-    one = torch.tensor(
-        coefficients.T @ solve.get_hcore() @ coefficients, dtype=torch.float64
+    if not math.isfinite(energy):
+        raise ValueError("PySCF RHF returned a nonfinite energy")
+    return solve
+
+
+def rhf_energy_gradient(
+    geometry: Sequence[tuple[str, Sequence[float]]],
+    *,
+    basis: str = "sto-3g",
+    charge: int = 0,
+    convergence_tolerance: float = 1e-10,
+    max_cycles: int = 100,
+) -> tuple[float, torch.Tensor]:
+    """Return RHF total energy (Ha) and nuclear derivatives (Ha/Bohr).
+
+    Coordinates are in angstroms, matching build_molecular_problem. Rows keep
+    input atom order. The gradient includes nuclear repulsion and is the
+    negative of the force. This optional CPU calculation has no autograd graph.
+    """
+    solve = _solve_rhf(geometry, basis, charge, convergence_tolerance, max_cycles)
+    gradient = torch.tensor(
+        solve.nuc_grad_method().kernel(), dtype=torch.float64, device="cpu"
     )
-    two = torch.tensor(
-        ao2mo.kernel(molecule, coefficients, compact=False).reshape(n, n, n, n),
-        dtype=torch.float64,
-    )
-    return MolecularProblem(
-        one,
-        two,
-        int(molecule.nelectron),
-        float(molecule.energy_nuc()),
-        reference_energy=energy,
-    )
+    if gradient.shape != (len(geometry), 3) or not torch.isfinite(gradient).all():
+        raise ValueError("invalid PySCF nuclear gradient")
+    return float(solve.e_tot), gradient

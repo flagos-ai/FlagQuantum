@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import OrderedDict
 from collections.abc import Iterable, Mapping, Sequence
+from functools import lru_cache
 from typing import Any
 
 import torch
@@ -65,39 +66,34 @@ def _compress_pauli_sum_mpo(
 
     term_count = len(local_products)
     n_qubits = len(local_products[0])
+    if n_qubits == 1:
+        matrix = torch.einsum(
+            "k,kij->ij", coefficients, torch.stack([term[0] for term in local_products])
+        )
+        return (matrix.reshape(1, 1, 2, 2).to(output_device),)
     physical_dim = 4
-    local_by_wire = tuple(
-        torch.stack(tuple(product[qubit] for product in local_products))
-        for qubit in range(n_qubits)
-    )
-    cores = [
-        (coefficients[:, None, None] * local_by_wire[0]).reshape(
-            1, term_count, physical_dim
-        )
-    ]
-    diagonal = torch.eye(
-        term_count, dtype=coefficients.dtype, device=coefficients.device
-    )
-    for qubit in range(1, n_qubits - 1):
-        core = diagonal[:, :, None, None] * local_by_wire[qubit][:, None, :, :]
-        cores.append(core.reshape(term_count, term_count, physical_dim))
-    cores.append(local_by_wire[-1].reshape(term_count, 1, physical_dim))
-
+    cores = []
+    core = (
+        coefficients[:, None, None] * torch.stack([term[0] for term in local_products])
+    ).reshape(1, term_count, physical_dim)
     for qubit in range(n_qubits - 1):
-        left_rank, right_rank, _ = cores[qubit].shape
-        matrix = (
-            cores[qubit].permute(0, 2, 1).reshape(left_rank * physical_dim, right_rank)
-        )
+        left_rank, right_rank, _ = core.shape
+        matrix = core.permute(0, 2, 1).reshape(left_rank * physical_dim, right_rank)
         left, singular, right = torch.linalg.svd(matrix, full_matrices=False)
         threshold = relative_tolerance * singular[0]
         rank = max(1, int(torch.count_nonzero(singular > threshold)))
         left = left[:, :rank]
         transfer = singular[:rank, None] * right[:rank, :]
-        cores[qubit] = left.reshape(left_rank, physical_dim, rank).permute(0, 2, 1)
-        next_right = cores[qubit + 1].shape[1]
-        cores[qubit + 1] = torch.matmul(
-            transfer, cores[qubit + 1].reshape(right_rank, -1)
-        ).reshape(rank, next_right, physical_dim)
+        cores.append(left.reshape(left_rank, physical_dim, rank).permute(0, 2, 1))
+        # Absorb the transfer directly into the implicit diagonal term index.
+        # The final site sums the paths into the scalar right boundary.
+        local = torch.stack([term[qubit + 1] for term in local_products]).reshape(
+            term_count, physical_dim
+        )
+        if qubit + 2 == n_qubits:
+            cores.append((transfer @ local).unsqueeze(1))
+        else:
+            core = transfer[:, :, None] * local[None, :, :]
     return tuple(
         core.reshape(core.shape[0], core.shape[1], 2, 2).to(output_device)
         for core in cores
@@ -136,7 +132,9 @@ def _cached_pauli_sum_mpo(
     return cores
 
 
-def _path(nodes: Sequence[TensorNetworkNode]) -> tuple[ContractionPathStep, ...]:
+def _path(
+    nodes: Sequence[TensorNetworkNode], *, start: int = 0
+) -> tuple[ContractionPathStep, ...]:
     return tuple(
         ContractionPathStep(
             node_index=index,
@@ -144,7 +142,7 @@ def _path(nodes: Sequence[TensorNetworkNode]) -> tuple[ContractionPathStep, ...]
             labels=node.labels,
             shape=tuple(node.tensor.shape),
         )
-        for index, node in enumerate(nodes)
+        for index, node in enumerate(nodes, start)
     )
 
 
@@ -163,6 +161,25 @@ def _require_observable_qubits(qubits: Iterable[int], n_qubits: int) -> None:
         raise ValueError("observable qubit index out of range")
 
 
+@lru_cache(maxsize=4)
+def _expectation_prefix(
+    layout: tuple[tuple[str, tuple[int, ...], tuple[int, ...]], ...],
+) -> tuple[int, tuple[ContractionPathStep, ...]]:
+    """Cache only immutable ket and bra descriptors, never tensors or metadata."""
+    offset = 1 + max((label for _, labels, _ in layout for label in labels), default=0)
+    ket = tuple(
+        ContractionPathStep(i, "ket:" + name, labels, shape)
+        for i, (name, labels, shape) in enumerate(layout)
+    )
+    bra = tuple(
+        ContractionPathStep(
+            len(layout) + i, "bra:" + name, tuple(k + offset for k in labels), shape
+        )
+        for i, (name, labels, shape) in enumerate(layout)
+    )
+    return offset, ket + bra
+
+
 def build_tensor_network_expectation(
     plan_or_circuit: TensorNetworkContractionPlan | Any,
     *,
@@ -172,22 +189,62 @@ def build_tensor_network_expectation(
 ) -> TensorNetworkExpectationPlan:
     """Build a direct tensor-network expectation plan for a Pauli product."""
 
-    ket_plan = ensure_local_tensor_network_plan(plan_or_circuit)
+    return _bind_expectation(
+        ensure_local_tensor_network_plan(plan_or_circuit), x=x, y=y, z=z
+    )
+
+
+def _bind_expectation(
+    ket_plan: TensorNetworkContractionPlan,
+    *,
+    x: Sequence[int] | None,
+    y: Sequence[int] | None,
+    z: Sequence[int] | None,
+    share_constants: bool = False,
+) -> TensorNetworkExpectationPlan:
+    """Only the trainer consumes a private, read-only plan within one step."""
     x_set, y_set, z_set = set(x or ()), set(y or ()), set(z or ())
     if (x_set & y_set) or (x_set & z_set) or (y_set & z_set):
         raise ValueError("A qubit can appear in only one of x, y, or z.")
     _require_observable_qubits(x_set | y_set | z_set, ket_plan.n_qubits)
 
-    max_label = max(
-        (label for node in ket_plan.nodes for label in node.labels), default=0
-    )
-    offset = max_label + 1
-    ket_nodes = _clone_nodes_with_offset(ket_plan.nodes, offset=0, conjugate=False)
-    bra_nodes = _clone_nodes_with_offset(ket_plan.nodes, offset=offset, conjugate=True)
+    source = ket_plan.nodes
+    # Bind each call's tensors and metadata, including fresh conjugate views.
+    # Avoid caching large or shape-polymorphic plans.
+    # Training can reuse the ket and bra descriptors across updates for
+    # the full 4,096-node projection budget. The public builder keeps its limit.
+    prefix: tuple[ContractionPathStep, ...] = ()
+    if (
+        ket_plan.program_cache is not None
+        and 0 < len(source) <= (2048 if share_constants else 1024)
+        and not torch.compiler.is_compiling()
+    ):
+        offset, prefix = _expectation_prefix(
+            tuple((n.name, tuple(n.labels), tuple(n.tensor.shape)) for n in source)
+        )
+        nodes = [
+            TensorNetworkNode(n.tensor, step.labels, step.name, n.metadata)
+            for n, step in zip(source, prefix[: len(source)], strict=True)
+        ]
+        # The training ket already shares zero states and fixed gates.
+        # Reuse their conjugate views by object identity within this binding.
+        views: dict[int, torch.Tensor] = {}
+        for n, step in zip(source, prefix[len(source) :], strict=True):
+            if share_constants and not n.tensor.requires_grad:
+                key = id(n.tensor)
+                if key not in views:
+                    views[key] = torch.conj(n.tensor)
+                bra = views[key]
+            else:
+                bra = torch.conj(n.tensor)
+            nodes.append(TensorNetworkNode(bra, step.labels, step.name, n.metadata))
+    else:
+        offset = 1 + max((label for n in source for label in n.labels), default=0)
+        nodes = list(_clone_nodes_with_offset(source, offset=0, conjugate=False))
+        nodes.extend(_clone_nodes_with_offset(source, offset=offset, conjugate=True))
     ket_outputs = ket_plan.output_labels
     bra_outputs = tuple(label + offset for label in ket_outputs)
     batch_label = ket_outputs[0]
-    nodes: list[TensorNetworkNode] = list(ket_nodes) + list(bra_nodes)
     reference = (
         ket_plan.nodes[0].tensor
         if ket_plan.nodes
@@ -201,17 +258,20 @@ def build_tensor_network_expectation(
         )
     )
     observable_qubits = tuple(sorted(x_set | y_set | z_set))
+    matrices: dict[str | None, torch.Tensor] = {}
     for qubit in range(ket_plan.n_qubits):
         name = (
             "x"
             if qubit in x_set
             else "y" if qubit in y_set else "z" if qubit in z_set else None
         )
-        matrix = (
-            _identity_matrix_like(reference)
-            if name is None
-            else _fixed_gate_matrix_like(name, reference)
-        )
+        if name not in matrices or not share_constants:
+            matrices[name] = (
+                _identity_matrix_like(reference)
+                if name is None
+                else _fixed_gate_matrix_like(name, reference)
+            )
+        matrix = matrices[name]
         nodes.append(
             TensorNetworkNode(
                 tensor=matrix,
@@ -226,7 +286,7 @@ def build_tensor_network_expectation(
         nodes=tuple(nodes),
         output_labels=(batch_label,),
         observable_qubits=observable_qubits,
-        path=_path(nodes),
+        path=prefix + _path(nodes[len(prefix) :], start=len(prefix)),
     )
 
 

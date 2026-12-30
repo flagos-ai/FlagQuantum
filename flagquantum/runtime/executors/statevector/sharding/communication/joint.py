@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import os
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 import torch
@@ -175,6 +176,7 @@ class JointExchange:
     first_half: int | None = None
     sector_patterns: int = 0
     position_bits: tuple[int, ...] = ()
+    retained_pattern: int = 0
 
     @property
     def consumed(self) -> int:
@@ -203,6 +205,66 @@ class JointExchange:
             destination,
         )
 
+    def _single_wave(self, sweep: _ShardedForwardSweep, staging: torch.Tensor) -> None:
+        """Pack before receiving into the old state, then swap buffer roles."""
+        from flagquantum.simulation.statevector.triton.sharding import (
+            move_joint_sectors,
+        )
+
+        state = sweep.shard_state.amplitudes
+        width = len(self.swaps)
+        size = state.numel() >> width
+        send = staging.view(-1, size)
+        recv = state.view(-1, size)
+        # The final slot holds the rank's own sector. Its bits are ordered
+        # by local physical qubit, just like the packed peer patterns.
+        patterns = self.sector_patterns | (self.retained_pattern << (3 * self.parts))
+
+        def move(target: torch.Tensor, flat: torch.Tensor, pack: bool) -> None:
+            if move_joint_sectors(
+                target,
+                flat.view(-1),
+                count=self.parts + 1,
+                patterns=patterns,
+                positions=self.position_bits,
+                pack=pack,
+                cache=getattr(sweep, "shard_functions", None),
+            ):
+                return
+            # Missing AOT kernels must not change the peer schedule.
+            blocks = target.view(self.shape)
+            selector: list[int | slice] = [slice(None)] * len(self.shape)
+            for i in range(width):
+                selector[2 * i + 1] = (self.retained_pattern >> i) & 1
+            for j, slot in enumerate(flat.unbind()):
+                view = blocks[
+                    tuple(selector) if j == self.parts else self.sectors[j][1]
+                ]
+                if pack:
+                    slot.view_as(view).copy_(view)
+                else:
+                    view.copy_(slot.view_as(view))
+
+        move(state, send, True)
+        group = sweep.process_group
+        ops: list[dist.P2POp] = []
+        for j, (peer, _) in enumerate(self.sectors):
+            peer = _group_global_rank(group, peer)
+            ops.extend(
+                (
+                    dist.P2POp(dist.isend, send[j], peer, group),
+                    dist.P2POp(dist.irecv, recv[j], peer, group),
+                )
+            )
+        works = dist.batch_isend_irecv(ops)
+        recv[-1].copy_(send[-1])
+        for work in works:
+            work.wait()
+        move(staging, recv, False)
+        sweep.shard_state = replace(sweep.shard_state, amplitudes=staging)
+        sweep.joint_staging = state
+        sweep.layout_send_buffer, sweep.layout_receive_buffer = state.chunk(2, dim=1)
+
     def submit(
         self,
         sweep: _ShardedForwardSweep,
@@ -211,6 +273,18 @@ class JointExchange:
         stream: int = 0,
     ) -> bool:
         state = sweep.shard_state.amplitudes
+        staging = getattr(sweep, "joint_staging", None)
+        if (
+            staging is not None
+            and not self.direct
+            and self.position_bits
+            and self.first_half is None
+            and batch is None
+            and self.parts == (1 << len(self.swaps)) - 1
+        ):
+            self._single_wave(sweep, staging)
+            self._account(sweep)
+            return False
         blocks = state.view(self.shape)
         group = sweep.process_group
         # Keep both logical halves separate even when the staging buffers
@@ -230,7 +304,8 @@ class JointExchange:
         # can receive, so all peers fit in a single grouped submission.
         fusion = self.fusion
         direct = self.direct
-        slots = (*recv.unbind(), *send.unbind()) if direct else recv.unbind()
+        sources = send.unbind()
+        slots = (*recv.unbind(), *sources) if direct else recv.unbind()
         starts: tuple[int, ...]
         if len(slots) < capacity:
             # Each half contains 3 or 7 peers. Never mix halves in a batch:
@@ -273,22 +348,24 @@ class JointExchange:
                 )
             for j, (peer, selector) in enumerate(wave):
                 peer = _group_global_rank(group, peer)
-                view = blocks[selector]
-                if direct:
-                    source = view.view(-1)
-                else:
-                    source = send[j]
-                    if not packed:
-                        source.view_as(view).copy_(view)
+                # A packed wave needs no per-peer state views unless the
+                # receive kernel is unavailable after the transfer.
                 dst = slots[fusion.order[j + 1] if fusion else j]
+                if packed:
+                    source = sources[j]
+                else:
+                    view = blocks[selector]
+                    source = view.view(-1) if direct else sources[j]
+                    if not direct:
+                        source.view_as(view).copy_(view)
+                    if not fusion:
+                        targets.append((view, dst))
                 ops.extend(
                     (
                         dist.P2POp(dist.isend, source, peer, group),
                         dist.P2POp(dist.irecv, dst, peer, group),
                     )
                 )
-                if not fusion:
-                    targets.append((view, dst))
             works = dist.batch_isend_irecv(ops)
             if start == capacity and batch is not None:
                 assert self.first_half is not None
@@ -300,8 +377,6 @@ class JointExchange:
             for work in works:
                 work.wait()
             if fusion:
-                from dataclasses import replace
-
                 from flagquantum.simulation.statevector.triton.sharding import (
                     receive_joint,
                 )
@@ -329,6 +404,11 @@ class JointExchange:
                         pack=False,
                         cache=getattr(sweep, "shard_functions", None),
                     )
+                    if not unpacked:
+                        targets = [
+                            (blocks[selector], slots[j])
+                            for j, (_, selector) in enumerate(wave)
+                        ]
                 if not unpacked:
                     for view, incoming in targets:
                         view.copy_(incoming.view_as(view))
@@ -338,6 +418,16 @@ class JointExchange:
             if sweep.exchange_workspace is not None:
                 sweep.exchange_workspace.pipeline_prefetch_count += 1
                 sweep.exchange_workspace.pipelined_gate_count += 1
+        self._account(sweep)
+        return fusion is not None
+
+    def _account(self, sweep: _ShardedForwardSweep) -> None:
+        group = sweep.process_group
+        state = sweep.shard_state.amplitudes
+        assert (
+            sweep.layout_send_buffer is not None
+            and sweep.layout_receive_buffer is not None
+        )
         mapping = sweep.persistent_mapping
         for swap in self.swaps:
             a, b = swap.local_logical_qubit, swap.sharded_logical_qubit
@@ -357,7 +447,6 @@ class JointExchange:
             + sweep.layout_send_buffer.nbytes
             + sweep.layout_receive_buffer.nbytes,
         )
-        return fusion is not None
 
 
 def bind_joint(
@@ -404,8 +493,21 @@ def bind_joint(
     sent = len(sectors) * (state.numel() >> width) * state.element_size()
     fusion = _consumer(sweep, swaps, sectors, local) if direct and fuse else None
     first_half = None
+    # Sending all cross-host sectors in the first wave serializes the
+    # slowest links ahead of local traffic. Mix both link types instead.
+    mix_links = (
+        width == 3
+        and local in (24, 25)
+        and sweep.plan.rank_address_bits == 3
+        and sweep.local_world_size == 4
+        and sweep.forward_only
+        and state.dtype == torch.complex64
+        and axes[0] == (0, 2)
+        and "FQ_STATEVECTOR_JOINT_PIPELINE" not in os.environ
+    )
     if (
-        not direct
+        not mix_links
+        and not direct
         and state.numel() >= _MIN_PIPELINE_ELEMENTS
         and joint_pipeline(
             two_by_two=sweep.plan.rank_address_bits == 2
@@ -455,4 +557,5 @@ def bind_joint(
         first_half,
         sector_patterns,
         position_bits,
+        sum(((sweep.rank >> bit) & 1) << i for i, (_, bit) in enumerate(axes)),
     )

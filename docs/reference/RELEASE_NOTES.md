@@ -1,5 +1,13 @@
 # FlagQuantum Release Notes
 
+## Analytic expectation gradients
+
+`fq.gradient` accepts a named static CPU circuit and
+observable for analytic expectations. Use `method="adjoint"` to require a
+reversible sweep. Automatic selection reports any fallback. Gradient results
+gain optional `fallback_reason` and `evidence` fields. Callable adjoint
+requests still raise CapabilityError with revised guidance.
+
 ## RuntimePolicy options rename
 
 Use `fq.RuntimePolicy(options=options)` and `policy.options`. The previous

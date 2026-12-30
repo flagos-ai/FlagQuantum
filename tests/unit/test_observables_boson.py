@@ -538,8 +538,10 @@ def test_core_operators_expose_the_bosonic_module() -> None:
     assert boson_module.BosonOperator is BosonOperator
 
 
-def test_the_bosonic_algebra_stays_out_of_the_root_namespace() -> None:
-    for name in ("BosonOperator", "BosonTerm", "boson", "position", "momentum"):
+def test_only_the_boson_namespace_is_exported_at_root() -> None:
+    assert "boson" in fq.__all__
+    assert fq.boson.create(0) == create(0)
+    for name in ("BosonOperator", "BosonTerm", "position", "momentum"):
         assert name not in fq.__all__
     assert not hasattr(fq, "BosonOperator")
 

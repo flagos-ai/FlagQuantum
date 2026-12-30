@@ -18,6 +18,10 @@ from flagquantum.runtime.executors.statevector.reverse import (
 )
 
 
+class UnsupportedAdjointError(ValueError):
+    """The analytic objective is outside the reversible kernel profile."""
+
+
 @dataclass(frozen=True)
 class AdjointResult:
     """Detached expectation and named gradient with the completed reverse summary."""
@@ -74,7 +78,7 @@ def adjoint_gradient(
             or is_classical_control_instruction(gate)
             or gate.matrix is not None
         ):
-            raise ValueError(
+            raise UnsupportedAdjointError(
                 f"instruction {index}: unsupported adjoint gate {gate.name}"
             )
     terms = []
@@ -85,9 +89,9 @@ def adjoint_gradient(
         elif len(term.factors) <= 2 and all(axis == "z" for _, axis in term.factors):
             terms.append((term.coefficient, tuple(q for q, _ in term.factors)))
         else:
-            raise ValueError("expected a weighted sum of Z and ZZ terms")
+            raise UnsupportedAdjointError("expected a weighted sum of Z and ZZ terms")
     if not terms:
-        raise ValueError("at least one Z or ZZ term is required")
+        raise UnsupportedAdjointError("at least one Z or ZZ term is required")
     with torch.enable_grad():
         point = values.detach().requires_grad_()
         bound = circuit.bind_parameters(dict(zip(names, point, strict=True)))

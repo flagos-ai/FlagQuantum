@@ -143,6 +143,7 @@ class _ShardedForwardSweep:
     # prepare_storage binds these to fresh or graph-owned buffers.
     shard_state: StatevectorShardState
     borrowed_graph: bool
+    joint_staging: torch.Tensor | None = None
     layout_send_buffer: torch.Tensor | None
     layout_receive_buffer: torch.Tensor | None
     layout_slots: torch.Tensor | None
@@ -363,19 +364,7 @@ class _ShardedForwardSweep:
             self._prepare()
             self.layers = LayerCache()
             if key is not None:
-                recent.entry = (
-                    key,
-                    PreparedForward(
-                        self.ir,
-                        self.logical_to_physical,
-                        self.persistent_plan,
-                        self.plan,
-                        self.validation,
-                        self.matrices,
-                        self.layers,
-                        self.product_prefix,
-                    ),
-                )
+                recent.entry = key, PreparedForward.capture(self, source_ir)
         if (
             fast_cut
             and self.product_plan
@@ -440,7 +429,7 @@ class _ShardedForwardSweep:
         if self.chain_directions or self.product_plan:
             product.allocate(self)
         else:
-            if self.auto_layout and self.swaps_before and self.world_size in (4, 8):
+            if self.auto_layout and self.swaps_before and self.world_size in (2, 4, 8):
                 from .sharding.execution.prefix import local_projection
 
                 self.local_projection = local_projection(self)
@@ -893,11 +882,19 @@ class _ShardedForwardSweep:
         consumed = self._local(index, instruction, matrix, touched)
         if consumed:
             return index + consumed
-        # A static product layout already owns the control bit. Reuse
-        # the prepared CX block and the sweep's sharded 1q dispatch.
+        # Product and projected layouts can leave the control on a rank
+        # bit. Reuse the prepared block and the sharded 1q dispatch.
+        projected_cx = (
+            instruction.name == "cx"
+            and self.local_projection is not None
+            and literal_control_pair(instruction)
+        )
         if (
             instruction.name != "cx"
-            or (self.product_order is not None and _cross_shard_cx_packing_enabled())
+            or (
+                (self.product_order is not None or projected_cx)
+                and _cross_shard_cx_packing_enabled()
+            )
         ) and forward_fusion._rank_controlled(
             self, instruction.wires, (instruction,), matrix
         ):

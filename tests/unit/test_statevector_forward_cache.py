@@ -218,3 +218,105 @@ def test_partial_refresh_cannot_cross_precision_or_mode_boundaries(cpu_sweep):
         assert second.matrices[1] is not first.matrices[1]
     third = cpu_sweep(ir, dtype=torch.complex128)
     assert all(m.dtype == torch.complex128 for m in third.matrices)
+
+
+@torch.no_grad()
+def test_prepared_literal_key_rechecks_source_and_mutable_inputs(monkeypatch):
+    from flagquantum.runtime.executors.statevector.sharding.execution.layers import (
+        LayerCache,
+    )
+
+    monkeypatch.delenv("FQ_STATEVECTOR_PLAN_CACHE", raising=False)
+    monkeypatch.setattr(cache, "cuda_stream_is_capturing", lambda _: False)
+    monkeypatch.setattr(cache, "cuda_current_stream", lambda _: 1)
+    monkeypatch.setattr(cache.recent, "entry", None)
+    circuit = fq.Circuit(4).ry(0, 0.0).cx(0, 1)
+    ir = circuit.to_ir()
+    ir.metadata["nested"] = {"version": 1}
+
+    def key(current=ir):
+        return cache.preparation_key(
+            current, torch.device("cuda:0"), torch.complex64, 2, 2, False, "canonical"
+        )
+
+    first = key()
+    prepared = cache.PreparedForward(
+        replace(ir),
+        tuple(range(4)),
+        None,
+        None,
+        None,
+        (),
+        LayerCache(),
+        literals=cache.LiteralInputs.capture(ir),
+    )
+    cache.recent.entry = first, prepared
+    assert cache.cached_ir(circuit) is ir
+    assert cache.cached_ir(ir) is ir
+    assert cache.cached_ir(replace(ir)) is None
+    from flagquantum.core.ir.circuit import MeasurementNode
+
+    wrapper = replace(ir)
+    assert key(wrapper)[0] is first[0]
+    assert key(replace(ir, dtype="complex128")) != first
+    assert key(replace(ir, shape=(2, 16))) != first
+    assert key(replace(ir, metadata={"other": True})) != first
+    assert key(replace(ir, measurements=(MeasurementNode("sample", (0,)),))) is None
+    assert key(replace(ir, instructions=ir.instructions[::-1])) != first
+    assert key(replace(ir, instructions=ir.instructions[:1])) != first
+    assert key()[0] is first[0]
+    rotation, control = ir.instructions
+    theta = rotation.params["theta"]
+    rotation.params["theta"] = -0.0
+    assert key(wrapper) != first
+    assert key() != first
+    rotation.params["theta"] = torch.tensor(0.0)
+    assert key() is None
+    rotation.params["theta"] = theta
+    control.params["extra"] = 0
+    assert key() != first
+    control.params.clear()
+    rotation.metadata["tag"] = True
+    assert key() is None
+    rotation.metadata.clear()
+    ir.metadata["nested"]["version"] = 2
+    assert key() != first
+    ir.metadata["nested"]["version"] = float("nan")
+    assert key() is None
+    ir.metadata["nested"]["version"] = 1
+    assert key()[0] is first[0]
+    circuit.h(3)
+    assert cache.cached_ir(circuit) is None
+
+
+def test_literal_snapshot_does_not_retain_mutable_inputs():
+    import gc
+    import weakref
+
+    ir = fq.Circuit(3).ry(0, 0.5).cx(0, 2).to_ir()
+    snapshot = cache.LiteralInputs.capture(ir)
+    assert snapshot is not None
+    ir.instructions[0].params["theta"] = torch.tensor(0.5)
+    tensor = weakref.ref(ir.instructions[0].params["theta"])
+    assert not snapshot.matches(ir)
+    del ir
+    gc.collect()
+    assert snapshot.source() is None and tensor() is None
+
+
+def test_lowering_wrapper_can_expire_without_losing_shared_gate_identity():
+    from flagquantum.compiler.lowering.pipeline import compile_for_execution
+
+    ir = fq.Circuit(4).ry(0, 0.25).cx(0, 1).to_ir()
+    first = compile_for_execution(ir, optimize=False)
+    snapshot = cache.LiteralInputs.capture(first)
+    assert snapshot is not None
+    del first
+    assert snapshot.source() is None
+    second = compile_for_execution(ir, optimize=False)
+    assert snapshot.matches(second)
+    assert not snapshot.matches(
+        replace(second, instructions=tuple(map(replace, second.instructions)))
+    )
+    second.instructions[0].metadata["tag"] = True
+    assert not snapshot.matches(second)

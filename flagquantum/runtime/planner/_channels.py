@@ -2,7 +2,7 @@
 
 from typing import Any
 
-from flagquantum.core.ir.circuit import ensure_circuit_ir
+from flagquantum.core.ir.circuit import CircuitIR, ensure_circuit_ir
 
 
 def carries_noise_channels(circuit_or_ir: Any) -> bool:
@@ -14,7 +14,11 @@ def carries_noise_channels(circuit_or_ir: Any) -> bool:
     program keeps one answer for both routes.
     """
 
-    ir = ensure_circuit_ir(circuit_or_ir)
+    return _has_channel_instructions(ensure_circuit_ir(circuit_or_ir))
+
+
+def _has_channel_instructions(ir: CircuitIR) -> bool:
+    """Scan an IR that has already passed execution validation."""
     return any(
         instruction.metadata.get("is_channel") for instruction in ir.instructions
     )

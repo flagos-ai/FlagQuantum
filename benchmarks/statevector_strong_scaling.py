@@ -21,7 +21,6 @@ import sys
 import time
 import uuid
 import zipfile
-from datetime import timedelta
 from email.parser import BytesParser
 from pathlib import Path
 from typing import Any
@@ -55,6 +54,10 @@ FAMILIES = (
     "fixed",
     "chain",
     "random",
+    "random-h",
+    "random-x-ry",
+    "random-xx-yy",
+    "random-zz-ring",
     "diagonal",
     "mixed",
     "product-idle",
@@ -142,6 +145,7 @@ def build_workload(
     *,
     family: str = "fixed",
     dtype: torch.dtype = torch.complex64,
+    seed: int = 618,
 ) -> fq.Circuit:
     """Build a deterministic fixed circuit whose IR is world-size independent."""
 
@@ -151,7 +155,7 @@ def build_workload(
         raise ValueError(f"unknown workload {family}")
     circuit = fq.Circuit(n_wires, device=device, dtype=dtype)
     if family != "fixed":
-        rng = random.Random(618)
+        rng = random.Random(seed)
         if family.startswith("product-"):
             for q in range(n_wires):
                 circuit.ry(q, rng.uniform(-2, 2))
@@ -170,17 +174,35 @@ def build_workload(
                             circuit.rx(q, rng.random())
             return circuit
         for wire in range(n_wires):
-            circuit.ry(wire, rng.uniform(-2, 2))
+            # Consume the same draws so changing the preparation alone
+            # preserves the exact random pairings and rotation angles.
+            angle = rng.uniform(-2, 2)
+            if family in ("random-h", "random-xx-yy", "random-zz-ring"):
+                circuit.h(wire)
+            else:
+                if family == "random-x-ry":
+                    circuit.x(wire)
+                circuit.ry(wire, angle)
         for _ in range(depth):
             if family == "chain":
                 for wire in range(n_wires - 1):
                     circuit.cx(wire, wire + 1).rx(wire, rng.random())
-            elif family == "random":
+            elif family.startswith("random"):
                 order = list(range(n_wires))
                 rng.shuffle(order)
+                if family == "random-zz-ring":
+                    for i, wire in enumerate(order):
+                        circuit.rzz(wire, order[(i + 1) % n_wires], 0.33)
+                    for wire in range(n_wires):
+                        circuit.rx(wire, 0.74)
+                    continue
                 for i in range(0, n_wires - 1, 2):
                     target, control = order[i : i + 2]
-                    circuit.gate("cry", (control, target), theta=rng.random())
+                    if family == "random-xx-yy":
+                        circuit.rxx(control, target, rng.random())
+                        circuit.ryy(control, target, rng.random())
+                    else:
+                        circuit.gate("cry", (control, target), theta=rng.random())
                     circuit.cz(control, target).rx(target, rng.random())
             elif family == "diagonal":
                 for wire in range(n_wires):
@@ -495,17 +517,35 @@ def run(args: argparse.Namespace) -> dict[str, Any] | None:
         raise RuntimeError("strong-scaling evidence requires CUDA")
     torch.cuda.set_device(local_rank)
     device = torch.device("cuda", local_rank)
-    dist.init_process_group("nccl", device_id=device, timeout=timedelta(seconds=300))
-    rank = dist.get_rank()
-    world_size = dist.get_world_size()
-    local_world_size = int(os.environ.get("LOCAL_WORLD_SIZE", world_size))
-    node_rank = int(os.environ.get("GROUP_RANK", os.environ.get("NODE_RANK", 0)))
-    try:
+    from flagquantum.runtime.executors.statevector.sharding.communication.socket_policy import (
+        forward_group,
+    )
+
+    dtype = getattr(torch, args.dtype)
+    circuit = build_workload(
+        args.n_wires,
+        args.depth,
+        device,
+        family=args.family,
+        seed=args.seed,
+        dtype=dtype,
+    )
+    setup = time.perf_counter()
+    with forward_group(
+        circuit.to_ir(),
+        device,
+        automatic=args.transport != "standard"
+        and args.profile == "default"
+        and args.exchange_buffer_bytes is None,
+        socket_job=args.transport == "socket-auto",
+        detect=args.transport == "detect",
+    ) as transport:
+        setup_seconds = time.perf_counter() - setup
+        rank = dist.get_rank()
+        world_size = dist.get_world_size()
+        local_world_size = int(os.environ.get("LOCAL_WORLD_SIZE", world_size))
+        node_rank = int(os.environ.get("GROUP_RANK", os.environ.get("NODE_RANK", 0)))
         _check_worker_build(build, device)
-        dtype = getattr(torch, args.dtype)
-        circuit = build_workload(
-            args.n_wires, args.depth, device, family=args.family, dtype=dtype
-        )
         workload_sha256 = _workload_id(circuit)
         options = dict(PROFILES[args.profile])
         if args.exchange_buffer_bytes is not None:
@@ -552,6 +592,8 @@ def run(args: argparse.Namespace) -> dict[str, Any] | None:
         rank_row = {
             "rank": rank,
             "workload_sha256": workload_sha256,
+            "group_setup_seconds": setup_seconds,
+            "transport_decision": transport,
             "cold_host_seconds": cold_host,
             "cold_device_seconds": cold_device,
             "cold_peak_memory_bytes": cold_peak,
@@ -607,6 +649,7 @@ def run(args: argparse.Namespace) -> dict[str, Any] | None:
                 torch.device("cpu"),
                 family=args.family,
                 dtype=dtype,
+                seed=args.seed,
             ).state()
             rank_row["reference_error"] = _dense_error(last_result, dense)
             del dense, last_result
@@ -700,6 +743,7 @@ def run(args: argparse.Namespace) -> dict[str, Any] | None:
                     else args.family
                 ),
                 "family": args.family,
+                "seed": args.seed if args.family != "fixed" else None,
                 "n_wires": args.n_wires,
                 "depth": args.depth,
                 "gate_count": len(circuit.to_ir().instructions),
@@ -710,6 +754,15 @@ def run(args: argparse.Namespace) -> dict[str, Any] | None:
             "execution": {
                 "entrypoint": "runtime.run_native",
                 "profile": args.profile,
+                "transport_policy": args.transport,
+                "transport_decision": transport,
+                "group_setup_seconds": max(row["group_setup_seconds"] for row in rows),
+                "net_peer_channels": os.getenv("NCCL_NCHANNELS_PER_NET_PEER"),
+                "socket_settings": {
+                    key: os.environ[key]
+                    for key in ("NCCL_SOCKET_NTHREADS", "NCCL_NSOCKS_PERTHREAD")
+                    if key in os.environ
+                },
                 "options": options,
                 "warmup": args.warmup,
                 "statevector_overrides": {
@@ -718,6 +771,8 @@ def run(args: argparse.Namespace) -> dict[str, Any] | None:
                     if k.startswith("FQ_STATEVECTOR_")
                     and k
                     in (
+                        "FQ_STATEVECTOR_JOINT_EXCHANGE",
+                        "FQ_STATEVECTOR_INTER_NODE_KET_CHECKPOINTS",
                         "FQ_STATEVECTOR_AUTO_LAYOUT",
                         "FQ_STATEVECTOR_PERSISTENT_WIRE_LAYOUT",
                         "FQ_STATEVECTOR_CROSS_SHARD_CX_PACK",
@@ -768,8 +823,6 @@ def run(args: argparse.Namespace) -> dict[str, Any] | None:
         if payload["validation_blockers"]:
             raise SystemExit(2)
         return payload
-    finally:
-        dist.destroy_process_group()
 
 
 def parse_args() -> argparse.Namespace:
@@ -782,6 +835,15 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--n-wires", type=int, default=24)
     parser.add_argument("--depth", type=int, default=8)
     parser.add_argument("--family", choices=FAMILIES, default="fixed")
+    parser.add_argument(
+        "--seed", type=int, default=618, help="Circuit seed for non-fixed families"
+    )
+    parser.add_argument(
+        "--transport",
+        choices=("auto", "standard", "socket-auto", "detect"),
+        default="auto",
+        help="Auto tunes eligible multi-rail A800 jobs or explicit NCCL_NET=Socket. Use detect to inspect the live NCCL group, socket-auto to confirm a known Socket deployment, or standard to preserve the existing environment.",
+    )
     parser.add_argument("--profile", choices=tuple(PROFILES), default="default")
     parser.add_argument(
         "--dtype", choices=("complex64", "complex128"), default="complex64"

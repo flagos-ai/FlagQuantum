@@ -5,12 +5,15 @@ from __future__ import annotations
 import math
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
+from typing import Any
 from typing import get_type_hints as _class_type_hints
 
 import torch
 
 from flagquantum.core._qubit_aliases import OMITTED, Omitted, warn_qubit_alias
+from flagquantum.core._register import Register, RegisterIndex
 from flagquantum.core.ir.circuit import MeasurementNode
+from flagquantum.core.operators.local import LocalObservable
 from flagquantum.core.operators.observable import (
     Observable,
     _PauliTerm,
@@ -19,6 +22,24 @@ from flagquantum.core.operators.observable import (
 from flagquantum.errors import CapabilityError
 
 _DEFAULT_MAX_PAULI_SAMPLE_WIRES = 8
+
+
+def _selection(value: Any, *, owner: str) -> tuple[Any, ...]:
+    """Keep symbolic references until the receiving circuit can resolve them."""
+    if isinstance(value, RegisterIndex):
+        return (value,)
+    if isinstance(value, Register):
+        return tuple(value[i] for i in range(len(value)))
+    if isinstance(value, Iterable) and not isinstance(
+        value, (str, bytes, torch.Tensor)
+    ):
+        items = tuple(value)
+        value = items
+        if any(isinstance(i, RegisterIndex) for i in value):
+            if len(set(value)) != len(value):
+                raise ValueError("Repeated subsystem selector")
+            return items
+    return _qubits(value, owner=owner)
 
 
 def log_base_divisor(log_base: float | None) -> float:
@@ -71,7 +92,7 @@ class OutputRequest:
         }:
             raise ValueError(f"unsupported output kind {self.kind!r}")
         object.__setattr__(
-            self, "qubits", _qubits(self.qubits, owner=f"{self.kind} output")
+            self, "qubits", _selection(self.qubits, owner=f"{self.kind} output")
         )
         if self.name is not None and (
             not isinstance(self.name, str) or not self.name.strip()
@@ -107,7 +128,7 @@ class OutputRequest:
                     raise ValueError(
                         "full-space expectations do not accept qubit selectors"
                     )
-            elif not isinstance(self.observable, Observable):
+            elif not isinstance(self.observable, (Observable, LocalObservable)):
                 raise TypeError(
                     "expectation output requires an Observable or dense torch.Tensor"
                 )
@@ -169,11 +190,11 @@ class OutputRequest:
 def expectation(
     observable: Observable | torch.Tensor, *, name: str | None = None
 ) -> OutputRequest:
-    """Request a Pauli or full-space dense matrix expectation.
+    """Request a Pauli, mixed local product or dense matrix expectation.
 
     Dense matrices use the existing CPU ``flagquantum.runtime.evolution`` path. They
     follow the declared state-space basis and do not accept local selectors.
-    Circuit and remote outputs refuse them before execution or submission.
+    Mixed circuits accept Hermitian CPU or CUDA matrices. Ordinary qubit circuits and remote outputs refuse dense matrices.
 
     Examples:
         >>> import flagquantum as fq
@@ -273,7 +294,7 @@ def vn_entropy(
         0.693147
     """
 
-    selected = _qubits(qubits, owner="vn_entropy output")
+    selected = _selection(qubits, owner="vn_entropy output")
     return OutputRequest("vn_entropy", selected, name=name, log_base=log_base)
 
 
@@ -310,7 +331,7 @@ def _optional_qubits(
 ) -> tuple[int, ...]:
     if qubits is None:
         return ()
-    return _qubits(qubits, owner=f"{kind} output")
+    return _selection(qubits, owner=f"{kind} output")
 
 
 def _sampled_pauli_term(observable: Observable) -> _PauliTerm:

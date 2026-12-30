@@ -308,11 +308,16 @@ def execute_plan(
         owned_input = bind_initial_state(
             execution_plan, initial_state, prepared=prepared
         )
-    native_profile = payload["version"] in ("1.1", "1.2", "1.3")
+    native_profile = payload["version"] in ("1.1", "1.2", "1.3", "2.0")
     if native_profile != (execution_plan.analysis is None):
         raise ExecutionPlanContractError(
             "identity_mismatch", "plan analysis contradicts its sealed program profile"
         )
+    if payload["version"] == "2.0":
+        from ._qudit_plan import execute_qudit_plan
+
+        _require_local_cpu_capabilities("pytorch", payload["decision"]["precision"])
+        return execute_qudit_plan(execution_plan, payload)
     if native_profile:
         from ._ising_plan import execute_ising_plan
 

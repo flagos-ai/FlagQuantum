@@ -1,0 +1,263 @@
+# Unified dynamics planning
+
+A single stable root namespace, `fq.dynamics`, exposes DQME, BosonicBath,
+decompose, DQMEPlan and DQMEResult. The first two records belong to Core.
+The bath builder and propagation belong to Simulation. Runtime prepares the
+request and returns an in-process plan holding live tensors.
+
+`fq.plan(model, initial_state=..., times=..., outputs=..., options=...)`
+accepts the optional integration method and solve tolerance for DQME only.
+A DQME request requires both initial state and grid. Shots and
+remote dispatch are outside this workflow. `fq.run(plan)` accepts a prepared
+DQMEPlan without overrides and returns DQMEResult. A physical model alone
+does not define a trajectory. Existing circuit inputs and serialized plan
+schemas retain their meanings. Existing runtime.evolution.dqme callers share
+the same planner and solver. No root solver-specific functions are added.
+
+The public API snapshots track this addition on top of the runtime-input
+signature. Prior circuit, synthesis and execution-input records remain intact.
+
+## Native circuit evolution
+
+The additive planning keyword `solver="circuit"` selects an ordered Pauli
+product formula. The default `solver="direct"` preserves the existing
+hierarchy path. The circuit path accepts `method="trotter"` (symmetric
+second order) and ExecutionOptions.method selects statevector, density_matrix, mps or
+tensor_network. Each interval has one conditional branch probability per
+initial state. No physical measurements or shots are requested.
+
+With circuit `density_matrix`, `final_encoded_density_matrix` holds the
+conditional register after removing the ancilla. Only this mode accepts
+`noise_model` for gate channels. With noise, `density_matrices` and observables
+are trace-reference estimates that can violate Hermiticity or positivity.
+Inspect `diagnostics()` before interpreting them. Readout rules are refused.
+
+## Independent interactions and solver selection
+
+`OpenQuantumSystem(hamiltonian=..., interactions=..., dimensions=...)`
+describes a static system with one or more independent bosonic reservoirs.
+Each `Interaction(operator=..., bath=...)` pairs one Hermitian operator with
+a BosonicBath, ExponentialBath or DrudeLorentzBath. Equal poles in different interactions
+are independent modes. Cross correlations are outside this contract.
+
+Use `fq.plan(system, solver=fq.dynamics.DQME(max_tier=L, path="direct"), ...)`.
+The solver owns the shared total tier and the execution path.
+Each DrudeLorentzBath is decomposed separately.
+Legacy DQME programs with all three physical inputs retain their string solver
+selection. Mixed or incomplete calls are rejected. Result types are unchanged.
+
+## Single interaction and one-call execution
+
+OpenQuantumSystem accepts either coupling and bath together or an explicit
+sequence of interactions. Both produce the same immutable interaction tuple.
+DQME owns integrator and solve_tolerance. Existing plan keywords remain valid
+when the corresponding solver field is unset. Duplicate settings are errors.
+
+The new run overload takes an OpenQuantumSystem, solver, initial_state and
+times. Optional outputs, options and noise_model go through the same planner.
+Prepared plans remain sealed. Circuit requests reject solver and times.
+The DQMEResult retains its plan for inspection and replay.
+
+## Independent bath decomposition (supersedes the solver expansion option)
+
+Remove the matsubara keyword on DQME and the drude_lorentz builder.
+DrudeLorentzBath.decompose and dynamics.decompose prepare an ExponentialBath
+before system construction. Each interaction owns its own expansion.
+SampledCorrelation and SampledSpectrum supply data for Prony and AAA.
+Explicit expansions retain their coefficients. A DrudeLorentzBath can also
+be passed directly for the coordinated accuracy policy below.
+
+## Ordered physical registers
+
+Port the Register, RegisterIndex and spin product conventions from FlagQuantum
+PR #1666 (e20ac0000) for OpenQuantumSystem. The additive root names are
+Register, Sx, Sy and Sz. The first declared subsystem is most significant.
+Single-site register operands resolve to element zero. Explicit indices are
+required for larger registers. Initial occupations and post-run queries may
+use register objects or names. Matrix inputs follow the declared basis.
+This change does not introduce mixed-dimensional circuit execution.
+
+## Physical states, ladders and trajectory diagnostics
+
+Extend the stable register surface with states, boson, fermion, Sp and Sm.
+Local descriptions defer dimension and device selection to simulation. Integer
+mode operands retain native operator algebra. Register products use ordered
+finite matrices for multiplication and reserve @ for disjoint supports.
+Hermiticity is checked on the assembled expression. Jordan-Wigner strings
+follow the ordered two-level sites. Entropy, purity and mutual information
+use stored reduced states without rerunning evolution. This adds no solver,
+circuit representation, fermionic bath or runtime execution mode.
+
+## Shared open-system evolution
+
+OpenQuantumSystem accepts static collapse_ops with amplitudes including the
+square root of each rate. Lindblad handles systems without explicit memory
+baths. Direct DQME adds the same Liouvillian to every hierarchy block.
+TimeDependent pairs a Hermitian operator with a real scalar function of
+absolute time. Stage-resolved RK4 is required for drives. Circuit DQME
+rejects both extensions. DynamicsPlan and DynamicsResult expose the common
+plan and trajectory contract while preserving the original DQME names.
+
+## Checkpoints and two-time correlations
+
+Direct evolution retains the final hierarchy by default. DQME can opt into
+all output times or disable retention. HierarchyState carries physical time,
+ordered dimensions and labels, bath mode partitions, coefficients, cutoff and
+the complete tensor. In-memory continuation preserves autograd. Disk files
+contain detached tensors and primitive metadata only. The caller supplies
+the model again when restoring a file. Correlation applies a system operator
+to each block before propagating the unnormalized complex response. Circuit
+readout cannot supply the complete hierarchy and rejects these operations.
+
+## Stationary open systems
+
+dynamics.steadystate binds static OpenQuantumSystem models through the same
+planning path as evolution. It solves a trace-constrained linear system on
+all blocks, using the existing Lindblad and DQME generators. Dense solves
+check numerical rank. Matrix-free GMRES reports uniqueness as unchecked.
+SteadyStateResult exposes single-state queries and retains the complete
+hierarchy for checkpoints, time evolution and stationary correlations.
+Circuit execution and time-dependent Hamiltonians are outside this contract.
+
+## Batched parameter scans and Hermitian hierarchy storage
+
+dynamics.sweep binds a model factory at each parameter point and vectorizes
+the static direct RK4 propagation of compatible points in bounded chunks.
+The leading result axes are time and parameter point. Existing trajectories
+remain accessible individually. The device is selected by ExecutionOptions.
+DQME(compression="hermitian") stores real coordinates for Hermitian blocks
+with real decay poles. General response operators use complex storage.
+The physical trajectory and checkpoint interchange format stay complex.
+
+Single-trajectory DQME can opt into cuda_graph=True to capture one static
+inference interval with FlagQuantum's existing CUDA graph adapter. Each
+replay stages the current state and duration and returns independent storage.
+Parameter scans use vectorization separately from CUDA graph replay.
+
+## Direct tensor trains and sharded hierarchies
+
+DQME(compression="mps", max_bond=..., cutoff=...) contracts a total-tier
+projected MPO against a tensor train over bath modes and the system. This
+is distinct from the qubit circuit path. DQME(shard_hierarchy=True) uses
+an active fq.distributed scope for disjoint ownership of a single trajectory.
+The two options are separate static RK4 representations. They
+return physical trajectories and execution diagnostics, without retaining
+the full auxiliary history or silently switching to dense propagation.
+
+Sharded eager RK4 supports first derivatives. Every rank must use matching
+gradient flags and run backward on the same loss inside the original group.
+The runtime combines gradients across shards. Rebuild the plan after each
+parameter update. MPS compression and CUDA graph replay remain forward only.
+
+For sharded eager training, opt into `gradient_checkpointing=True` on all
+ranks to trade retained RK intermediates for one extra forward exchange
+per stage during backward. The default is off. This option is independent
+of saving a hierarchy for later continuation.
+
+Sharded training also accepts `gradient_checkpointing="auto"`. Supply
+`ExecutionOptions.memory_limit_bytes` per rank to select how many initial
+intervals to recompute. With no budget it defaults to zero. Inspect
+`checkpoint_intervals` for the agreed count. The budget estimate excludes
+temporary workspace and does not impose an allocator limit.
+
+The sharded Triton coupling path supports independent baths, batched
+initial states, mixed dimensions and first derivatives within its tile
+limit. Eager plans report `communication.initial_exchanges_avoided` for
+the known vacuum boundary. CUDA graph replay remains forward only.
+
+## Automatic total-tier selection
+
+`DQME(max_tier="auto", tolerance=1e-6, tier_limit=16)` enables successive
+absolute trajectory comparisons for direct evolution from a factorized
+state. These tier-only settings apply when max_tier is explicitly set to auto.
+Keep a fixed integer tier for circuit execution, checkpoint inputs,
+steady states and sweeps. Integrator `solve_tolerance` remains independent.
+
+`fq.plan` reports first-tier estimates and the search settings under
+`tier_search` in the plan dictionary. `fq.run` returns the selected fixed
+plan and a `result.convergence` report with `converged`, `selected_tier`,
+`metric`, `tolerance` and `history`. Each entry records `tier`, `blocks`,
+`minimum_bytes` and the maximum absolute `change` from the preceding
+trial (None on the first trial). A limit reached without convergence
+returns the last trajectory with a RuntimeWarning. Fixed plans return
+`convergence=None`. See the DQME README for the metric and its limits.
+
+Automatic search may skip one intermediate tier when changes decay slowly
+far above tolerance. The plan summary reports the nominal and maximum step.
+Trial diagnostics include `elapsed_seconds`, `trace_error`,
+`available_cuda_bytes` and `gradient_free_probe`. The convergence report
+adds optional `replay_seconds` for a selected probe repeated with gradients.
+See `examples/simulation/dqme_tier_scaling.py` for a training benchmark.
+
+
+## Coordinated accuracy for direct evolution
+
+Omit `max_tier` and set `DQME(tolerance=1e-6)` to request automatic
+hierarchy truncation and integration accuracy control. For raw DrudeLorentzBath
+inputs this also selects a common Padé order. The default `order_limit` is
+8 and the default `tier_limit` is 16. Supplying a prepared expansion keeps
+its poles fixed. Fixed tiers and explicit `max_tier="auto"` retain their
+existing behavior and require prepared coefficients.
+
+The policy supports direct evolution with a factorized initial state.
+Local static models default to Krylov exponential integration. Drives,
+Hermitian packing and sharded execution select adaptive RK4. Use `integrator="runge-kutta"`
+to select adaptive RK4 explicitly. `plan.to_dict()["accuracy"]` reports the settings for the
+first candidate. `result.convergence.converged` covers all enabled checks.
+Inspect `result.convergence.accuracy` for `automatic_baths` (zero-based),
+`bath_order`, `bath_history`, `output_tolerance`, `bath_converged`,
+`tier_converged`, `integration_converged`, `maximum_relative_defect` and
+`solve_tolerance`. A supplied expansion has no automatic accuracy claim.
+The DQME README gives the stopping rules and limitations.
+
+
+With adaptive RK4, `result.rk4` and `result.convergence.accuracy.rk4`
+expose accepted and rejected counts, summed absolute local error estimates,
+the tolerance and per-output-interval statistics. Both the relative Krylov
+defect and its solve tolerance are None in the accuracy report. The plan
+dictionary reports `rk4_tolerance`. Fixed tiers and explicit tier-only
+selection retain the existing RK4 step count.
+
+
+## Runtime selection for fixed and adaptive DQME
+
+Pass `fq.ExecutionOptions(method="auto")` to opt into collective planning
+of eligible static direct trajectories in an initialized multi-rank group.
+This now includes fixed tiers. All ranks must plan together with identical
+inputs. Automatic group searches reevaluate the minimum supplied budget,
+actual hierarchy size and halo bound at each tier and bath order. Replicated
+trials still synchronize adaptive errors and convergence. Explicit sharding
+remains pinned. `result.convergence.history` entries expose `sharded` and
+`selection_reason`. Each `accuracy.bath_history` entry exposes its `tiers`
+and `comparison_sharded` for the adjacent order. The plan dictionary
+reports `selection_reason`, `dense_cap_bytes` and, for group decisions,
+`distribution_estimate` and `distribution_semantics`. Local plans can
+select Hermitian packing for real rates when dense storage exceeds budget.
+Use `method="density_matrix"` for a local reference or explicitly request
+`compression="hermitian"` or `shard_hierarchy=True` on the solver.
+Sharded adaptive RK4 reports communication per attempt and synchronizes
+the error, tier and bath comparisons within its active process group.
+
+### Automatic sharding width
+
+With `method="auto"`, static fixed-step RK4 on a single-node NCCL world
+can assign the hierarchy to a prefix of the scope. The planner estimates
+work from the number and size of density blocks, compares the halo traffic
+bound with saved work and allows for reverse exchange when gradients are
+needed. It tries smaller widths by halving the rank count down to two.
+This is a heuristic. An explicit memory limit, adaptive time steps,
+a proper caller subgroup or multiple nodes retain the full group when
+sharding. Explicit `shard_hierarchy=True` always uses the full scope.
+
+Every rank must still call planning, execution and backward together.
+Ranks outside the selected prefix skip hierarchy storage and RK stages,
+then participate in readout and gradient reductions. These processes
+remain allocated to the job. The scope reuses worker groups across trials
+and releases them on exit. Run backward before leaving the scope.
+
+Inspect `result.plan.to_dict()["active_ranks"]` for the number of ranks
+per trajectory (one for replicated trials). On sharded plans,
+`world_size` reports the enclosing group size and `owns_hierarchy` tells
+whether the current rank owns blocks. `selection_reason` is
+`"limited_shard_width"` when the planner narrows the group. Tier searches
+record the width of each trial in `result.convergence.history[i].active_ranks`.

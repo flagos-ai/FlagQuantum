@@ -177,6 +177,14 @@ of wires touched by a circuit. JIT compilation and matrix composition
 can increase first-call latency. The cost estimate does not
 guarantee a speedup on every device or address pattern.
 
+For a shard of at least 2^23 amplitudes, an eight-wire tile can move the
+lowest address bits toward the low lane bits. This applies when the first
+four positions contain bit 0 or 1 and the last four contain neither.
+The launcher reverses four disjoint pairs or exchanges two complete
+four-wire paths with their connectors. It preserves the order within
+each pair and skips bridges with an omission mask. Changing the order
+of independent factors can change floating-point rounding.
+
 Automatic placement can also pack dependent pairs into partially filled
 eight-wire bridges. Unused slots hold identity factors. The replay model
 charges for all six factors and compares complete schedules within each
@@ -184,6 +192,14 @@ fixed-layout interval. It uses A100 bandwidth probes for the low-bit
 penalty and leaves rank placement unchanged. A missing bridge manifest
 disables partial bridges. Set `FQ_STATEVECTOR_SHARD_PATHS=0` before
 preparing a new plan to restore the previous local schedule and scoring.
+
+On supported SM80 devices, the CUDA wheel automatically uses a one-warp
+kernel for eight-wire tiles on shards of 2^23 through 2^27 amplitudes
+when at least three of address bits 0 through 3 are active. This also
+applies to full bridges and the partial bridges listed in
+`LOW_BRIDGE_MASKS`. Both direct execution and recorded replay use two
+groups per block for these kernels. Older bundles without the matching
+variant retain the regular launch geometry. No tuning flag is required.
 
 Within a fixed local interval the replay planner can retain up to four
 partial schedules, comparing independent tiles with connected paths.
@@ -800,7 +816,14 @@ two or four GPUs on one host, 24 to 29 local bits, and a prepared replay
 with verified shard artifacts. The planner requires enough saved passes to
 cover the phase calculation. Short intervals, unsupported gates, mutable
 angles, gradients, and missing artifacts use the existing execution paths.
-Build the CUDA bundle with the existing shard builder to include the writer.
+With at least 64 phase terms, the planner checks groups of eight masks.
+If at least half of the groups ignore the three bits just below the top
+local bit, the optional `shard-x-shared` writer can reuse each such sum
+across eight amplitudes. Other groups keep the original addition order.
+Ranks with zero support and installations without the extra artifact
+continue to use `shard-x-basis`.
+
+Build the CUDA bundle with the existing shard builder to include both writers.
 No runtime flag is required. To compare against the unfused canonical
 reference, use the strong-scaling benchmark from the repository root.
 
@@ -809,6 +832,102 @@ torchrun --standalone --nproc-per-node=2 benchmarks/statevector_strong_scaling.p
   --family chain --n-wires 28 --depth 6 --dtype complex64 \
   --warmup 3 --repetitions 10 --json-output chain-2.json
 ```
+
+### Verify the two-host network inside the worker environment
+
+Check the same container image and device mappings used by the workers.
+An active Ethernet port on the host does not establish that NCCL can
+use RoCE. Check for the RDMA device nodes, the verbs library and the
+provider for the installed NIC. For example, on a Linux mlx5 deployment
+run the following inside each worker container.
+
+```bash
+ls /dev/infiniband
+ldconfig -p | grep libibverbs
+ibv_devices
+```
+
+If the tools are unavailable, use a compatible image with the RDMA
+userspace stack and diagnostic utilities. Before reserving GPUs, check
+that a small host-memory transfer works in both worker containers.
+Select the HCA, port and GID index on each host for the intended fabric.
+For RoCE v2, verify the GID type and associated interface, then run the
+same test once per intended pair of ports. Use a free TCP port for the
+control connection and the same port number on both hosts.
+
+```bash
+port_dir="/sys/class/infiniband/$HCA/ports/$IB_PORT"
+cat "$port_dir/state" "$port_dir/gid_attrs/types/$GID_INDEX"
+cat "$port_dir/gid_attrs/ndevs/$GID_INDEX"
+args=(-d "$HCA" -i "$IB_PORT" -g "$GID_INDEX" -p "$CONTROL_PORT" -s 4096 -n 32 -r 8 -e -c)
+# Start on the first host.
+timeout 18 ibv_rc_pingpong "${args[@]}"
+# On the second host, run this instead while the first is listening.
+timeout 18 ibv_rc_pingpong "${args[@]}" "$FIRST_HOST"
+```
+
+Check both exit codes and the expected 262144 bytes for 32 round trips.
+This test uses host buffers. It cannot measure GPU bandwidth or establish
+that NCCL selected RDMA. For a diagnostic GPU run use
+`--transport standard` with `NCCL_DEBUG=INFO` and
+`NCCL_DEBUG_SUBSYS=INIT,NET`. Inspect the network selected on each rank
+and the inter-host channel lines. For example, `Using network Socket`
+indicates the Socket backend. A bootstrap interface alone does not
+identify the payload path. Check the deployment before applying any
+Socket-specific settings. Leave network selection to NCCL for the
+initial comparison.
+
+### Two-host forward transport selection
+
+For a dedicated forward benchmark on two A800 hosts, the runner can
+choose a transport profile before initializing NCCL. With four A800 GPUs
+per host, the default `--transport auto` tries four NCCL channels per
+network peer for eligible 26-qubit complex64 circuits. Each worker must
+see at least four accessible mlx5 devices with active Ethernet ports and
+all eight must agree. This is a hardware hint. NCCL still selects the
+network. Verify the actual transport and GPU Direct paths in NCCL logs.
+The policy leaves existing channel counts, explicit network choices and
+IB or P2P overrides alone. The result records `net_peer_channels` as a
+requested value. NCCL may use a different count. The setting is scoped to
+the dedicated `forward_group` context and cannot tune an existing group.
+
+The Socket profile in auto mode requires `NCCL_NET=Socket`. On a cluster
+already known to use Socket, `--transport socket-auto` confirms the
+deployment without forcing a network backend. Use `--transport standard`
+to preserve the existing settings. Use identical arguments on every rank.
+
+```bash
+python -m torch.distributed.run --nnodes=2 --nproc-per-node=4 \
+  --node-rank="$NODE_RANK" --master-addr="$MASTER_ADDR" --master-port="$MASTER_PORT" \
+  benchmarks/statevector_strong_scaling.py --transport socket-auto \
+  --family random --n-wires 26 --depth 80 --seed 618 --repetitions 16
+```
+
+For an unknown network, use `--transport detect` in a dedicated worker.
+After unanimous eligibility, the runner sets Socket helper counts before
+initialization without forcing a network. It reads each live communicator's
+NCCL selection from a private temporary INFO log. Only unanimous Socket
+evidence enables the SV routing overrides. On missing or mixed evidence,
+the Socket helper counts remain set for this group but SV routing stays
+unchanged. Existing NCCL debug settings suppress detection. The runner
+replays NCCL warnings at teardown and removes the temporary logs. Use
+`standard` when immediate NCCL diagnostics are required.
+
+The selector considers complex64 literal circuits on 26–28 qubits with
+two or four GPUs per node. It uses relaxed dependency cones to check
+whether a projected first boundary and local swaps could avoid further
+host transfers. If so, the ordinary path stays active. The rendezvous
+store collects each worker's decision. The Socket profile uses two helpers,
+one socket per helper, serial rank swaps and disabled inter-node ket
+checkpoints. Explicit statevector or helper
+overrides take priority. The runner records the decision, settings and
+maximum group setup time separately from simulation latency.
+
+Use fresh workers for each circuit and control run. This policy is scoped
+to one forward workload. It does not reconfigure existing process groups
+or trainable adjoint jobs. It can change physical placement. Compare
+logical observables across profiles and inspect latency tails as well as
+medians. A faster median does not guarantee faster individual calls.
 
 ### Benchmark an installed wheel
 
@@ -844,9 +963,17 @@ ran or qualify the measurement as release evidence.
 On two hosts with two or four GPUs each, the default complex64 forward path
 can skip the state transfer at the first layout change. The change
 may exchange any subset of rank qubits with distinct local qubits.
-Up to 256 gates may precede it. They must act entirely on local qubits
+Up to 512 gates may precede it. They must act entirely on local qubits
 starting from zero, using CX, CZ or literal RX, RY, RZ, CRX, CRY or CRZ
 rotations with absolute angles at most eight radians.
+
+On a single NCCL host with two, four or eight ranks and at least 23 local
+qubits, the same optimization applies when the first change swaps all
+rank qubits with the leading local axes. This path accepts up to 512
+gates under the same gate restrictions. If the X-basis writer is selected,
+every rank builds the common state and applies the Hadamard passes before
+selecting its own sector. Without projection only rank zero has support
+before the first exchange.
 
 Each process evolves the same prefix in its own shard. At the first
 layout change, rank qubits that stay in place still have value zero.
@@ -856,11 +983,16 @@ positions of the incoming local axes and clear the remaining entries.
 The operation uses disjoint slices of the existing shard. Swapping all
 rank qubits with the leading local axes uses one contiguous sector.
 
-When this contiguous change is the only one, a prefix using RX, RY, RZ
-and CX on the first local qubits can use a smaller initialization. It
+On two hosts, when this is the only change, a prefix of up to 256 RX, RY,
+RZ and CX gates on the first local qubits can use a smaller initialization. It
 must cover at least as many qubits as there are rank bits and at most 12.
 Each process retains at most 4096 complex
 amplitudes and writes only its own sector into the zeroed shard.
+
+After projection, a literal CX with a rank control and a local target
+can reuse the prepared matrix block and the local single-qubit kernel
+selected for the shard. This requires CX packing. A rank with control
+zero can skip the local pass when updating in place.
 
 Subsequent layout changes use the ordinary exchange path with its
 transport buffers and graph checks. When the first change is also the
@@ -878,18 +1010,52 @@ scoring adjustment. The placement cache distinguishes prefix eligibility
 without storing rotation angles.
 
 On two hosts with four ranks each, the default complex64 planner tries
-one additional route when the selected exchanges still send at least a
+an additional route when the selected exchanges still send at least a
 shard per rank across hosts. It reserves a rank slot for a qubit whose
 next blocking gate can wait until another qubit finishes. In the meantime
 the other slots may change within each host. If the incumbent needs
-at least three cross-host boundaries, the search can also use a temporary
-replacement. When all remaining gates depend on bringing the host qubit
+at least three cross-host boundaries, the planner tries up to eight
+candidate qubits, in order of projected remaining work, stopping at the
+first reduction in cross-host bytes. This longer search also applies
+to two hosts with two ranks each and allows a temporary replacement.
+When all remaining gates depend on bringing the host qubit
 back and no finished qubit is available, the planner tries the local
 qubit that blocks the fewest remaining gates. It keeps the new route
 only when the placed schedule sends fewer bytes across hosts. This can
-increase local traffic. The search uses the existing swap budget and
-stops after eight boundaries. The same checkpoint and rank-cost exclusions
-apply.
+increase local traffic.
+
+For two-host plans with initial projection enabled, the planner
+counts changes to each rank slot after the first boundary. Even
+the least frequently exchanged slot sends half a shard per change
+if assigned to the host bit. When this lower bound exceeds the
+current cross-host volume, the planner skips rebuilding the gate
+list and pricing local tiles for that candidate. Equal bounds still
+require a full comparison because local costs may break the tie.
+
+When the current plan still needs at least four cross-host boundaries,
+the planner can extend a search from eight to twelve boundaries, with
+at most ten swaps per rank bit and no more swaps than the original
+fixed-order plan. Shorter routes retain priority. The search skips
+candidates when even a free initial projection and unrestricted
+within-host exchanges cannot reduce the crossing count. The same
+checkpoint and rank-cost exclusions apply.
+
+If that search cannot reduce a plan with four or more cross-host
+boundaries, a second pass checks which host qubits can still finish
+with fewer transfers. It tries up to eight such starting qubits and
+checks each temporary replacement against the remaining transfer
+budget. This estimate assumes free within-host swaps. The planner
+still verifies the actual cross-host bytes before accepting a route.
+For example, with four GPUs per host, try `--family random --seed 618
+--n-wires 28 --depth 46 --dtype complex64`. The projected first
+boundary and three subsequent exchanges send 384 MiB per rank
+across hosts. No environment settings are required.
+
+To exercise this search with four GPUs per host, run
+`benchmarks/statevector_strong_scaling.py` under two-node torchrun
+with `--family random --seed 29 --n-wires 28 --depth 26 --dtype complex64`.
+Inspect the inter-node logical bytes per rank. The seed selects the
+circuit and defaults to 618 for all non-fixed families.
 
 Zero state exchange bytes in the result describe avoided communication.
 The strong-scaling benchmark still reports missing inter-node communication
@@ -955,7 +1121,7 @@ joint slot placement. It rejects a higher estimated local replay cost.
 All workers must use the same setting. This optional permutation changes
 the output mapping without changing the peer sequence or payload.
 
-For packed joint transposes of at least 2^25 amplitudes, two NCCL waves
+For packed joint transposes of at least 2^24 amplitudes, two NCCL waves
 complete one half of the shard at a time. When the high local bit moves,
 odd XOR patterns arrive first. Otherwise both waves contact every peer
 with half-sized messages. The latter can increase message count while
@@ -976,9 +1142,28 @@ extra messages when both halves would contact every peer. Set
 `FQ_STATEVECTOR_JOINT_PIPELINE=1` on every rank to restore two waves
 for eligible exchanges. Scratch capacity and payload stay the same.
 
-On four or eight workers the default `FQ_STATEVECTOR_JOINT_EXCHANGE=auto`
-considers independent swaps at one instruction with at least 25 local
-bits. For each sector the planner charges the slowest participating XOR
+On two hosts with four ranks each, a packed three-bit forward exchange
+can put all four cross-host peers in its first batch. This happens when
+the highest local address bit swaps with the rank bit selecting the host.
+For complex64 shards of 2^24 or 2^25 amplitudes, the default mixes local
+and cross-host peers in both batches in that case. Each peer still
+receives one sector and the staging buffers keep the same size. Explicit
+`FQ_STATEVECTOR_JOINT_PIPELINE=1` restores half-shard ordering. Direct
+transposes keep their existing peer order.
+
+For a single point-to-point swap with fresh output and no receive
+workspace, a contiguous shard without gradients copies its retained
+half while the transfer is pending. A contiguous incoming sector lands
+in its final position. Strided sectors still unpack after completion.
+This avoids copying the outgoing half into a result that overwrites it.
+
+On one host with four or eight workers, the default
+`FQ_STATEVECTOR_JOINT_EXCHANGE=auto` considers independent swaps at one
+instruction starting at 22 local bits for complex64 (32 MiB per rank)
+and 25 for complex128. This favors repeated calls. Connecting to more
+peers can increase the first call's latency. Cross-host plans use their
+own link costs without this size cutoff.
+For each sector the planner charges the slowest participating XOR
 link, including its startup, and adds the packing and receive traffic.
 The estimated saving over serial exchange must exceed one launch.
 Without a shared profile all dimensions use the same bandwidth estimate.
@@ -988,7 +1173,16 @@ sends exactly one sector to each
 other rank in the addressed subgroup. Two bits send 3/4 of a shard and
 three send 7/8, compared with 1 and 3/2 shards for serial swaps. Contiguous
 sectors use one grouped submission. Strided sectors normally reuse two
-half-shard buffers in two rounds. For automatic forward-only complex64
+half-shard buffers in two rounds. At 23 local bits, automatic complex64
+forward execution with four CUDA ranks on each of two nodes uses one
+contiguous allocation for these halves. A packed joint exchange can
+stage every sector there before receiving into the old amplitude buffer.
+Each Triton pack or unpack call includes the retained sector in the last
+slot. The executor waits for all peers before unpacking into staging. The buffers trade roles, so the
+next gate reads the new state. Setting `FQ_STATEVECTOR_SECTOR_COPY=0`
+on all workers keeps the ordinary two-round path.
+
+For automatic forward-only complex64
 runs on two nodes with four ranks each and at least 28 local bits, the
 executor uses two quarter-shard buffers if every communicating boundary
 can split joint sectors along the free leading axis and at least one
@@ -1018,6 +1212,12 @@ The total estimated saving must exceed one output copy. This heuristic
 targets repeated, launch-limited programs. Capture time can outweigh the
 savings for infrequent calls. No graph is recorded for large shards where
 one streaming pass already covers dispatch time.
+
+A standalone literal CZ can be recorded without storing a matrix.
+The replay plan selects the local amplitudes whose two physical bits are
+both one and negates them in place. A fixed zero rank bit makes this an
+identity on that rank. Both cases count toward the diagonal gate total.
+Unrecorded diagonal gates still prevent whole-plan capture.
 
 **Whole-plan capture including NCCL** is opt-in and takes precedence over
 local capture. Use the following internal executor scope

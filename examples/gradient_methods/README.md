@@ -28,10 +28,10 @@ python examples/gradient_methods/run.py
 - `result.gradient` is detached, so it can be handed to an optimizer or written
   to a report without extending the autograd tape.
 
-`method="adjoint"` is refused: FlagQuantum has no standalone adjoint entry point,
-because the reversible adjoint sweep is the backward pass behind PyTorch
-autograd and no result reports whether backward used it. Use `"autograd"` and
-read the execution mode instead.
+For a callable, use `method="autograd"` to request reverse differentiation.
+For a named static CPU circuit and an observable, request a reversible sweep
+with `fq.gradient(circuit, parameters, observable, method="adjoint")`.
+See the [adjoint guide](../../docs/guides/ADJOINT_EXPECTATION.md).
 
 ## Several outputs at once
 
