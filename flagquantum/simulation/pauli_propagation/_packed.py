@@ -26,7 +26,8 @@ def _table(gate: str) -> bytes:
             first, phase = local[a]
             second = b
         else:
-            (first, second), phase = local[a + b]
+            pair, phase = local[a + b]
+            first, second = pair[0], pair[1]
         result.append(
             _ALPHABET.index(first) | _ALPHABET.index(second) << 2 | phase << 3
         )
