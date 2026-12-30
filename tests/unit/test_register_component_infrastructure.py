@@ -53,6 +53,7 @@ def original() -> dict[str, Any]:
 
 
 @pytest.mark.parametrize("width,shaped", [(1, False), (5, False), (4, True)])
+@pytest.mark.graphviz_render
 def test_nested_swap_actual_gates_and_complete_complex_amplitudes(
     original: dict[str, Any], width: int, shaped: bool
 ) -> None:
@@ -100,6 +101,7 @@ def test_nested_swap_actual_gates_and_complete_complex_amplitudes(
 @pytest.mark.parametrize(
     "base,modulus,e,n", [(8, 221, 3, 1024), (4, 15, 3, 4), (2, 7, 0, 3)]
 )
+@pytest.mark.graphviz_render
 def test_modexp_ordered_connections_match_source(
     original: dict[str, Any], base: int, modulus: int, e: int, n: int
 ) -> None:
@@ -148,6 +150,7 @@ def test_modexp_ordered_connections_match_source(
         assert bound.circuit.instructions == (Instruction("x", (n - 1,)),)
 
 
+@pytest.mark.graphviz_render
 def test_complete_notebook_and_source_state_effect_tensors(
     original: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:

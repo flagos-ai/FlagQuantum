@@ -25,9 +25,10 @@ def _layout_offset(
     offset = 0
     remaining = index
     for axis_index in tl.static_range(len(packed_layout)):
-        packed_axis = packed_layout[axis_index]
-        dimension = packed_axis & 0xFFFFFFFF
-        offset += (remaining % dimension) * (packed_axis >> 32)
+        # Keep the 32-bit mask in constant arithmetic even for zero strides.
+        dimension = packed_layout[axis_index] & 0xFFFFFFFF
+        stride = packed_layout[axis_index] >> 32
+        offset += (remaining % dimension) * stride
         remaining = remaining // dimension
     return offset
 
