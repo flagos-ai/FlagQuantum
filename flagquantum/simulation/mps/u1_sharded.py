@@ -14,7 +14,7 @@ from ..numerics.matrix_free.lanczos import RitzPair, lowest_ritz_pair
 
 if TYPE_CHECKING:
     from .u1_storage import SweepStorage
-from . import u1_panels, u1_tiles
+from . import u1_jacobi, u1_panels, u1_tiles
 from .u1 import Bond, Pair, Site, Window
 from .u1_batch import FactoredAction
 from .u1_factorization import select_ranks
@@ -41,6 +41,8 @@ class Mesh:
         self.whole_peak = 0
         self.panel_charges = 0
         self.panel_retries = 0
+        self.jacobi_residual = 0.0
+        self.jacobi_charges = self.jacobi_sweeps = self.jacobi_pivot = 0
         self.local_size = int(os.getenv("LOCAL_WORLD_SIZE", str(self.size)))
         if self.size < 2 or self.local_size != self.size:
             raise ValueError("Expected a single node with at least two ranks.")
@@ -77,6 +79,10 @@ class Mesh:
             tiled_windows=self.tiled_windows,
             panel_charges=self.panel_charges,
             panel_retries=self.panel_retries,
+            jacobi_charges=self.jacobi_charges,
+            max_jacobi_relative_offdiagonal=self.jacobi_residual,
+            jacobi_sweeps=self.jacobi_sweeps,
+            peak_local_jacobi_pivot=self.jacobi_pivot,
             estimated_halo_avoided_bytes=self.halo_saved * self.like.element_size(),
             peak_window_elements_by_rank=self.loads,
             memory={
@@ -96,7 +102,7 @@ class Mesh:
             },
             blockers=[
                 "Replicated input and returned MPS",
-                "Each Gram eigensolve or standard SVD stays on one rank",
+                "Each Jacobi pivot and standard SVD stays on one rank",
                 "Single-node double-precision Lanczos only",
             ],
         )
@@ -214,13 +220,14 @@ class Shard:
         driver: str = "gesvd",
     ) -> tuple[Site, Site, Bond, float]:
         panels = None
+        jacobi: dict[int, u1_jacobi.Charge] = {}
         if (
-            self.tiled
-            and driver == "gram_eigh_fp64"
+            driver == "gram_eigh_fp64"
             and x.is_cuda
             and (cutoff or cap < self.full_rank)
         ):
-            helpers = u1_panels.plan(self, move_left)
+            jacobi = u1_jacobi.project(self, x, move_left)
+            helpers = u1_panels.plan(self, move_left) if self.tiled else {}
             if helpers:
                 panels = u1_panels.Panels(self, helpers, move_left)
                 if not panels.project(x):
@@ -229,12 +236,15 @@ class Shard:
                 else:
                     self.mesh.panel_charges += len(helpers)
         local = self.local
-        if self.tiled:
+        excluded = set(jacobi)
+        if panels is not None:
+            self.panel_spectra.update(panels.spectra)
+            excluded.update(panels.helpers)
+        if self.tiled or excluded:
             full = self.full
-            if panels is not None:
-                self.panel_spectra = panels.spectra
+            if excluded:
                 full = _pack(
-                    full, [k for k in full.parts if _middle(k) not in panels.helpers]
+                    full, [k for k in full.parts if _middle(k) not in excluded]
                 )
                 local = _pack(
                     full,
@@ -243,7 +253,9 @@ class Shard:
             x = u1_tiles.regroup(
                 self.mesh, full, self.vector, local, self.placement, self.owner, x
             )
-        elements = local.size
+        elements = local.size + sum(
+            t.size(0) * j.cols for j in jacobi.values() for t in j.blocks.values()
+        )
         if panels is not None:
             elements += sum(v.numel() for v in panels.projected.values())
         self.mesh.factor_peak = max(self.mesh.factor_peak, elements)
@@ -252,12 +264,14 @@ class Shard:
             x, cap, cutoff, move_left, counts=partial, group=self, driver=driver
         )
         method = next(iter(partial))
-        if panels is not None and (panels.basis or panels.projected):
+        if jacobi or (panels is not None and (panels.basis or panels.projected)):
             method = "u1_gram_eigh_fp64"
         counts[method] = counts.get(method, 0) + 1
         if panels is not None:
             panels.finish(self.bond, self.retained_norm, first, second)
-            self.panel_spectra = {}
+        for m, solver in jacobi.items():
+            solver.finish(self.bond.get(m, 0), self.retained_norm, first, second)
+        self.panel_spectra = {}
         return first, second, self.bond, loss
 
     def solve(

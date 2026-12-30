@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 
 import torch
 
+from . import u1_jacobi
 from .factorization import _is_linalg_error
 from .u1 import Bond, Pair, Site
 from .u1_routes import route
@@ -22,7 +23,7 @@ def plan(shard: Shard, reverse: bool) -> dict[int, int]:
         left = [full.left.get(m - p, 0) for p in (0, 1)]
         right = [full.right.get(m + r, 0) for r in (0, 1)]
         rows, cols = (right, left) if reverse else (left, right)
-        if 128 <= sum(rows) <= sum(cols) <= 24576 and min(cols) > 0:
+        if 128 <= sum(rows) <= sum(cols) <= u1_jacobi._LOCAL_LIMIT and min(cols) > 0:
             candidates.append((sum(rows) * sum(cols), m))
     helpers = {}
     busy: set[int] = set()
