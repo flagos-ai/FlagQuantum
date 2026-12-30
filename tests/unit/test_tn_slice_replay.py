@@ -1209,7 +1209,7 @@ def test_chunked_replay_reduces_each_slice_once(
     assert replay._replay_chunked_slices(*args) is None
 
 
-@pytest.mark.parametrize("count", [1, 2])
+@pytest.mark.parametrize("count", [1, 2, 4, 8])
 def test_large_rows_use_one_capture_buffer(
     monkeypatch: pytest.MonkeyPatch,
     count: int,
@@ -1242,7 +1242,8 @@ def test_large_rows_use_one_capture_buffer(
     monkeypatch.setattr(replay, "plan_matrix_batches", planner)
     entry = replay._capture_slice(dag, reverse, (), (), rows, frozenset())
     assert entry is not None and entry.buffer.shape == (1, 8)
-    assert planner.call_count == int(count == 1)
+    assert planner.call_count == int(count in (1, 2, 4))
+    planner.reset_mock()
     if count == 2:
         monkeypatch.setattr(replay, "_reuse_streamed_tree", lambda *_: True)
         monkeypatch.setattr(
@@ -1427,6 +1428,26 @@ def test_matrix_batches_selected_only_for_single_row_capture(
     for rows in (packed.expand(3, -1), packed.to(torch.complex64)):
         entry = replay._capture_slice(dag, reverse, keys, shapes, rows, frozenset())
         assert entry is not None and not entry.snapshot.batches
+    # Model a large tape on CPU. The number of local assignments can
+    # increase without widening the captured graph or its scratch storage.
+    with monkeypatch.context() as limits:
+        limits.setattr(replay, "_PACKED_TAPE_LIMIT", 1)
+        limits.setattr(replay, "_SMALL_TAPE_LIMIT", 1)
+        limits.setattr(replay, "cuda_graph_device", lambda *_: nullcontext())
+        limits.setattr(replay, "_replay_payload", lambda payload, _: payload)
+        graph = Mock()
+        graph.replay.side_effect = lambda upload: upload[1].clone()
+        capture_graph = Mock(return_value=graph)
+        limits.setattr(replay, "capture_cuda_graph", capture_graph)
+        context = copy_context()
+        context.run(replay._last.set, None)
+        for count in (2, 4, 4, 8):
+            rows = packed.expand(count, -1)
+            result = context.run(replay._run_packed, dag, reverse, keys, shapes, rows)
+            assert result is not None and result[3] == 1
+            assert bool(result[0].batches) == (count <= 4)
+            torch.testing.assert_close(torch.stack(result[1]), rows)
+        assert capture_graph.call_count == 3
     monkeypatch.setattr(torch, "are_deterministic_algorithms_enabled", lambda: True)
     entry = replay._capture_slice(dag, reverse, keys, shapes, packed, frozenset())
     assert entry is not None and not entry.snapshot.batches

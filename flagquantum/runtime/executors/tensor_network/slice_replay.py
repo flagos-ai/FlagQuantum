@@ -680,23 +680,25 @@ def _capture_slice(
                 plan_matrix_batches(dag, reverse), shared_inputs
             )
             snapshot = replace(snapshot, shared_batches=fixed)
-    large_single = (
+    # A streamed group without enough shared work replays a single row
+    # repeatedly. Batch independent products inside that row, keeping the
+    # same per-matrix copy bound as a rank with one assignment.
+    large_row = (
         bounded_rows
-        and len(packed) == 1
+        and len(packed) <= 4
         and packed.dtype == torch.complex128
         and _PACKED_TAPE_LIMIT < tape_bytes <= _LARGE_ROW_LIMIT
     )
     if (
         width == 1
-        and len(packed) in (1, 2)
-        and (tape_bytes <= _PACKED_TAPE_LIMIT or large_single)
+        and (large_row or (len(packed) in (1, 2) and tape_bytes <= _PACKED_TAPE_LIMIT))
         and len(dag.operations) >= 1024
         and packed.dtype in (torch.float64, torch.complex128)
         and snapshot.schedule is not None
         and not torch.are_deterministic_algorithms_enabled()
     ):
         batches = plan_matrix_batches(dag, reverse)
-        if large_single:
+        if large_row:
             batches = split_large_matrix_batches(batches)
         snapshot = replace(snapshot, batches=batches)
     buffer = capture_rows[:width].clone()
@@ -823,7 +825,11 @@ def _run_packed(
             or entry.buffer.dtype not in (packed.dtype, packed.real.dtype)
             or len(packed) % len(entry.buffer) != 0
             or entry.deterministic != torch.are_deterministic_algorithms_enabled()
-            or (len(packed) > 2 and entry.snapshot.batches)
+            or (
+                len(packed) > 2
+                and len(packed) != entry.local_rows
+                and entry.snapshot.batches
+            )
             # A smaller rank group may now own four rows. Reconsider width
             # once, even when the old graph still divides the new workload.
             or (len(packed) % 4 == 0 and entry.local_rows % 4 != 0)
