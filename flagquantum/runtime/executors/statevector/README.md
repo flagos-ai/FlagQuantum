@@ -877,6 +877,31 @@ identify the payload path. Check the deployment before applying any
 Socket-specific settings. Leave network selection to NCCL for the
 initial comparison.
 
+### Single-host forward startup
+
+For a fresh dedicated worker on eight A800 GPUs, the default
+`--transport auto` can request `NCCL_CUMEM_ENABLE=0` before creating the
+process group. This selects the conventional NCCL device allocator for
+32-qubit complex64 literal forward circuits that require exchange. All
+eight ranks must agree. The report records `transport_decision` as
+`cuda_malloc` and `nccl_cumem_enable` as the requested setting.
+
+The worker ignores the image version label `NCCL_VERSION` for admission.
+It preserves explicit `NCCL_*` and `FQ_STATEVECTOR_*` settings
+and skips this choice when a system or user NCCL configuration file
+exists. Use `--transport standard` to keep the default NCCL allocator
+policy. The dedicated worker restores the environment on exit. NCCL
+can cache settings for the process lifetime, so start fresh processes
+for each comparison. Calls with an existing process group are unchanged.
+
+Run the default policy from the repository root on one eight-GPU node.
+
+```bash
+torchrun --standalone --nproc-per-node=8 benchmarks/statevector_strong_scaling.py \
+  --family random --n-wires 32 --depth 80 --seed 778 --dtype complex64 \
+  --warmup 2 --repetitions 5 --json-output sv-32-auto.json
+```
+
 ### Two-host forward transport selection
 
 For a dedicated forward benchmark on two A800 hosts, the runner can
