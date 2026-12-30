@@ -25,7 +25,7 @@ from .factorization import (
     _split_pair_matrix,
     _z_sum_dense_weights,
 )
-from .models import MPSConfig, MPSTruncationRecord
+from .models import MPSConfig, MpsSplitInfo, MPSTruncationRecord
 from .one_site_dispatch import _apply_mps_one_site, _mps_two_site_rollout_enabled
 from .planning import MPSPlanningMixin
 from .qr_dispatch import _allow_pair_qr, _try_gate_qr
@@ -1197,7 +1197,7 @@ class MPSState(MPSPlanningMixin):
 
     def _split_pair(
         self, theta: torch.Tensor, left_qubit: int, *, move_left: bool = False
-    ) -> None:
+    ) -> MpsSplitInfo:
         canonical_split = self._split_preserves_center(int(left_qubit))
         bsz, left_dim, _, _, right_dim = theta.shape
         # Mirror the bipartition so the same QR/SVD policy puts the
@@ -1242,3 +1242,4 @@ class MPSState(MPSPlanningMixin):
             )
         if discarded_weight > 0:
             self.truncation_errors.append(discarded_weight)
+        return split_info

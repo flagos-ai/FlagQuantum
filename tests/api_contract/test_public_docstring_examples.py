@@ -335,6 +335,7 @@ ENTRIES = (
     fq.compile,
     fq.density_matrix,
     fq.expectation,
+    fq.experimental.simulation.run_dmrg,
     fq.vn_entropy,
     fq.from_openqasm,
     fq.gradient,

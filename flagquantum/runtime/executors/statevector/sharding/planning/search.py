@@ -65,24 +65,31 @@ def _choices(
     # Four pairs fill a tile. The fifth can expose a different connector.
     choices = _connectors(bits, graph, prefix.degree, pairs)
     seen = set()
-    two_paths = False
-    for k in range(min(5, len(pairs))):
-        order = [pairs[k], *pairs[:k], *pairs[k + 1 :]]
+    first: tuple[int, ...] = ()
+    for k, pair in enumerate(pairs[:5]):
         if k in (0, 4):
-            group = tuple(order[:4])
+            group = tuple(pairs[:4]) if not k else (pair, *pairs[:3])
             if len(group) < 4 and single is not None:
                 group += (single,)
             yield group, prefix.pads
-        # With two connectors, moving a pair that cannot start one
-        # leaves both greedy path choices unchanged. No filler is needed.
-        if not choices or (two_paths and pairs[k] not in choices):
+        if not choices:
             continue
+        if first:
+            # Promoting the same connector leaves its disjoint partner
+            # unchanged. A filler can only change the group if it is new.
+            options = choices.get(pair)
+            if options:
+                child = options[0][0][2]
+                if child == first[4] or child == first[5]:
+                    continue
+            elif first[5] < len(bits) or pair in first:
+                continue
+        order = [pair, *pairs[:k], *pairs[k + 1 :]] if k else pairs
         pads = list(prefix.pads)
         path = _path_group(bits, choices, order, pads, local)
         if path:
             if k == 0:
-                # The second child is synthetic only for a filler path.
-                two_paths = path[-1] < len(bits)
+                first = path
             real = frozenset(i for i in path if i < len(bits))
             if real not in seen:
                 seen.add(real)

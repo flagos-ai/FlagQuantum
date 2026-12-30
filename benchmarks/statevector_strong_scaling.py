@@ -74,7 +74,7 @@ def _wheel_identity(wheel: Path) -> dict[str, Any]:
     if os.getenv("FQ_TRITON_AOT_DIRECTORY"):
         raise ValueError("Unset FQ_TRITON_AOT_DIRECTORY for installed wheel runs")
     package = metadata.distribution("flagquantum")
-    root = Path(package.locate_file("")).resolve()
+    root = Path(str(package.locate_file(""))).resolve()
     installed = root / "flagquantum"
     if (
         not root.is_relative_to(Path(sys.prefix).resolve())
@@ -758,6 +758,7 @@ def run(args: argparse.Namespace) -> dict[str, Any] | None:
                 "transport_decision": transport,
                 "group_setup_seconds": max(row["group_setup_seconds"] for row in rows),
                 "net_peer_channels": os.getenv("NCCL_NCHANNELS_PER_NET_PEER"),
+                "nccl_cumem_enable": os.getenv("NCCL_CUMEM_ENABLE"),
                 "socket_settings": {
                     key: os.environ[key]
                     for key in ("NCCL_SOCKET_NTHREADS", "NCCL_NSOCKS_PERTHREAD")
@@ -842,7 +843,7 @@ def parse_args() -> argparse.Namespace:
         "--transport",
         choices=("auto", "standard", "socket-auto", "detect"),
         default="auto",
-        help="Auto tunes eligible multi-rail A800 jobs or explicit NCCL_NET=Socket. Use detect to inspect the live NCCL group, socket-auto to confirm a known Socket deployment, or standard to preserve the existing environment.",
+        help="Auto tunes eligible single-host or multi-rail A800 jobs or explicit NCCL_NET=Socket. Use detect to inspect the live NCCL group, socket-auto to confirm a known Socket deployment, or standard to preserve the existing environment.",
     )
     parser.add_argument("--profile", choices=tuple(PROFILES), default="default")
     parser.add_argument(

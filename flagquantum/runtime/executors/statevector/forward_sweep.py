@@ -83,6 +83,7 @@ from .sharding.execution.layers import (
 )
 from .sharding.execution.replay import literal_matrices, run_steps
 from .sharding.planning.partition import partition_width, try_partition
+from .sharding.planning.pipeline_axis import configure_pipeline_axis
 from .sharding.planning.policy import (
     _local_phase_program,
     apply_order,
@@ -144,6 +145,7 @@ class _ShardedForwardSweep:
     shard_state: StatevectorShardState
     borrowed_graph: bool
     joint_staging: torch.Tensor | None = None
+    joint_reservation: tuple[torch.Tensor, torch.Tensor] | None = None
     layout_send_buffer: torch.Tensor | None
     layout_receive_buffer: torch.Tensor | None
     layout_slots: torch.Tensor | None
@@ -236,7 +238,7 @@ class _ShardedForwardSweep:
         placement = self.world_size, self.local_world_size
         wide_forward = (
             self.ir.n_wires == 33
-            and placement == (8, 4)
+            and placement in ((8, 4), (8, 8), (16, 8))
             and self.dtype == torch.complex64
             and infer_literals
             and _ket_checkpoint_mode() != "all"
@@ -525,6 +527,7 @@ class _ShardedForwardSweep:
                 if candidate is not None:
                     self.ir, self.logical_to_physical, self.persistent_plan = candidate
                     self.product_prefix = True
+            configure_pipeline_axis(self)
         cpu_key = None
         if (
             self.forward_only

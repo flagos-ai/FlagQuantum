@@ -25,6 +25,7 @@ from flagquantum.runtime.executors.statevector.sharding.planning.policy import (
     literal_forward_program,
 )
 
+_CUMEM = "NCCL_CUMEM_ENABLE"
 _PEER_CHANNELS = "NCCL_NCHANNELS_PER_NET_PEER"
 _SETTINGS = {
     "NCCL_SOCKET_NTHREADS": "2",
@@ -74,6 +75,26 @@ def _roce_ports(
     return False
 
 
+def _allocator_configured() -> bool:
+    """Leave explicit transport and allocator policies under operator control."""
+    # CUDA images advertise the installed version even without user tuning.
+    if any(
+        k != "NCCL_VERSION" and k.startswith(("NCCL_", "FQ_STATEVECTOR_"))
+        for k in os.environ
+    ):
+        return True
+    try:
+        for path in (Path("/etc/nccl.conf"), Path.home() / ".nccl.conf"):
+            try:
+                path.stat()
+            except FileNotFoundError:
+                continue
+            return True
+    except (OSError, RuntimeError):
+        return True
+    return False
+
+
 def _vote(
     ir: CircuitIR,
     world: int,
@@ -83,6 +104,22 @@ def _vote(
     socket_job: bool,
     detect: bool = False,
 ) -> str:
+    if (
+        world == local == 8
+        and "A800" in gpu
+        and ir.n_wires == 32
+        and not socket_job
+        and not detect
+    ):
+        if _allocator_configured():
+            return "override"
+        if (
+            ir.dtype != "complex64"
+            or not literal_forward_program(ir)
+            or not all(is_matrix_gate(g) for g in ir.instructions)
+        ):
+            return "program"
+        return "cuda_malloc" if _requires_exchange(ir, 3) else "local_possible"
     if world not in (4, 8) or world != 2 * local or "A800" not in gpu:
         return "topology"
     if any(
@@ -263,6 +300,8 @@ def forward_group(
         )
         if choice == "roce_channels":
             values = {_PEER_CHANNELS: "4"}
+        elif choice == "cuda_malloc":
+            values = {_CUMEM: "0"}
         with _settings(values):
             dist.init_process_group("nccl", device_id=device, timeout=timeout, **kwargs)
             try:

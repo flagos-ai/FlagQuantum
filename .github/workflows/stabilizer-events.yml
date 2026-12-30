@@ -1,0 +1,44 @@
+name: Embedded stabilizer event regression
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "21 6 * * 2"
+permissions:
+  contents: read
+jobs:
+  prepared-sampling:
+    if: github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, linux, x64, flagquantum-local, a800-172]
+    concurrency:
+      group: flagquantum-accelerator
+      queue: max
+    timeout-minutes: 40
+    env:
+      FQ_BUILD_EMBEDDED_STIM: "1"
+      MAX_JOBS: "4"
+    steps:
+      # The clone belongs to the runner and outlives the job. Undo any sparse
+      # checkout a previous job left so this checkout is complete.
+      - name: Clear a sparse checkout a previous job left in this clone
+        run: |
+          if [ -d .git ]; then
+            git sparse-checkout disable
+            rm -f .git/info/sparse-checkout
+            git config --local --unset core.sparseCheckout || true
+          fi
+      - uses: actions/checkout@v7
+      - name: Build and test installed embedded profile
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -eu
+          python -m venv --system-site-packages "fq-events-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          source "fq-events-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT/bin/activate"
+          python -m pip install stim==1.16.0 pytest
+          python -m pip install --no-build-isolation --no-deps --force-reinstall "$GITHUB_WORKSPACE"
+          python -c 'import torch, flagquantum.simulation.stabilizer._embedded_stim; assert torch.cuda.is_available()'
+          tests="$GITHUB_WORKSPACE/tests/team/simulation"
+          python -m pytest --import-mode=importlib -q "$tests/test_gpu_events.py" "$tests/test_frame_acceleration.py" "$GITHUB_WORKSPACE/tests/qec/test_resident_bp.py"
+          scripts="$GITHUB_WORKSPACE/tools/development"
+          python "$scripts/compare_stabilizer_events.py" --device cuda
+          python "$scripts/compare_resident_bp.py" --fused
+          FQ_STABILIZER_DETECTORS=dem FQ_STABILIZER_THREADS=4 python "$scripts/check_stabilizer_frames.py" --max-time-ratio 1.5

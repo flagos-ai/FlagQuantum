@@ -35,6 +35,10 @@ def _library() -> ctypes.CDLL:
     detector_solve: list[Any] = [ptr] + [ctypes.c_int] * 3 + [ptr] * 8
     lib.detector_forward.argtypes = detector_forward
     lib.detector_solve.argtypes = detector_solve
+    if hasattr(lib, "detector_packed_panel_words"):
+        lib.detector_packed_panel_words.argtypes = [ctypes.c_int]
+    if hasattr(lib, "detector_solve_packed"):
+        lib.detector_solve_packed.argtypes = detector_solve
     if hasattr(lib, "hybrid_forward"):
         hybrid_forward: list[Any] = [ptr] + [ctypes.c_int] * 4 + [ptr] * 14
         hybrid_solve: list[Any] = [ptr] + [ctypes.c_int] * 4 + [ptr] * 10
@@ -69,6 +73,19 @@ def _page_capacity(detectors: int) -> int:
 def solve_paged(plan: BPPlan, rows: Tensor, beliefs: Tensor) -> tuple[Tensor, Tensor]:
     """Graph path. The ticket handles overflow outside capture."""
     return solve(plan, rows, beliefs, paged=True)
+
+
+def _panel_words(d: int, m: int, packed: bool) -> int:
+    """Use the allocation width supported by the installed CUDA library."""
+    if packed and m > 8192:
+        try:
+            lib = _library()
+        except (CapabilityError, OSError):
+            # BP plans can be prepared without the optional OSD library.
+            return 256
+        if hasattr(lib, "detector_packed_panel_words"):
+            return int(lib.detector_packed_panel_words(d))
+    return min(256, (m + 31) // 32)
 
 
 def _single_order(beliefs: Tensor, descending: bool) -> Tensor:
@@ -113,7 +130,7 @@ def solve(
     fast_order: bool = False,
 ) -> tuple[Tensor, Tensor]:
     """Return complete mechanism masks and per-row failure codes on CUDA."""
-    from flagquantum.qec.decoders._batch_bp import _parity
+    from flagquantum.qec.decoders._batch_bp import _detector_parity
 
     d, m = plan._graph.num_detectors, plan._graph.num_mechanisms
     b = len(rows)
@@ -138,7 +155,7 @@ def solve(
     if b > 65535 or d > 32 * (12288 - 1) or max(d, m, edges) >= 2**30:
         raise CapabilityError("CUDA OSD launch exceeds grid limits")
     hard = (beliefs < 0).contiguous()
-    rhs = (rows ^ _parity(hard, plan._variables, plan._checks, d)).contiguous()
+    rhs = (rows ^ _detector_parity(plan, hard)).contiguous()
     overflow = None
     finite = beliefs.isfinite().all(dim=1)
     if d and m and b:
@@ -221,9 +238,8 @@ def solve(
                     _hybrid(plan, rhs, hard, rank, order, packed, owners, leads, d // b)
             else:
                 matrix = rows.new_empty((b, d, w), dtype=torch.int32)
-                tiles = rows.new_zeros(
-                    (b, d, min(256, (m + 31) // 32)), dtype=torch.int32
-                )
+                width = _panel_words(d, m, packed is not None)
+                tiles = rows.new_zeros((b, d, width), dtype=torch.int32)
                 code = lib.detector_forward(
                     stream,
                     b,
@@ -248,6 +264,16 @@ def solve(
                     )
                 pivots = leads.sort(dim=1, descending=True).values.contiguous()
                 backsolve = lib.detector_solve
+                columns, starts = plan._osd_columns, plan._osd_starts
+                if (
+                    packed is not None
+                    and plan._pack_four
+                    and 512 <= d <= 4096
+                    and hasattr(lib, "detector_solve_packed")
+                ):
+                    # Reuse the retired panel as aligned step storage.
+                    backsolve = lib.detector_solve_packed
+                    columns, starts = packed, tiles
                 if panel_single:
                     if not hasattr(lib, "detector_solve_small_panel"):
                         raise CapabilityError(
@@ -263,8 +289,8 @@ def solve(
                     owners.data_ptr(),
                     pivots.data_ptr(),
                     order.data_ptr(),
-                    plan._osd_columns.data_ptr(),
-                    plan._osd_starts.data_ptr(),
+                    columns.data_ptr(),
+                    starts.data_ptr(),
                     rhs.data_ptr(),
                     hard.data_ptr(),
                 )
@@ -272,7 +298,7 @@ def solve(
                     raise CapabilityError(
                         f"CUDA OSD back substitution launch failed ({code})"
                     )
-    invalid = (_parity(hard, plan._variables, plan._checks, d) != rows).any(dim=1)
+    invalid = (_detector_parity(plan, hard) != rows).any(dim=1)
     status = torch.where(finite, invalid.to(torch.uint8) * 2, 1)
     if overflow is not None:
         status.masked_fill_(overflow & finite, PAGE_OVERFLOW)

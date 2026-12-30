@@ -24,6 +24,7 @@ import builtins
 import importlib
 import math
 import sys
+from pathlib import Path
 
 import pytest
 import torch
@@ -646,6 +647,7 @@ def test_the_survey_reports_a_program_with_no_readout_rather_than_refusing_it() 
 
 def test_the_survey_answers_without_the_sampling_engine(
     monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
 ) -> None:
     """The census is arithmetic over the IR, so it does not need the distribution.
 
@@ -655,6 +657,10 @@ def test_the_survey_answers_without_the_sampling_engine(
     caller without the extra actually sees.
     """
 
+    # Simulate an SDK-only installation, even when testing an embedded wheel.
+    monkeypatch.setattr(
+        "flagquantum.simulation.stabilizer.engine.__file__", str(tmp_path / "engine.py")
+    )
     real_import = builtins.__import__
 
     def refuse(name: str, *args: object, **kwargs: object):
@@ -1147,6 +1153,7 @@ def test_a_terminal_wire_outside_the_circuit_is_refused(wires: list[int]) -> Non
 
 def test_a_missing_engine_names_the_extra_that_provides_it(
     monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
 ) -> None:
     """The positioned entry point fails closed on the same seam.
 
@@ -1154,6 +1161,10 @@ def test_a_missing_engine_names_the_extra_that_provides_it(
     command that fixes it, not handed an ImportError from inside a helper.
     """
 
+    # Simulate an SDK-only installation, even when testing an embedded wheel.
+    monkeypatch.setattr(
+        "flagquantum.simulation.stabilizer.engine.__file__", str(tmp_path / "engine.py")
+    )
     real_import = builtins.__import__
 
     def refuse(name: str, *args: object, **kwargs: object):
@@ -1171,3 +1182,18 @@ def test_a_missing_engine_names_the_extra_that_provides_it(
 
     assert isinstance(info.value, CapabilityError)
     assert isinstance(info.value, ImportError)
+
+
+def test_frame_probes_alone_cannot_accept_a_controlled_phase() -> None:
+    # CZ agrees with identity on column zero and both one-hot columns.
+    cz = torch.diag(torch.tensor([1, 1, 1, -1], dtype=torch.complex128))
+    program = _wide_program(KrausChannel("controlled_phase", (cz,)), 2)
+    with pytest.raises(CapabilityError, match="not a Pauli"):
+        sample_noisy_measurements(program, shots=1)
+
+
+def test_sparse_wide_frame_preserves_phase_and_wire_order() -> None:
+    label = "YIZXZYI"
+    channel = KrausChannel("wide", (1j * _pauli_tensor(label),))
+    result = sample_noisy_measurements(_wide_program(channel, len(label)), shots=3)
+    assert result.tolist() == [[1, 0, 0, 1, 0, 1, 0]] * 3

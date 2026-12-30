@@ -63,7 +63,42 @@ def local_mpo(
     return tuple(cores), offset
 
 
+# Tile only large complex128 environments. At bond 4096 a single unblocked
+# three-channel two-level intermediate would occupy 1.5 GiB.
+_ENV_TILE = 512
+
+
+def _advance_tiled(
+    env: torch.Tensor, site: torch.Tensor, core: torch.Tensor, tile: int
+) -> torch.Tensor:
+    """Stream the outgoing ket leg of a single environment in working precision."""
+    _, a, _, d = site.shape
+    left, right = core.shape[:2]
+    output = site.new_empty((d, right, d))
+    lhs = env.reshape(a * left, a)
+    bra = site.reshape(2 * a, d).mH
+    for start in range(0, d, tile):
+        width = min(tile, d - start)
+        ket = lhs @ site[..., start : start + width].reshape(a, 2 * width)
+        applied = torch.einsum("alqd,lrpq->aprd", ket.view(a, left, 2, width), core)
+        del ket
+        block = bra @ applied.reshape(2 * a, right * width)
+        output[..., start : start + width] = block.view(d, right, width)
+        del applied, block
+    return output.unsqueeze(0)
+
+
 def _advance(env: torch.Tensor, site: torch.Tensor, core: torch.Tensor) -> torch.Tensor:
+    if (
+        site.is_cuda
+        and not torch.is_grad_enabled()
+        and site.shape[0] == env.shape[0] == 1
+        and site.dtype == torch.complex128
+        and site.shape[2] == 2
+        and site.shape[1] * site.shape[3] >= 2048**2
+        and site.shape[3] > _ENV_TILE
+    ):
+        return _advance_tiled(env, site, core, _ENV_TILE)
     # Contract one virtual leg at a time to keep intermediates quadratic in bond size.
     ket = torch.einsum("balc,bcqd->balqd", env, site)
     applied = torch.einsum("balqd,lrpq->barpd", ket, core)
@@ -158,3 +193,18 @@ class MPOEnvironment:
                 )
             )
         return self._left[start], self._right[len(self.sites) - stop]
+
+    def local_energy_and_norm(self) -> tuple[float, float]:
+        """Close the cached suffix of a local_mpo after a right-to-left pass."""
+        if len(self.sites) < 2:
+            return local_energy_and_norm(self.sites, self.cores)
+        _, suffix = self.outside(0, 1)
+        site = self._site(0).transpose(1, 3)
+        first = self.cores[0].transpose(0, 1)
+        # The finished channel propagates the identity to the right boundary.
+        norm = _advance(suffix[:, :, -1:, :], site, first[:1])
+        energy = _advance(suffix, site, first)
+        numerator, squared = torch.stack((energy.real, norm.real)).flatten().tolist()
+        if not 0 < squared < float("inf"):
+            raise RuntimeError("Invalid DMRG state norm.")
+        return numerator / squared, squared
