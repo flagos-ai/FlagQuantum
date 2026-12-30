@@ -342,3 +342,31 @@ def test_rotation_projections_keep_uncut_bonds_and_unit_axes() -> None:
         tree.leaves.clear()
     assert training_rotations._rotation_inputs(operands) is inputs
     assert inputs.masks[0] == 3
+
+
+def test_fixed_tree_slots_preserve_shared_axes_and_reject_consumed_inputs() -> None:
+    from flagquantum.simulation.tensor_network.contraction import (
+        _pair_steps,
+        _pair_steps_from_dynamic_path,
+    )
+
+    leaves = training_rotations._rotation_inputs(
+        (
+            ("a", (1, 2), (2, 1)),
+            ("b", (1, 3), (2, 3)),
+            ("c", (1, 2, 3), (2, 1, 3)),
+            ("d", (2,), (1,)),
+        )
+    ).leaves
+    dynamic = ((2, 0), (2, 1), (0, 1))
+    fixed = ((2, 0), (4, 3), (1, 5))
+    expected = _pair_steps_from_dynamic_path(leaves, (2,), dynamic)
+    assert _pair_steps(leaves, (2,), fixed, fixed_slots=True) == expected
+    assert expected[0].output_labels == (1, 2, 3)
+    for invalid in (((2, 0), (4, 0), (1, 5)), ((2, 0), (4, 3), (4, 5))):
+        with pytest.raises(ValueError, match="live operands"):
+            _pair_steps(leaves, (2,), invalid, fixed_slots=True)
+    with pytest.raises(ValueError, match="out of range"):
+        _pair_steps(leaves, (2,), ((4, 0),), fixed_slots=True)
+    with pytest.raises(ValueError, match="did not reduce"):
+        _pair_steps(leaves, (2,), fixed[:-1], fixed_slots=True)

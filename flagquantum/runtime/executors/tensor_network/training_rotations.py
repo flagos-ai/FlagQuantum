@@ -7,7 +7,7 @@ from functools import lru_cache
 import torch
 
 from flagquantum.simulation.tensor_network.contraction import (
-    _pair_steps_from_dynamic_path,
+    _pair_steps,
 )
 from flagquantum.simulation.tensor_network.models import (
     DEFAULT_WRITE_WEIGHT,
@@ -21,7 +21,6 @@ from flagquantum.simulation.tensor_network.path_search import (
 
 from .slice_replay import _EIGHT_RANK_LIMIT, _STREAMED_COMPLEX_LIMIT
 from .training_subtrees import anneal_tree, refine_subtrees
-from .training_sweep import _LiveOperands
 
 
 @dataclass
@@ -241,12 +240,13 @@ def _emit_path(
         if index >= n:
             order.append(index)
             pending.extend(best[index])
-    active = _LiveOperands(n)
+    pairs: list[tuple[int, int]] = []
     slots = list(range(len(best)))
     for index in reversed(order):
         x, y = best[index]
-        slots[index] = active.merge(slots[x], slots[y])
-    return _pair_steps_from_dynamic_path(leaves, outputs, active.pairs)
+        slots[index] = n + len(pairs)
+        pairs.append((slots[x], slots[y]))
+    return _pair_steps(leaves, outputs, pairs, fixed_slots=True)
 
 
 def _compact_grid_row(
@@ -315,25 +315,26 @@ def _restore_bonds(
     The projected labels and sizes no longer contain the sliced bonds. Only
     the tree topology may be reused. Ambiguous names cannot identify it.
     """
-    leaves = [
-        _SearchNode(
-            tensor=_DryRunTensor(shape, torch.float32), labels=labels, name=name
-        )
-        for name, labels, shape in operands
-    ]
+    leaves = _rotation_inputs(operands).leaves
     slots = {node.name: i for i, node in enumerate(leaves)}
     if len(slots) != len(leaves) or len(projected) != len(leaves) - 1:
         return ()
-    active = _LiveOperands(len(leaves))
+    pairs: list[tuple[int, int]] = []
+    consumed: set[int] = set()
     for step in projected:
         name = f"({step.left},{step.right})"
         if name in slots:
             return ()
         try:
-            slots[name] = active.merge(slots[step.left], slots[step.right])
-        except (KeyError, ValueError):
+            x, y = slots[step.left], slots[step.right]
+        except KeyError:
             return ()
-    return _pair_steps_from_dynamic_path(leaves, outputs, active.pairs)
+        if x == y or x in consumed or y in consumed:
+            return ()
+        consumed.update((x, y))
+        slots[name] = len(slots)
+        pairs.append((x, y))
+    return _pair_steps(leaves, outputs, pairs, fixed_slots=True)
 
 
 def _project_cuts(
