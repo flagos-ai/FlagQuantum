@@ -12,7 +12,6 @@ from typing import Literal
 import torch
 
 from flagquantum.simulation.tensor_network.contraction import (
-    _pair_steps_from_dynamic_path,
     _slice_nodes,
 )
 from flagquantum.simulation.tensor_network.models import (
@@ -24,10 +23,8 @@ from flagquantum.simulation.tensor_network.models import (
 )
 from flagquantum.simulation.tensor_network.path_search import (
     _contract_nodes_quality_multistart,
-    _DryRunTensor,
     _label_dims,
     _path_score,
-    _SearchNode,
 )
 
 from .slice_replay import (
@@ -42,12 +39,15 @@ from .training_rotations import (
     _DEFAULT_TRIALS,
     _annealed_orders,
     _coarsen_grid,
+    _project_cuts,
+    _restore_bonds,
+    _retune_grid_row,
     _rotate_binary_path,
+    _single_grid_row,
 )
 from .training_sweep import (
     _GENERAL_NODE_LIMIT,
     _SWEEP_NODE_LIMIT,
-    _LiveOperands,
     diagonal_sweep,
     paired_row_sweep,
 )
@@ -196,37 +196,6 @@ def _direct_binary_cuts(
     return original
 
 
-def _restore_bonds(
-    projected: tuple[PairContractionStep, ...],
-    operands: tuple[tuple[str, tuple[int, ...], tuple[int, ...]], ...],
-    outputs: tuple[int, ...],
-) -> tuple[PairContractionStep, ...]:
-    """Replay the projected tree on uncut leaves before scoring new cuts.
-
-    The projected labels and sizes no longer contain the sliced bonds. Only
-    the tree topology may be reused. Ambiguous names cannot identify it.
-    """
-    leaves = [
-        _SearchNode(
-            tensor=_DryRunTensor(shape, torch.float32), labels=labels, name=name
-        )
-        for name, labels, shape in operands
-    ]
-    slots = {node.name: i for i, node in enumerate(leaves)}
-    if len(slots) != len(leaves) or len(projected) != len(leaves) - 1:
-        return ()
-    active = _LiveOperands(len(leaves))
-    for step in projected:
-        name = f"({step.left},{step.right})"
-        if name in slots:
-            return ()
-        try:
-            slots[name] = active.merge(slots[step.left], slots[step.right])
-        except (KeyError, ValueError):
-            return ()
-    return _pair_steps_from_dynamic_path(leaves, outputs, active.pairs)
-
-
 @lru_cache(maxsize=2)
 def _unsliced_path(
     path: tuple[PairContractionStep, ...],
@@ -249,83 +218,6 @@ def _choose_cuts(
     """Score cuts on immutable path metadata without retaining gate tensors."""
     path = _unsliced_path(path, operands_spec, outputs, refine)
     return _project_cuts(path, operands_spec, outputs, eligible, count, refine)
-
-
-def _project_cuts(
-    path: tuple[PairContractionStep, ...],
-    operands_spec: tuple[tuple[str, tuple[int, ...], tuple[int, ...]], ...],
-    outputs: tuple[int, ...],
-    eligible: frozenset[int],
-    count: int,
-    refine: bool,
-    *,
-    skip_cut: frozenset[int] | None = None,
-    write_weight: int = DEFAULT_WRITE_WEIGHT,
-) -> tuple[tuple[int, ...], tuple[PairContractionStep, ...]]:
-    """Project a fixed unsliced topology and optimize its sliced tree."""
-    chosen: list[int] = []
-    operands = [set(step.left_labels + step.right_labels) for step in path]
-    # Index the steps touched by each bond. Cutting it halves the products
-    # of those steps, and halves writes only where it survives in the output.
-    # Update just these contributions instead of rescanning the entire tree.
-    uses: dict[int, list[int]] = {}
-    savings: dict[int, int] = {}
-    products = [step.estimated_cost for step in path]
-    writes = [step.intermediate_size for step in path]
-    for i, labels in enumerate(operands):
-        for label in labels & eligible:
-            uses.setdefault(label, []).append(i)
-            value = products[i]
-            if label in path[i].output_labels:
-                value += write_weight * writes[i]
-            savings[label] = savings.get(label, 0) + value
-    if len(savings) < count:
-        return (), ()
-    for _ in range(count):
-        bond = max(savings, key=lambda label: (savings[label], -label))
-        chosen.append(bond)
-        del savings[bond]
-        for i in uses[bond]:
-            products[i] >>= 1
-            out = path[i].output_labels
-            written = bond in out
-            if written:
-                writes[i] >>= 1
-            for label in operands[i]:
-                if label in savings:
-                    savings[label] -= products[i]
-                    if written and label in out:
-                        savings[label] -= write_weight * writes[i]
-
-    cut = frozenset(chosen)
-    # Preserve an established execution order when reselection found
-    # no new cut. A changed partition may still need a final refinement.
-    if cut == skip_cut:
-        return (), ()
-    projected = []
-    for i, step in enumerate(path):
-        if products[i] == step.estimated_cost:
-            projected.append(step)
-            continue
-        shape = tuple(
-            dim
-            for label, dim in zip(step.output_labels, step.output_shape, strict=True)
-            if label not in cut
-        )
-        projected.append(
-            replace(
-                step,
-                left_labels=tuple(x for x in step.left_labels if x not in cut),
-                right_labels=tuple(x for x in step.right_labels if x not in cut),
-                output_labels=tuple(x for x in step.output_labels if x not in cut),
-                output_shape=shape,
-                estimated_cost=products[i],
-                intermediate_size=writes[i],
-            )
-        )
-    return tuple(chosen), _rotate_binary_path(
-        tuple(projected), operands_spec, outputs, cut, refine, write_weight
-    )
 
 
 def _brickwork_layers(plan: TensorNetworkExpectationPlan) -> bool:
@@ -1185,6 +1077,10 @@ def _grid_cuts(
                 if len(cuts) == 5 and wider:
                     pair = _coarsen_grid(wider, path, specs, plan.output_labels)
                     if pair is not None:
+                        if len(labels) == 3:
+                            pair = _single_grid_row(
+                                pair, specs, plan.output_labels, inputs
+                            )
                         cuts, path = pair
                         peak, cost, writes = _path_score(path)
                         limit = _LARGE_ROW_LIMIT
@@ -1224,6 +1120,19 @@ def _grid_cuts(
             break
     else:
         return None
+    # The third and fifth cuts can be the first rows to fit their
+    # respective packed and streamed budgets. Refine these expensive
+    # rows before choosing which branches to share between assignments.
+    if (
+        small_grid
+        and not stage_seed
+        and size == 16
+        and len(cuts) in (3, 5)
+        and peak >= 1 << 22
+        and 256 * 1024**2 <= writes * size <= _STREAMED_COMPLEX_LIMIT
+    ):
+        path = _retune_grid_row(path, specs, plan.output_labels, cuts)
+        peak, cost, writes = _path_score(path)
     if (
         not stage_seed
         and small_grid

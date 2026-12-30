@@ -1,5 +1,7 @@
 """Automatic training cuts preserve the sliced expectation and its pullback."""
 
+from collections.abc import Callable
+from contextlib import nullcontext
 from contextvars import ContextVar
 from dataclasses import replace
 from unittest.mock import Mock
@@ -346,7 +348,7 @@ def test_incremental_savings_match_full_rescoring(
 ) -> None:
     from math import prod
 
-    from flagquantum.runtime.executors.tensor_network import training_cuts
+    from flagquantum.runtime.executors.tensor_network import training_rotations
     from flagquantum.simulation.tensor_network.models import DEFAULT_WRITE_WEIGHT
 
     circuit, _ = _ring()
@@ -360,8 +362,10 @@ def test_incremental_savings_match_full_rescoring(
         if d == 2
     )
     # Inspect the projection before any subsequent tree rotations.
-    monkeypatch.setattr(training_cuts, "_rotate_binary_path", lambda steps, *_: steps)
-    chosen, projected = training_cuts._project_cuts(
+    monkeypatch.setattr(
+        training_rotations, "_rotate_binary_path", lambda steps, *_: steps
+    )
+    chosen, projected = training_rotations._project_cuts(
         path, specs, plan.output_labels, eligible, 8, False
     )
     assert len(chosen) == 8
@@ -897,7 +901,7 @@ def test_grid_angle_pullback_restores_optimizer_order(
     assert all(not g.item() for g in actual.parameter_gradients[: len(cone.omitted)])
 
 
-@pytest.mark.parametrize("family", ["rx", "ry", "rz", "mixed"])
+@pytest.mark.parametrize("family", ["rx", "ry", "rz", "mixed", "xyz"])
 @pytest.mark.parametrize("mode", ["traced", "crossing", "prepared"])
 def test_grid_packing_preserves_cut_values_and_angle_gradients(
     monkeypatch: pytest.MonkeyPatch, family: str, mode: str
@@ -915,7 +919,12 @@ def test_grid_packing_preserves_cut_values_and_angle_gradients(
         monkeypatch.setattr(binder, "_PACKED_REPLAY_LIMIT", 300)
     cone = binder.training_cone(_dense_grid(6), ((), (), tuple(range(36))), 4)
     assert cone is not None
-    if family == "mixed":
+    if family == "xyz":
+        ops = tuple(
+            replace(op, name=("rx", "ry", "rz")[i % 3]) if op.name == "ry" else op
+            for i, op in enumerate(cone.program.instructions)
+        )
+    elif family == "mixed":
         # One RX surrounded by RY rotations must retain complex storage
         # even if the first producer is real.
         ops = tuple(
@@ -965,6 +974,7 @@ def test_grid_packing_preserves_cut_values_and_angle_gradients(
     assert all(t.dtype == dtype for t in blocks)
     assert traces.dtype == torch.complex128
     assert all(n.tensor.dtype == torch.complex128 for n in fresh.nodes)
+    assert (packing.rotations is not None) == (family in ("mixed", "xyz"))
     actual = packing.pack(grid, cone, angles)
     assert actual.dtype == torch.complex128
     expected = _pack_expectation_slices(fresh.nodes, rows, k)
@@ -977,6 +987,55 @@ def test_grid_packing_preserves_cut_values_and_angle_gradients(
         atol=1e-12,
         rtol=1e-12,
     )
+
+    if family == "xyz":
+        from flagquantum.runtime.executors.tensor_network import grid_replay
+
+        # Run both capture bodies on CPU, including an intervening forward
+        # with different angles before consuming the first cotangent.
+        monkeypatch.setattr(grid_replay, "_warmup", Mock())
+        monkeypatch.setattr(grid_replay, "cuda_warmup_stream", lambda _: nullcontext())
+
+        def capture(
+            device: torch.device,
+            inputs: tuple[torch.Tensor, ...],
+            execute: Callable[[], torch.Tensor],
+            *,
+            warmed: bool,
+        ) -> Mock:
+            assert device == angles.device and warmed
+
+            def replay(*, upload: tuple[torch.Tensor, torch.Tensor]) -> torch.Tensor:
+                target, source = upload
+                assert target is inputs[0]
+                target.copy_(source)
+                return execute()
+
+            return Mock(replay=replay)
+
+        monkeypatch.setattr(grid_replay, "capture_cuda_graph", capture)
+        single = replace(packing, indices=packing.indices[:1])
+        graphs = grid_replay._GateGraphs.capture(single, grid, cone, angles)
+        assert graphs is not None
+        first = graphs.pack(angles)
+        second = graphs.pack(angles + 0.2)
+        assert not torch.equal(first, second)
+        for values, result, cotangent in (
+            (angles, first, seed[: first.numel()]),
+            (angles + 0.2, second, seed[first.numel() :]),
+        ):
+            eager = single.pack(grid, cone, values)
+            torch.testing.assert_close(result, eager)
+            (gradient,) = torch.autograd.grad(
+                torch.vdot(cotangent, eager.flatten()).real, values
+            )
+            torch.testing.assert_close(
+                graphs.vjp(values, cotangent), gradient, atol=1e-12, rtol=1e-12
+            )
+        monkeypatch.setattr(
+            grid_replay, "capture_cuda_graph", Mock(side_effect=[Mock(), None])
+        )
+        assert grid_replay._GateGraphs.capture(single, grid, cone, angles) is None
 
 
 @pytest.mark.parametrize("world", [2, 4])
@@ -1020,8 +1079,15 @@ def test_grid_replay_fallback_rebinds_current_angles(
         initial,
         cuts,
         tuple(t.assignments for t in tasks.tasks if t.owner_rank == 0),
+        placement=(0, world),
     )
     assert replay is not None
+    cached = _GridReplay.cached(batch.grid, 0, world, cone.device)
+    assert cached is not None and cached.slicing is cuts
+    assert _GridReplay.cached(batch.grid, 1, world, cone.device) is None
+    assert _GridReplay.cached(batch.grid, 0, world * 2, cone.device) is None
+    assert _GridReplay.cached(batch.grid, 0, world, torch.device("meta")) is None
+    assert _GridReplay.cached(replace(batch.grid), 0, world, cone.device) is None
     # A warm call must reject unrelated schedules before packing new angles.
     from flagquantum.runtime.executors.tensor_network.sliced_reverse import (
         _last_schedule,
@@ -1037,6 +1103,7 @@ def test_grid_replay_fallback_rebinds_current_angles(
     ):
         token = _last_schedule.set(invalid)
         try:
+            assert _GridReplay.cached(batch.grid, 0, world, cone.device) is None
             assert (
                 _GridReplay.prepare(cone, batch.grid, initial, cuts, assignments)
                 is None
@@ -1051,10 +1118,17 @@ def test_grid_replay_fallback_rebinds_current_angles(
     bound = batch.bind(cone)
     assert bound is not None
     fresh, _, angles = bound
-    # Only integer offsets are reusable. Rebuild constants and pack the
-    # updated angles even when the source topology and local cuts match.
+    # Explicit preparation still rebuilds constants from its arguments.
     warm = _GridReplay.prepare(cone, batch.grid, fresh, cuts, assignments)
     assert warm is not None
+    rebound = cached.bind(replace(cone))
+    assert rebound.cone is not cone and rebound.packing is replay.packing
+    torch.testing.assert_close(
+        rebound.packing.pack(batch.grid, rebound.cone, angles),
+        warm.packing.pack(batch.grid, cone, angles),
+        rtol=0,
+        atol=0,
+    )
     assert warm.packing.indices is replay.packing.indices
     assert warm.packing.constants is not replay.packing.constants
     other = tuple(t.assignments for t in tasks.tasks if t.owner_rank == 1)
@@ -1568,6 +1642,8 @@ def test_annealed_orders_share_only_the_starting_tree(
         (11, 41, 0.2, 4, 32, 42_000_000_000, 2),
         (12, 103, 0.3, 4, 16, 7_000_000_000, 3),
         (12, 103, 0.3, 8, 16, 7_000_000_000, 3),
+        (12, 59, 0.3, 8, 8, 24_000_000_000, 2),
+        (12, 59, 0.3, 4, 16, 22_000_000_000, 2),
         (12, 29, 0.3, 4, 32, 8_000_000_000, 2),
         (12, 47, 0.3, 4, 32, 7_000_000_000, 5),
         (11, 59, 0.2, 4, 32, 8_000_000_000, 3),
@@ -1752,3 +1828,114 @@ def test_compact_grid_row_keeps_original_peak_volume_and_work_limits(
     monkeypatch.setattr(rotations, "_annealed_orders", search)
     assert rotations._compact_grid_row(path, (), (), (2, 3)) == path
     assert search.call_args.kwargs["cut"] == frozenset((2, 3))
+
+
+def test_single_grid_row_rejects_higher_peak_work_or_writes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flagquantum.runtime.executors.tensor_network import training_rotations as cuts
+    from flagquantum.simulation.tensor_network.models import PairContractionStep
+
+    step = PairContractionStep(0, "a", "b", (), (), (), (), 1000, 32)
+    original = (0, 1, 2, 3), (step, step)
+    labels = (0, 1, 2)
+    candidate = (replace(step, intermediate_size=22, estimated_cost=700),) * 3
+    monkeypatch.setattr(cuts, "_restore_bonds", Mock(return_value=original[1]))
+    monkeypatch.setattr(cuts, "_project_cuts", Mock(return_value=(labels, candidate)))
+    search = Mock(
+        return_value=[
+            (replace(step, intermediate_size=33, estimated_cost=1),),
+            (replace(step, intermediate_size=1, estimated_cost=3200),),
+            (replace(step, intermediate_size=22, estimated_cost=1),) * 3,
+        ]
+    )
+    monkeypatch.setattr(cuts, "_annealed_orders", search)
+    assert cuts._single_grid_row(original, (), (), 32) == original
+    search.assert_called_once()
+    assert cuts._single_grid_row(original, (), (), 1 << 27) == original
+    search.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    "side,depth,slices,max_work,max_mib",
+    [
+        (6, 10, 8, 2_600_000_000, 390),
+        (10, 8, 32, 13_300_000_000, 1700),
+        (12, 7, 32, 26_500_000_000, 1160),
+    ],
+)
+def test_retuned_grid_preserves_partition_and_bounds_replay_storage(
+    side: int, depth: int, slices: int, max_work: int, max_mib: int
+) -> None:
+    from flagquantum.runtime.executors.tensor_network.training_cone import training_cone
+    from flagquantum.runtime.executors.tensor_network.training_cuts import _grid_cuts
+
+    axes = ((), (), tuple(range(side**2)))
+    cone = training_cone(_dense_grid(side, depth, mixed=True), axes, 4)
+    assert cone is not None
+    plan, _ = cone.bind_expectation()
+    labels = training._default_sliced_labels(plan, slice_count=2, world_size=4)
+    result = _grid_cuts(plan, labels)
+    assert result is not None and result.n_slices == slices
+    assert result.per_slice_cost <= max_work and result.peak_size <= 1 << 23
+    assert (
+        sum(s.estimated_cost for s in result.contraction_path) == result.per_slice_cost
+    )
+    writes = sum(s.intermediate_size for s in result.contraction_path)
+    assert writes * result.element_size_bytes <= max_mib * 1024**2
+
+
+def test_retuning_rejects_oversized_or_compute_heavy_rotations(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flagquantum.runtime.executors.tensor_network import training_rotations
+    from flagquantum.simulation.tensor_network.models import PairContractionStep
+
+    step = PairContractionStep(0, "a", "b", (), (), (), (), 1000, 32)
+    path = (step, step)
+    trials = [
+        (replace(step, intermediate_size=33),),
+        (replace(step, intermediate_size=1, estimated_cost=2251),),
+        (replace(step, estimated_cost=1),) * 2,
+    ]
+    monkeypatch.setattr(
+        training_rotations, "_annealed_orders", Mock(return_value=trials)
+    )
+    assert training_rotations._retune_grid_row(path, (), (), (1, 2, 3)) == path
+
+
+def test_gate_capture_reserves_contraction_workspace(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flagquantum.runtime.executors.tensor_network import grid_replay as gr
+
+    replay = Mock(stages=None)
+    replay.packing.indices = (Mock(),)
+    cache = gr._GridCache(
+        replay.grid,
+        replay.schedule,
+        (),
+        12,
+        replay.packing,
+        Mock(),
+        frozenset(),
+        (0, 4),
+    )
+    angles = Mock(is_cuda=True, dtype=torch.float64)
+    free = Mock()
+    capture = Mock(return_value=None)
+    monkeypatch.setattr(gr, "cuda_current_stream_handle", lambda _: 12)
+    monkeypatch.setattr(gr, "cuda_free_bytes", free)
+    monkeypatch.setattr(gr, "cuda_graph_device", lambda *_: nullcontext())
+    monkeypatch.setattr(gr._GateGraphs, "capture", capture)
+    monkeypatch.setattr(gr, "_last_grid_cache", ContextVar("test_cache", default=cache))
+    limit = gr._PACKED_TAPE_LIMIT
+    run = gr._GridReplay._gate_graphs
+    assert run(replay, angles, limit + 1) is None
+    free.assert_not_called()
+    free.return_value = 64 * limit + 256 * 1024**2 - 1
+    assert run(replay, angles, limit) is None
+    capture.assert_not_called()
+    free.return_value += 1
+    assert run(replay, angles, limit) is None
+    capture.assert_called_once_with(replay.packing, replay.grid, replay.cone, angles)

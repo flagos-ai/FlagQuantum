@@ -150,6 +150,18 @@ def refine_subtrees(links: _Links, masks: list[int], n: int, peak: int) -> bool:
     return improved
 
 
+def _shuffle_roots(
+    order: list[int], draws: list[tuple[int, int]], rng: random.Random
+) -> None:
+    """Reuse Fisher-Yates draw widths without changing the seeded search."""
+    draw = rng.getrandbits
+    for i, bits in draws:
+        j = draw(bits)
+        while j > i:
+            j = draw(bits)
+        order[i], order[j] = order[j], order[i]
+
+
 def anneal_tree(
     links: _Links,
     masks: list[int],
@@ -175,10 +187,13 @@ def anneal_tree(
     scores = [0] * n + [score(*links[i], ranks[i]) for i in order]
     lowest = sum(scores)
     total = lowest
+    # Match Random.shuffle even at powers of two, where drawing one
+    # fewer bit would shift the random stream for every later rotation.
+    draws = [(i, (i + 1).bit_length()) for i in range(len(order) - 1, 0, -1)]
     passes = 80
     for step in range(passes):
         temperature = 0.8 * (1 - step / passes) ** 2
-        rng.shuffle(order)
+        _shuffle_roots(order, draws, rng)
         for root in order:
             x, y = links[root]
             if x < n or (y >= n and rng.random() < 0.5):

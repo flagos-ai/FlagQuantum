@@ -93,6 +93,24 @@ class _StageReplay:
         return milliseconds / 1000.0
 
 
+_last_unpartitionable: ContextVar[
+    tuple[_GridLayout, TensorNetworkSlicingPlan, int] | None
+] = ContextVar("tn_unpartitionable_grid", default=None)
+
+
+def lacks_stage_partition(
+    grid: _GridLayout, slicing: TensorNetworkSlicingPlan, world: int
+) -> bool:
+    """Only structural rejection survives a call. Retry resource failures."""
+    previous = _last_unpartitionable.get()
+    return (
+        previous is not None
+        and previous[0] is grid
+        and previous[1] is slicing
+        and previous[2] == world
+    )
+
+
 def cached_stage_slicing(
     grid: _GridLayout, rank: int, world: int, device: torch.device
 ) -> TensorNetworkSlicingPlan | None:
@@ -234,6 +252,7 @@ def prepare_staged_grid(
             return None
         cuts = staged_training_cuts(plan, slicing, world)
         if cuts is None:
+            _last_unpartitionable.set((batch.grid, slicing, world))
             _agree("", device, world, group)
             return None
         assignments = cuts.assignments(rank)

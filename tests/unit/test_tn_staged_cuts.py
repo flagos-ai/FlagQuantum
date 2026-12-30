@@ -486,3 +486,48 @@ def test_rebuilt_operands_are_reused_until_their_pullback(
     torch.einsum("a,ab,bc,cd,de,e->", *(n.tensor for n in nodes)).real.backward()
     for i, n in enumerate(nodes):
         torch.testing.assert_close(gradients[f"input:{i}"], n.tensor.grad)
+
+
+def test_structural_stage_rejection_preserves_rank_agreement(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from unittest.mock import Mock, call
+
+    from flagquantum.runtime.executors.tensor_network import staged_replay as sr
+
+    device = torch.device("cpu")
+    group, cone, batch, plan, slicing = (Mock() for _ in range(5))
+    batch.indices.device = device
+    grid = batch.grid
+    grid.order = (0, 1)
+    grid.rotations = ((0,), (1,))
+    grid.template.nodes = ()
+    plan.nodes = (Mock(),)
+    plan.nodes[0].tensor.device = device
+    agree = Mock(return_value=False)
+    partition = Mock(return_value=None)
+    monkeypatch.setattr(sr, "_agree", agree)
+    monkeypatch.setattr(sr, "staged_training_cuts", partition)
+    token = sr._last_unpartitionable.set(None)
+    try:
+        # A call without a usable batch is transient.
+        assert (
+            sr.prepare_staged_grid(plan, slicing, cone, None, 0, 4, group, node_count=1)
+            is None
+        )
+        assert not sr.lacks_stage_partition(grid, slicing, 4)
+        for source in (plan, grid.template):
+            assert (
+                sr.prepare_staged_grid(
+                    source, slicing, cone, batch, 0, 4, group, node_count=1
+                )
+                is None
+            )
+            assert sr.lacks_stage_partition(grid, slicing, 4)
+        assert not sr.lacks_stage_partition(Mock(), slicing, 4)
+        assert not sr.lacks_stage_partition(grid, Mock(), 4)
+        assert not sr.lacks_stage_partition(grid, slicing, 8)
+        partition.assert_called_once_with(plan, slicing, 4)
+        assert agree.call_args_list == [call("", device, 4, group)] * 3
+    finally:
+        sr._last_unpartitionable.reset(token)

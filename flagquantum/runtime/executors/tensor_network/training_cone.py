@@ -513,9 +513,9 @@ def _bounded_grid(ir: CircuitIR) -> bool:
                     complete = False
         if pos == len(ops):
             depth = layer + 1
-            # The largest grid has only been bounded for a full seven-layer sweep.
+            # Keep the seven-layer limit even when interior links are absent.
             if side == 12:
-                return complete and not sparse and depth == 7
+                return complete and depth == 7
             return (
                 complete
                 and depth >= 7
@@ -941,10 +941,16 @@ class _GridLayout:
         angles: torch.Tensor | None = None,
         *,
         packing: bool = False,
+        rotations: tuple[torch.Tensor, torch.Tensor] | None = None,
+        capture: bool = False,
     ) -> tuple[tuple[torch.Tensor, ...], torch.Tensor]:
         # Keep RY batches real until the packed complex upload. No
         # imaginary derivative is needed for a real angle and RY matrix.
-        if packing and angles is not None and self.real_rotations:
+        if rotations is not None and angles is not None:
+            identity, generators = rotations
+            half = angles[:, None, None] / 2
+            matrices = half.cos() * identity + half.sin() * generators
+        elif packing and angles is not None and self.real_rotations:
             half = angles / 2
             c, s = half.cos(), half.sin()
             matrices = torch.stack((c, -s, s, c), dim=-1).view(-1, 2, 2)
@@ -965,6 +971,11 @@ class _GridLayout:
             _control_bonds(torch.cat((trace, cross))),
             torch.stack((right, right.flip(1)), dim=-1),
         )
+        if capture:
+            # A separate BLAS workspace per capture stream dwarfs these
+            # two-by-two traces. Sum the two target rows directly.
+            bra = torch.stack((target, target.flip(1)), dim=-1).conj()
+            return blocks, (target[:, :, :, None, None] * bra[:, :, None]).sum(1)
         return blocks, _target_traces(target.to(torch.complex128))
 
     def bind(

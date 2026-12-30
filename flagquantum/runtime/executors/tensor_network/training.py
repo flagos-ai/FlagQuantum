@@ -51,7 +51,12 @@ from .distributed_optimizer import (
 from .distributed_sliced_reverse import _execute_validated_sliced_reverse
 from .grid_replay import _GridReplay
 from .sliced_tasks import plan_distributed_tn_slice_tasks
-from .staged_replay import _stage_candidate, cached_stage_slicing, prepare_staged_grid
+from .staged_replay import (
+    _stage_candidate,
+    cached_stage_slicing,
+    lacks_stage_partition,
+    prepare_staged_grid,
+)
 from .state import _claim_evidence_type, _communication_tiers
 from .training_cone import training_cone
 from .training_cuts import (
@@ -530,6 +535,30 @@ def train_distributed_tensor_network(
         and not cone.chain
         else None
     )
+    # Reuse independent inputs only for the same automatic grid and stream.
+    # A rejected partition still takes part in stage agreement below using
+    # the empty template. Other ranks may have cold caches.
+    cached_grid = None
+    if (
+        cached_slicing is None
+        and batch is not None
+        and updates is not None
+        and cone is not None
+        and not cone.chain
+        and torch.is_grad_enabled()
+    ):
+        cached_grid = _GridReplay.cached(
+            batch.grid, rank, world_size, batch.indices.device
+        )
+        if cached_grid is not None:
+            if _stage_candidate(
+                node_count, cached_grid.slicing.per_slice_cost
+            ) and not lacks_stage_partition(
+                batch.grid, cached_grid.slicing, world_size
+            ):
+                cached_grid = None
+            else:
+                cached_slicing = cached_grid.slicing
     if chain is not None:
         # The interval plan owns placement. Avoid searching for cuts
         # and constructing a slice DAG that will never be executed.
@@ -651,6 +680,11 @@ def train_distributed_tensor_network(
             process_group,
             node_count=node_count,
         )
+    if replay is None and cached_grid is not None and cone is not None:
+        if cached_grid.assignments == tuple(
+            t.assignments for t in tasks.tasks if t.owner_rank == rank
+        ):
+            replay = cached_grid.bind(cone)
     if cached_slicing is not None and replay is None:
         # Collective rejection must restore real gate values on every rank.
         expectation, ket_count = bind_training()
@@ -673,11 +707,12 @@ def train_distributed_tensor_network(
             expectation,
             slicing,
             tuple(t.assignments for t in tasks.tasks if t.owner_rank == rank),
+            placement=(rank, world_size),
         )
     stages = replay.stages if replay is not None else None
     if stages is not None:
         tasks_by_rank = dict.fromkeys(range(world_size), stages.cuts.local_rows)
-    if updates is not None and (chain is not None or stages is not None):
+    if updates is not None and (chain is not None or replay is not None):
         updates.replay_parameters = parameters
     try:
         for step in range(start_step, step_count):
@@ -688,7 +723,7 @@ def train_distributed_tensor_network(
                 if batch is not None and cone is not None:
                     angles: torch.Tensor | None
                     values = None if updates is None else updates.values
-                    if values is not None and (chain is not None or stages is not None):
+                    if values is not None and (chain is not None or replay is not None):
                         # The replay only sees packed inputs. The
                         # first step checked the leaves and no caller hooks
                         # run between owner gathers.
@@ -738,8 +773,15 @@ def train_distributed_tensor_network(
                     t.assignments for t in tasks.tasks if t.owner_rank == rank
                 )
                 replay = _GridReplay.prepare(
-                    cone, batch.grid, expectation, slicing, assignments
+                    cone,
+                    batch.grid,
+                    expectation,
+                    slicing,
+                    assignments,
+                    placement=(rank, world_size),
                 )
+                if replay is not None and updates is not None:
+                    updates.replay_parameters = parameters
             # The objective is the expectation value the reverse already produced;
             # no separate forward pass is taken, so the value and the gradients it
             # seeded describe the same contraction.

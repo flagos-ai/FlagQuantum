@@ -1,7 +1,7 @@
 """Rotate binary training trees and emit contraction orders for cut projection."""
 
 from collections.abc import Iterator, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import torch
 
@@ -18,7 +18,7 @@ from flagquantum.simulation.tensor_network.path_search import (
     _SearchNode,
 )
 
-from .slice_replay import _EIGHT_RANK_LIMIT
+from .slice_replay import _EIGHT_RANK_LIMIT, _STREAMED_COMPLEX_LIMIT
 from .training_subtrees import anneal_tree, refine_subtrees
 from .training_sweep import _LiveOperands
 
@@ -282,3 +282,193 @@ def _coarsen_grid(
         if high <= peak and volume <= 2 * writes and score <= threshold:
             return cuts, _compact_grid_row(candidate, operands, outputs, cuts)
     return None
+
+
+def _restore_bonds(
+    projected: tuple[PairContractionStep, ...],
+    operands: tuple[tuple[str, tuple[int, ...], tuple[int, ...]], ...],
+    outputs: tuple[int, ...],
+) -> tuple[PairContractionStep, ...]:
+    """Replay the projected tree on uncut leaves before scoring new cuts.
+
+    The projected labels and sizes no longer contain the sliced bonds. Only
+    the tree topology may be reused. Ambiguous names cannot identify it.
+    """
+    leaves = [
+        _SearchNode(
+            tensor=_DryRunTensor(shape, torch.float32), labels=labels, name=name
+        )
+        for name, labels, shape in operands
+    ]
+    slots = {node.name: i for i, node in enumerate(leaves)}
+    if len(slots) != len(leaves) or len(projected) != len(leaves) - 1:
+        return ()
+    active = _LiveOperands(len(leaves))
+    for step in projected:
+        name = f"({step.left},{step.right})"
+        if name in slots:
+            return ()
+        try:
+            slots[name] = active.merge(slots[step.left], slots[step.right])
+        except (KeyError, ValueError):
+            return ()
+    return _pair_steps_from_dynamic_path(leaves, outputs, active.pairs)
+
+
+def _project_cuts(
+    path: tuple[PairContractionStep, ...],
+    operands_spec: tuple[tuple[str, tuple[int, ...], tuple[int, ...]], ...],
+    outputs: tuple[int, ...],
+    eligible: frozenset[int],
+    count: int,
+    refine: bool,
+    *,
+    skip_cut: frozenset[int] | None = None,
+    write_weight: int = DEFAULT_WRITE_WEIGHT,
+) -> tuple[tuple[int, ...], tuple[PairContractionStep, ...]]:
+    """Project a fixed unsliced topology and optimize its sliced tree."""
+    chosen: list[int] = []
+    operands = [set(step.left_labels + step.right_labels) for step in path]
+    # Index the steps touched by each bond. Cutting it halves the products
+    # of those steps, and halves writes only where it survives in the output.
+    # Update just these contributions instead of rescanning the entire tree.
+    uses: dict[int, list[int]] = {}
+    savings: dict[int, int] = {}
+    products = [step.estimated_cost for step in path]
+    writes = [step.intermediate_size for step in path]
+    for i, labels in enumerate(operands):
+        for label in labels & eligible:
+            uses.setdefault(label, []).append(i)
+            value = products[i]
+            if label in path[i].output_labels:
+                value += write_weight * writes[i]
+            savings[label] = savings.get(label, 0) + value
+    if len(savings) < count:
+        return (), ()
+    for _ in range(count):
+        bond = max(savings, key=lambda label: (savings[label], -label))
+        chosen.append(bond)
+        del savings[bond]
+        for i in uses[bond]:
+            products[i] >>= 1
+            out = path[i].output_labels
+            written = bond in out
+            if written:
+                writes[i] >>= 1
+            for label in operands[i]:
+                if label in savings:
+                    savings[label] -= products[i]
+                    if written and label in out:
+                        savings[label] -= write_weight * writes[i]
+
+    cut = frozenset(chosen)
+    # Preserve an established execution order when reselection found
+    # no new cut. A changed partition may still need a final refinement.
+    if cut == skip_cut:
+        return (), ()
+    projected = []
+    for i, step in enumerate(path):
+        if products[i] == step.estimated_cost:
+            projected.append(step)
+            continue
+        shape = tuple(
+            dim
+            for label, dim in zip(step.output_labels, step.output_shape, strict=True)
+            if label not in cut
+        )
+        projected.append(
+            replace(
+                step,
+                left_labels=tuple(x for x in step.left_labels if x not in cut),
+                right_labels=tuple(x for x in step.right_labels if x not in cut),
+                output_labels=tuple(x for x in step.output_labels if x not in cut),
+                output_shape=shape,
+                estimated_cost=products[i],
+                intermediate_size=writes[i],
+            )
+        )
+    return tuple(chosen), _rotate_binary_path(
+        tuple(projected), operands_spec, outputs, cut, refine, write_weight
+    )
+
+
+def _single_grid_row(
+    pair: tuple[tuple[int, ...], tuple[PairContractionStep, ...]],
+    specs: tuple[tuple[str, tuple[int, ...], tuple[int, ...]], ...],
+    outputs: tuple[int, ...],
+    inputs: int,
+) -> tuple[tuple[int, ...], tuple[PairContractionStep, ...]]:
+    """Restore one bond only if a single complex row fits on each of eight ranks."""
+    cuts, path = pair
+    peak, cost, writes = _path_score(path)
+    capacity = _STREAMED_COMPLEX_LIMIT // 16 - inputs
+    if len(cuts) != 4 or writes > capacity:
+        return pair
+    restored = _restore_bonds(path, specs, outputs)
+    if not restored:
+        return pair
+    # Two local rows can already share common subtrees. Allow at most
+    # 25% more weighted work per row when eliminating the second row.
+    budget = (cost + DEFAULT_WRITE_WEIGHT * writes) * 5 // 4
+    best = None
+    for bond in cuts:
+        labels, trial = _project_cuts(
+            restored, specs, outputs, frozenset(cuts) - {bond}, 3, True
+        )
+        high, work, volume = _path_score(trial)
+        score = work + DEFAULT_WRITE_WEIGHT * volume
+        if (
+            trial
+            and high <= peak
+            and volume <= capacity
+            and score <= budget
+            and (best is None or score < best[0])
+        ):
+            best = score, labels, trial
+    if best is None:
+        return pair
+    _, labels, candidate = best
+    _, work, volume = _path_score(candidate)
+    if volume <= writes:
+        return labels, candidate
+    # Crossing the capture limit would lose graph replay. Keep the tighter
+    # original write count as the final admission bound, even after search.
+    penalty = 4 * DEFAULT_WRITE_WEIGHT
+    target = work + penalty * volume
+    trials = tuple((i, DEFAULT_WRITE_WEIGHT) for i in range(8))
+    for trial in _annealed_orders(
+        candidate, specs, outputs, trials, cut=frozenset(labels)
+    ):
+        high, work, volume = _path_score(trial)
+        score = work + penalty * volume
+        if (
+            high <= peak
+            and volume <= writes
+            and work + DEFAULT_WRITE_WEIGHT * volume <= budget
+            and score < target
+        ):
+            pair = labels, trial
+            target = score
+    return pair
+
+
+def _retune_grid_row(
+    path: tuple[PairContractionStep, ...],
+    operands: tuple[tuple[str, tuple[int, ...], tuple[int, ...]], ...],
+    outputs: tuple[int, ...],
+    cuts: tuple[int, ...],
+) -> tuple[PairContractionStep, ...]:
+    """Search for a smaller retained tape at the existing slice count."""
+    peak, cost, writes = _path_score(path)
+    # Price retained outputs more heavily during replay, but bound
+    # additional products independently of the weighted objective.
+    penalty = 8 * DEFAULT_WRITE_WEIGHT
+    best = cost + penalty * writes
+    weight = (16 if len(cuts) == 3 else 4) * DEFAULT_WRITE_WEIGHT
+    trials = tuple((seed, weight) for seed, _ in _DEFAULT_TRIALS)
+    for trial in _annealed_orders(path, operands, outputs, trials, cut=frozenset(cuts)):
+        high, work, volume = _path_score(trial)
+        score = work + penalty * volume
+        if high <= peak and volume < writes and work * 8 <= cost * 9 and score < best:
+            path, best = trial, score
+    return path
