@@ -294,16 +294,17 @@ class JointExchange:
         # Keep both logical halves separate even when the staging buffers
         # require more than one submission per half.
         capacity = (self.parts + 1) // 2
-        # Each split sector occupies one power-of-two slot. The unsent
-        # sector has no peer, so leave the last slot unused in both waves.
+        # The retained sector counts toward the region size, not staging.
         slots_per_buffer = 1 << (capacity - 1).bit_length()
         assert (
             sweep.layout_send_buffer is not None
             and sweep.layout_receive_buffer is not None
         )
         sector = state.numel() // (2 * slots_per_buffer)
-        send = sweep.layout_send_buffer.view(-1, sector)[:capacity]
-        recv = sweep.layout_receive_buffer.view(-1, sector)[:capacity]
+        # Seven triple-exchange slots fit three pair-exchange slots with
+        # half a slot left over. Expose only complete, disjoint sectors.
+        send = sweep.layout_send_buffer.view(-1).unfold(0, sector, sector)[:capacity]
+        recv = sweep.layout_receive_buffer.view(-1).unfold(0, sector, sector)[:capacity]
         # Contiguous sectors need no packing. Both half-shard buffers
         # can receive, so all peers fit in a single grouped submission.
         fusion = self.fusion

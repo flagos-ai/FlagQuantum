@@ -109,7 +109,6 @@ class PreparedForward:
     layers: LayerCache
     product_prefix: bool = False
     literals: LiteralInputs | None = None
-    pipeline_axis_changed: bool = False
 
     @classmethod
     def capture(cls, sweep: _ShardedForwardSweep, source: CircuitIR) -> PreparedForward:
@@ -124,7 +123,6 @@ class PreparedForward:
             sweep.layers,
             sweep.product_prefix,
             None if sweep.product_plan else LiteralInputs.capture(source),
-            pipeline_axis_changed=sweep.pipeline_axis_changed,
         )
 
 

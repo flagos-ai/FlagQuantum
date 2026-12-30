@@ -1147,11 +1147,16 @@ CUDA ranks each, 30- and 32-qubit plans can move the local split axis
 within the first three positions. The change must free the leading bit at
 two additional inter-host boundaries. Rank ownership stays fixed. At 32
 qubits the new split must also remain legal after the initial projection.
-For eligible compact transfers outside graph scope, each rank attempts
-two 2 GiB buffers only when at least 8 GiB is free after state allocation.
-The group uses them only on unanimous success. Otherwise it retains two
-1 GiB buffers. A successful rank can briefly allocate the larger pair
-before another rank declines. Unchanged plans skip this vote. Set
+
+For 32-qubit complex64 forward plans on two hosts with four CUDA ranks
+each, a split transfer can send all seven remote sectors of a half-shard
+in one submission. The eighth sector stays local. This also applies when
+the original placement already permits splitting every exchange after the
+initial projection. Outside graph scope, a worker with at least 8 GiB free
+after state allocation attempts two 1.75 GiB buffers. A group vote selects
+these buffers only when every worker succeeds. Otherwise each worker
+uses two 1 GiB buffers and divides each half into two submissions. A worker
+can temporarily hold the larger pair before a peer declines. Set
 `FQ_STATEVECTOR_JOINT_PIPELINE=0` on all workers to disable axis selection.
 
 On two hosts with four ranks each, a packed three-bit forward exchange

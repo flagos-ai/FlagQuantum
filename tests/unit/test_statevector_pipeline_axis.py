@@ -146,17 +146,17 @@ def test_joint_reservation_requires_unanimous_capacity(
     assert votes == [int(outcome in ("enough", "peer"))]
     if outcome == "enough":
         assert result is not None
-        assert all(t.shape == (1, 32) and t.dtype == state.dtype for t in result)
+        assert all(t.shape == (1, 28) and t.dtype == state.dtype for t in result)
         assert result[0].data_ptr() != result[1].data_ptr()
     else:
         assert result is None
 
 
 @pytest.mark.parametrize(
-    "changed, fresh", [(False, False), (True, False), (True, True)]
+    "eligible, fresh", [(False, False), (True, False), (True, True)]
 )
-def test_only_newly_split_plans_vote_once(
-    monkeypatch: pytest.MonkeyPatch, changed: bool, fresh: bool
+def test_only_eligible_split_plans_vote_once(
+    monkeypatch: pytest.MonkeyPatch, eligible: bool, fresh: bool
 ) -> None:
     from unittest.mock import Mock
 
@@ -165,7 +165,6 @@ def test_only_newly_split_plans_vote_once(
     from flagquantum.runtime.executors.statevector import local_execution
     from flagquantum.runtime.executors.statevector.sharding.communication import joint
     from flagquantum.runtime.executors.statevector.sharding.execution import (
-        cache,
         graph,
     )
 
@@ -175,7 +174,6 @@ def test_only_newly_split_plans_vote_once(
         logical_to_physical=order,
         persistent_plan=plan,
         auto_layout=True,
-        pipeline_axis_changed=changed,
         product_plan=None,
         forward_only=True,
         world_size=8,
@@ -184,8 +182,6 @@ def test_only_newly_split_plans_vote_once(
         process_group=None,
     )
     sweep.layers.replay = None
-    prepared = cache.PreparedForward.capture(sweep, ir)
-    assert prepared.pipeline_axis_changed is changed
     state = Mock(is_cuda=True, shape=(1, 1 << 29), dtype=torch.complex64)
     reserve = Mock(return_value=None)
     monkeypatch.setattr(
@@ -199,10 +195,10 @@ def test_only_newly_split_plans_vote_once(
     monkeypatch.setattr(graph, "cuda_stream_is_capturing", Mock(return_value=False))
     monkeypatch.setattr(graph, "_reserve_joint_halves", reserve)
     monkeypatch.setattr(graph, "_projection_only", Mock(return_value=True))
-    monkeypatch.setattr(joint, "compact_joint_buffers", Mock(return_value=True))
+    monkeypatch.setattr(joint, "compact_joint_buffers", Mock(return_value=eligible))
     monkeypatch.delenv("FQ_STATEVECTOR_SECTOR_COPY", raising=False)
     graph.prepare_storage(sweep, fresh=fresh)
-    if changed and not fresh:
+    if eligible and not fresh:
         reserve.assert_called_once_with(state, None)
     else:
         reserve.assert_not_called()

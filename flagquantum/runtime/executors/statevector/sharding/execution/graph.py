@@ -139,7 +139,7 @@ def wide_layout_fits(device: torch.device, group: dist.ProcessGroup | None) -> b
 def _reserve_joint_halves(
     state: torch.Tensor, group: dist.ProcessGroup | None
 ) -> tuple[torch.Tensor, torch.Tensor] | None:
-    """Use two half-shard buffers only if every worker can hold both."""
+    """Stage all seven remote sectors per half only on unanimous success."""
     # Allocate the vote before trying optional storage. A failed allocation
     # must still participate in the same collective as successful peers.
     vote = torch.zeros((), device=state.device, dtype=torch.int32)
@@ -150,7 +150,8 @@ def _reserve_joint_halves(
     except RuntimeError:
         enough = False
     if enough:
-        shape = (1, state.numel() // 2)
+        # The retained eighth of each half never leaves the shard.
+        shape = (1, 7 * (state.numel() // 16))
         try:
             buffers = (state.new_empty(shape), state.new_empty(shape))
         except torch.OutOfMemoryError:
@@ -204,8 +205,6 @@ def prepare_storage(sweep: _ShardedForwardSweep, *, fresh: bool = False) -> None
     if (
         not fresh
         and scope is None
-        # Preserve existing compact plans without allocating or voting.
-        and sweep.pipeline_axis_changed
         and sweep.auto_layout
         and sweep.forward_only
         and sweep.world_size == 8
