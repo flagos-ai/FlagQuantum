@@ -172,7 +172,7 @@ def _cuda_svd(
 def _check_cpu_svd_norm(
     matrix: torch.Tensor, u: torch.Tensor, singular: torch.Tensor, vh: torch.Tensor
 ) -> None:
-    """Retry large complex64 CPU splits whose finite spectrum lost norm.
+    """Retry large complex CPU splits whose finite spectrum lost norm.
 
     A reduced SVD still contains the entire spectrum. Check before any
     truncation or reporting. The usual finite checks handle nonfinite output.
@@ -189,7 +189,12 @@ def _check_cpu_svd_norm(
     if not bool(bad.any()):
         return
     failed = matrix[bad].to(torch.complex128)
-    left, values, right = torch.linalg.svd(failed, full_matrices=False)
+    if matrix.dtype == torch.complex128:
+        # Already at full precision. Change the reduction order instead.
+        v, values, uh = torch.linalg.svd(failed.mH.contiguous(), full_matrices=False)
+        left, right = uh.mH, v.mH
+    else:
+        left, values, right = torch.linalg.svd(failed, full_matrices=False)
     residual = (left * values.unsqueeze(-2)) @ right - failed
     error = torch.linalg.vector_norm(residual, dim=(-2, -1))
     scale = torch.linalg.vector_norm(failed, dim=(-2, -1))
@@ -230,7 +235,7 @@ def _checked_svd(
     if (
         matrix.device.type == "cpu"
         and driver is None
-        and matrix.dtype == torch.complex64
+        and matrix.dtype in (torch.complex64, torch.complex128)
         and not torch.is_grad_enabled()
         and singular.shape[-1] >= 128
     ):

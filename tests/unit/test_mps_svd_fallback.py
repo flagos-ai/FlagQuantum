@@ -182,9 +182,10 @@ def test_cpu_adjoint_retry_is_bounded(monkeypatch, finite, limit):
 
 
 @torch.no_grad()
-def test_cpu_svd_recovers_only_corrupt_finite_spectrum(monkeypatch):
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+def test_cpu_svd_recovers_only_corrupt_finite_spectrum(monkeypatch, dtype):
     matrix = torch.randn(
-        2, 136, 128, dtype=torch.complex64, generator=torch.Generator().manual_seed(407)
+        2, 136, 128, dtype=dtype, generator=torch.Generator().manual_seed(407)
     ).mH
     original = torch.linalg.svd
     calls = []
@@ -193,7 +194,7 @@ def test_cpu_svd_recovers_only_corrupt_finite_spectrum(monkeypatch):
     def corrupt(value, **kwargs):
         calls.append((value.dtype, value.shape))
         factors = original(value, **kwargs)
-        if value.dtype == torch.complex64:
+        if len(calls) == 1:
             healthy.extend(part[0].clone() for part in factors)
             factors.S[1, 0] *= 10
         return factors
@@ -201,12 +202,16 @@ def test_cpu_svd_recovers_only_corrupt_finite_spectrum(monkeypatch):
     monkeypatch.setattr(torch.linalg, "svd", corrupt)
     u, s, vh = mps_factorization._checked_svd(matrix, driver=None)
     assert calls == [
-        (torch.complex64, (2, 128, 136)),
-        (torch.complex128, (1, 128, 136)),
+        (dtype, (2, 128, 136)),
+        (
+            torch.complex128,
+            (1, 128, 136) if dtype == torch.complex64 else (1, 136, 128),
+        ),
     ]
     for part, reference in zip((u, s, vh), healthy, strict=True):
         assert torch.equal(part[0], reference)
-    torch.testing.assert_close((u * s.unsqueeze(-2)) @ vh, matrix, atol=1e-5, rtol=1e-5)
+    tol = 1e-5 if dtype == torch.complex64 else 1e-10
+    torch.testing.assert_close((u * s.unsqueeze(-2)) @ vh, matrix, atol=tol, rtol=tol)
 
 
 @torch.no_grad()

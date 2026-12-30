@@ -104,6 +104,7 @@ from .scheduling import (
     _rank_local_one_site_batches,
     _rank_local_two_site_batches,
     _same_host_pipeline_boundary_gate_batches,
+    _shared_sweep_plan,
 )
 from .state import (
     MPSPartition,
@@ -315,6 +316,17 @@ def execute_torch_distributed_mps_forward(
         )
         use_defaults = automatic and default_policy
         brickwork = use_defaults and _brickwork_sweeps(rotation_bonds, ir.n_wires)
+        default_capped = (
+            not exact_plan
+            and rebalance_threshold == 1.5
+            and default_policy
+            and backend in ("nccl", "gloo")
+        )
+        batch_layers = share_splits = False
+        if default_capped and canonical_truncation:
+            batch_layers, share_splits = _shared_sweep_plan(
+                rotation_bonds, ir.n_wires, world_size, bsz, max_bond
+            )
         ordered_sweep = full_sweeps or brickwork
         shard_order = (
             _independent_sweep_order(rotation_bonds, ownership, max_bond)
@@ -327,7 +339,7 @@ def execute_torch_distributed_mps_forward(
                 rotation_bonds, ownership, max_bond, names, backend
             )
         small_sweep = full_sweeps and max_bond is not None and max_bond <= 32
-        stationary = sectors or brickwork or small_sweep
+        stationary = sectors or brickwork or small_sweep or batch_layers
         if plan_rebalances and not stationary and not shard_order:
             product_splits, planned_rebalance, migration_batches = _ordered_plan(
                 ir.instructions,
@@ -350,20 +362,6 @@ def execute_torch_distributed_mps_forward(
         local_tensors = _zero_product_sites(
             ownership[rank], bsz, resolved_dtype, resolved_device
         )
-        default_capped = (
-            not exact_plan
-            and rebalance_threshold == 1.5
-            and default_policy
-            and backend in ("nccl", "gloo")
-        )
-        share_splits = (
-            default_capped
-            and world_size == 2
-            and bsz in (2, 4)
-            and max_bond in (128, 256, 512)
-            and canonical_truncation
-            and _full_rotation_sweeps(rotation_bonds, ir.n_wires)
-        )
         local_projection = (
             default_capped
             and not canonical_truncation
@@ -381,7 +379,7 @@ def execute_torch_distributed_mps_forward(
                 max_bond=max_bond,
                 cutoff=cutoff,
                 global_error_budget=global_error_budget,
-                canonical_sweeps=ordered_sweep or share_splits,
+                canonical_sweeps=ordered_sweep or share_splits or batch_layers,
                 parity_sectors=sectors,
                 dense_center=square_gauges and not sectors,
                 sweep_layout=(backend, world_size, ir.n_wires),
@@ -505,7 +503,9 @@ def execute_torch_distributed_mps_forward(
                 )
             if factorization_workspace_policy.memory_budget_bytes is None:
                 assert rotation_bonds is not None
-                product_splits = sweep.product_prefix(rotation_bonds, compact=brickwork)
+                product_splits = sweep.product_prefix(
+                    rotation_bonds, compact=brickwork or batch_layers
+                )
                 if bsz == 1 and planned_rebalance is None:
                     pair_rotations = pack_owned_pair_rotations(
                         ir.instructions,

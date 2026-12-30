@@ -724,6 +724,28 @@ def test_brickwork_requires_complete_alternating_layers(sites, start):
         assert not scheduling._brickwork_sweeps(list(enumerate(invalid)), sites)
 
 
+@pytest.mark.parametrize("cap", [128, 256, 512])
+@pytest.mark.parametrize("batch", [2, 4])
+def test_batch_plan_only_shares_brickwork_at_a_single_center(cap, batch):
+    def plan(n, ranks=2, size=batch, limit=cap):
+        cuts = [q for layer in range(6) for q in range(layer % 2, n - 1, 2)]
+        return scheduling._shared_sweep_plan(
+            list(enumerate(cuts)), n, ranks, size, limit
+        )
+
+    n = 2 * cap.bit_length()
+    assert plan(n) == (True, True)
+    assert plan(n, ranks=1) == (True, False)
+    assert plan(n + 1) == (True, False)
+    assert plan(n + 8) == (True, False)
+    assert plan(n, ranks=4) == (False, False)
+    assert plan(n, size=3) == (False, False)
+    assert plan(n, limit=64) == (False, False)
+    sweep = list(enumerate(list(range(n - 1)) * 4))
+    assert scheduling._shared_sweep_plan(sweep, n, 2, batch, cap) == (False, True)
+    assert scheduling._shared_sweep_plan(sweep, n, 1, batch, cap) == (False, False)
+
+
 def test_canonical_sweep_keeps_exact_flanks_and_tracks_products() -> None:
     from unittest.mock import Mock
 

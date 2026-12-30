@@ -278,6 +278,15 @@ sends half its samples, performs full decompositions for the other half
 and returns the peer's updated sites. The site partition and sample order
 stay unchanged. Within this batched path, each sample stays on one device during its solve.
 
+For complete alternating layers, one or two ranks also use the compact
+Pauli prefix at the same batch sizes and caps under the same defaults.
+The schedule keeps site ownership fixed and retains the input projection
+order. Only a two-rank run with exactly one potentially truncating cut
+shares the boundary solve (16 sites at cap 128, 18 at 256, 20 at 512).
+On longer alternating chains the boundary owner solves all samples.
+The single-sample lookahead and directional split policies stay disabled
+for these batches.
+
 The left owner records the largest discarded weight and the smallest
 singular-value gap across the batch. If a solver fallback makes the two
 drivers differ, the record omits the driver. The return exchange includes
@@ -545,10 +554,12 @@ On the other edge, a right identity at the end of the unresolved interval
 extends the right-isometric suffix by one site. Product expansions keep
 both sites unresolved.
 
-For no-grad complex64 CPU SVDs with at least 128 singular values, the
+For no-grad complex64 and complex128 CPU SVDs with at least 128 singular values, the
 executor compares the Frobenius norm of each input with the norm of its
 full spectrum before truncation. A relative mismatch above 1e-4 in finite
-norms triggers one complex128 retry for the affected matrices. The retry
+norms triggers one complex128 retry for the affected matrices. For inputs
+already in complex128 the retry factors the adjoint and swaps the factors
+back to change the reduction order without reducing precision. The retry
 must reconstruct the input within 1e-10 relative error. This detects a
 finite but incorrect CPU spectrum observed at a 256 by 256 split. Norm
 agreement alone cannot certify the singular vectors. The check does
@@ -622,3 +633,31 @@ doing less work on both. Normalized infidelity against the previous
 pair at the same cap was below 1.3e-10. The sum of discarded weights
 changed by less than 1e-6. These comparisons do not bound the error
 against uncapped simulation.
+
+### Batch scaling on alternating layers
+
+[Two A100s](https://github.com/flagos-ai/FlagQuantum/actions/runs/52700266416/job/163100633155)
+with [matched solver policies](https://github.com/flagos-ai/FlagQuantum/blob/9d652399872ca3673cb2183256231a884e064413/tests/distributed/mps_auto_gpu.py).
+Seed 407, complex64, RX/RY/RZZ with distinct RX and RZZ angles per
+sample. Medians of four synchronized maximum-rank calls from IR through
+canonicalization after two warmups, reversing order each round. Validation
+gather and overlap are outside timing. One uses a singleton subgroup.
+The serial pair uses one owner for all samples of each boundary solve.
+
+Sites/depth/cap | Batch | One ms | Serial pair ms | Default pair ms | One/pair | Shared cuts
+---|---:|---:|---:|---:|---:|---:
+16/20/128 | 2 | 181.06 | 118.93 | 106.92 | 1.693× | 3
+16/20/128 | 4 | 255.37 | 171.98 | 148.31 | 1.722× | 3
+18/22/256 | 2 | 283.67 | 188.13 | 161.92 | 1.752× | 3
+18/22/256 | 4 | 476.46 | 298.49 | 249.41 | 1.910× | 3
+20/24/512 | 2 | 540.44 | 354.96 | 294.55 | 1.835× | 3
+32/18/128 | 2 | 572.80 | 491.39 | 490.02 | 1.169× | 0
+
+For the first five cases, distributing samples across the boundary
+owners gave 1.11–1.21× over the serial pair. The last row uses the
+same policy in both pair runs. On two Gloo CPU ranks, forcing sharing
+on that case raised the median from 1106 to 1186 ms. Maximum per-sample
+normalized infidelity on GPU against the singleton at the same cap was
+below 1.3e-11. An [earlier comparison](https://github.com/flagos-ai/FlagQuantum/actions/runs/52698839267)
+hit CUDA gesvd nonconvergence on the old placement at batch four.
+These numbers compare configurations of the updated executor only.
