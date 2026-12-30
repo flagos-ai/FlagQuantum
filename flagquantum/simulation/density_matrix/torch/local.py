@@ -36,6 +36,7 @@ def _local_density(
     reuse: bool = False,
 ) -> torch.Tensor:
     """Pack targets once per channel and share spectator axes across Kraus terms."""
+    targets: tuple[int, ...]
     if (
         type(qubits) is tuple
         and len(qubits) == 1

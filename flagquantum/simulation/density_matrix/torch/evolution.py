@@ -409,20 +409,25 @@ def _execute_density_ensemble(
                 for item, record in ensemble
             ]
             continue
-        matrix = rotations.get(position)
-        if matrix is None:
-            matrix = gate_matrix(
+        rotation = rotations.get(position)
+        if rotation is None:
+            rotation = gate_matrix(
                 instruction, bsz=rho.shape[0], device=device, dtype=dtype
             )
         if reuse:
             state, record = ensemble[0]
             updated = _local_density(
-                state, (matrix,), instruction.wires, n_wires, channel=False, reuse=True
+                state,
+                (rotation,),
+                instruction.wires,
+                n_wires,
+                channel=False,
+                reuse=True,
             )
             ensemble = [(updated, record)]
             continue
         ensemble = [
-            (apply_unitary_density(item, matrix, instruction.wires, n_wires), record)
+            (apply_unitary_density(item, rotation, instruction.wires, n_wires), record)
             for item, record in ensemble
         ]
     total = ensemble[0][0]
@@ -519,7 +524,7 @@ def _host_density(result: torch.Tensor) -> torch.Tensor:
         return result.cpu()
     host = torch.empty_like(result, device="cpu", pin_memory=True)
     host.copy_(result, non_blocking=True)
-    torch.cuda.current_stream(result.device).synchronize()
+    torch.get_device_module(result.device).current_stream(result.device).synchronize()
     return host
 
 

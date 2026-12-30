@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from typing import Any
+from typing import Any, cast
 
 import torch
 from torch.autograd.function import once_differentiable
@@ -247,7 +247,10 @@ def _try_blocks(
     labels = _block_indices(n, active, device)
     blocks = _diagonal_blocks(data, labels, rank)
     del data
-    return _BlockProbabilities.apply(angles, blocks, labels, active, suffix, names)
+    return cast(
+        torch.Tensor,
+        _BlockProbabilities.apply(angles, blocks, labels, active, suffix, names),
+    )
 
 
 class _ShardedProbabilities(torch.autograd.Function):
@@ -431,7 +434,7 @@ def sharded_probabilities(
         or dist.get_world_size() not in (1, 4, 8)
     ):
         raise RuntimeError("sharded gradients require one, four or eight NCCL ranks")
-    device = torch.device("cuda", torch.cuda.current_device())
+    device = torch.device("cuda", torch.get_device_module("cuda").current_device())
     _, slots, names = _validate_static(
         ir, device, 1, parameter_indices, allow_double=True
     )
@@ -463,6 +466,9 @@ def sharded_probabilities(
     result = _try_blocks(angles, program, names, ir.n_wires)
     if result is not None:
         return result
-    return _ShardedProbabilities.apply(
-        angles, program, names, ir.n_wires, max_checkpoints
+    return cast(
+        torch.Tensor,
+        _ShardedProbabilities.apply(
+            angles, program, names, ir.n_wires, max_checkpoints
+        ),
     )

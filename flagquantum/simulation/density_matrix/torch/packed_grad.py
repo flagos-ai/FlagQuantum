@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Any
+from typing import Any, cast
 
 import torch
 from torch.autograd.function import once_differentiable
@@ -21,7 +21,8 @@ def _inner(a: torch.Tensor, b: torch.Tensor, diag: torch.Tensor) -> torch.Tensor
     x = torch.view_as_real(a).flatten()
     y = torch.view_as_real(b).flatten()
     sums = [
-        torch.dot(i, j) for i, j in zip(x.split(1 << 26), y.split(1 << 26), strict=True)
+        torch.dot(i, j)
+        for i, j in zip(torch.split(x, 1 << 26), torch.split(y, 1 << 26), strict=True)
     ]
     return 2 * torch.stack(sums).sum() - torch.dot(a[diag].real, b[diag].real)
 
@@ -118,4 +119,7 @@ def packed_probabilities(
                 steps.append(
                     (wires, torch.stack([m.reshape(width, width) for m in gates]), None)
                 )
-    return _PackedProbabilities.apply(angles, tuple(steps), names, ir.n_wires)
+    return cast(
+        torch.Tensor,
+        _PackedProbabilities.apply(angles, tuple(steps), names, ir.n_wires),
+    )

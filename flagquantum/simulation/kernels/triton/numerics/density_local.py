@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import torch
 import triton.language as tl
@@ -28,13 +28,13 @@ def _sandwich(
     width: tl.constexpr,
 ) -> tuple[tuple[tl.tensor, ...], tuple[tl.tensor, ...]]:
     # The local operator is common to every lane in the program.
-    ar = ()
-    ai = ()
+    ar = ()  # type: tuple[tl.tensor, ...]
+    ai = ()  # type: tuple[tl.tensor, ...]
     for t in tl.static_range(width * width):
         ar += (tl.load(matrix + batch_offset + 2 * t),)
         ai += (tl.load(matrix + batch_offset + 2 * t + 1),)
-    lr = ()
-    li = ()
+    lr = ()  # type: tuple[tl.tensor, ...]
+    li = ()  # type: tuple[tl.tensor, ...]
     for i in tl.static_range(width):
         for j in tl.static_range(width):
             x = 0.0
@@ -48,8 +48,8 @@ def _sandwich(
                 y += a * v + b * u
             lr += (x,)
             li += (y,)
-    rr = ()
-    ri = ()
+    rr = ()  # type: tuple[tl.tensor, ...]
+    ri = ()  # type: tuple[tl.tensor, ...]
     for i in tl.static_range(width):
         for j in tl.static_range(width):
             x = 0.0
@@ -83,7 +83,7 @@ def _block_addresses(
     if width == 2:
         row = _insert_zero(row, first)
         col = _insert_zero(col, first)
-        offsets = (0, first)
+        offsets = (0, first)  # type: tuple[tl.tensor, ...]
     else:
         lo = tl.minimum(first, second)
         hi = tl.maximum(first, second)
@@ -92,7 +92,7 @@ def _block_addresses(
         offsets = (0, second, first, first + second)
     # At 16 wires, the last interleaved complex component has index 2**33-1.
     base = (batch.to(tl.int64) * dimension + row) * dimension + col
-    addresses = ()
+    addresses = ()  # type: tuple[tl.tensor, ...]
     for i in tl.static_range(width):
         for j in tl.static_range(width):
             index = base + offsets[i] * dimension.to(tl.int64) + offsets[j]
@@ -117,8 +117,8 @@ def _density_blocks(
 ) -> None:
     batch = tl.program_id(1)
     addresses = _block_addresses(first, second, spectator_bits, width, block)
-    real = ()
-    imag = ()
+    real = ()  # type: tuple[tl.tensor, ...]
+    imag = ()  # type: tuple[tl.tensor, ...]
     for i in tl.static_range(width):
         for j in tl.static_range(width):
             idx = addresses[i * width + j]
@@ -390,7 +390,7 @@ def _real_map_update(
     base = (((tl.program_id(1).to(tl.int64) << bits) + row) << (bits + 1)) + col
     down = first.to(tl.int64) << (bits + 1)
     offsets = (base, base + 2 * first, base + down, base + down + 2 * first)
-    values = ()
+    values = ()  # type: tuple[tl.tensor, ...]
     for i in tl.static_range(4):
         values += (tl.load(data + offsets[i]),)
     for i in tl.static_range(4):
@@ -518,7 +518,7 @@ def _fused_density_local(
         if rho.dtype == torch.complex128 and prepared == "cx":
             raise ValueError("this prepared map requires complex64 storage")
         if wide:
-            with torch.cuda.device(rho.device):
+            with torch.get_device_module(rho.device).device(rho.device):
                 return _monomial_launch(rho, coeff, prepared)
         expected = {
             "real_map": (rho.real.dtype, 16),
@@ -537,7 +537,7 @@ def _fused_density_local(
             or (prepared in ("cx", "cz") and len(targets) != 2)
         ):
             raise ValueError("invalid prepared density coefficients")
-        with torch.cuda.device(rho.device):
+        with torch.get_device_module(rho.device).device(rho.device):
             return _prepared_update(rho, targets, prepared, coeff)
     width = 1 << len(targets)
     count = len(ops)
@@ -562,9 +562,9 @@ def _fused_density_local(
     if torch.is_grad_enabled() and (
         rho.requires_grad or any(m.requires_grad for m in ops)
     ):
-        return _DensityProduct.apply(targets, rho, *ops)
-    if torch.cuda.current_device() != device.index:
-        with torch.cuda.device(device):
+        return cast(torch.Tensor, _DensityProduct.apply(targets, rho, *ops))
+    if torch.get_device_module(device).current_device() != device.index:
+        with torch.get_device_module(device).device(device):
             return _launch(rho, ops, targets, dimension, width, batch, reuse=reuse)
     return _launch(rho, ops, targets, dimension, width, batch, reuse=reuse)
 
@@ -661,12 +661,12 @@ def _operator_partials(
     # For each spectator block X with cotangent G, dA = G A X^H + G^H A X.
     batch = tl.program_id(1)
     addresses = _block_addresses(first, second, spectator_bits, width, block)
-    xr = ()
-    xi = ()
-    gr = ()
-    gi = ()
-    ar = ()
-    ai = ()
+    xr = ()  # type: tuple[tl.tensor, ...]
+    xi = ()  # type: tuple[tl.tensor, ...]
+    gr = ()  # type: tuple[tl.tensor, ...]
+    gi = ()  # type: tuple[tl.tensor, ...]
+    ar = ()  # type: tuple[tl.tensor, ...]
+    ai = ()  # type: tuple[tl.tensor, ...]
     for t in tl.static_range(width * width):
         xr += (tl.load(rho + addresses[t]),)
         xi += (tl.load(rho + addresses[t] + 1),)
@@ -678,10 +678,10 @@ def _operator_partials(
         (batch.to(tl.int64) * tl.num_programs(0) + tl.program_id(0)) * width * width * 2
     )
     for i in tl.static_range(width):
-        left_r = ()
-        left_i = ()
-        right_r = ()
-        right_i = ()
+        left_r = ()  # type: tuple[tl.tensor, ...]
+        left_i = ()  # type: tuple[tl.tensor, ...]
+        right_r = ()  # type: tuple[tl.tensor, ...]
+        right_i = ()  # type: tuple[tl.tensor, ...]
         for k in tl.static_range(width):
             a = 0.0
             b = 0.0
@@ -760,7 +760,7 @@ def _higher_order(
     g = pack(grad)
     x = pack(rho) if rho is not None else None
     state = None
-    matrices = []
+    matrices: list[torch.Tensor | None] = []
     for needed, op in zip(needs[1:], ops, strict=True):
         a = op.reshape(-1, 1, width, width)
         if needs[0]:
@@ -787,7 +787,7 @@ class _DensityProduct(torch.autograd.Function):
     ) -> torch.Tensor:
         ctx.targets = targets
         ctx.save_for_backward(rho if any(ctx.needs_input_grad[2:]) else None, *ops)
-        with torch.cuda.device(rho.device):
+        with torch.get_device_module(rho.device).device(rho.device):
             return _launch(
                 rho, ops, targets, rho.shape[-1], 1 << len(targets), rho.shape[0]
             )
@@ -800,7 +800,7 @@ class _DensityProduct(torch.autograd.Function):
         needs = ctx.needs_input_grad[1:]
         if torch.is_grad_enabled():
             return (None, *_higher_order(rho, grad, ops, targets, needs))
-        with torch.cuda.device(grad.device):
+        with torch.get_device_module(grad.device).device(grad.device):
             grad = grad.resolve_conj().resolve_neg().contiguous()
             state = None
             if needs[0]:

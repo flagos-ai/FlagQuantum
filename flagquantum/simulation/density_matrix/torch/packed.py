@@ -129,7 +129,7 @@ def packed_density_from_ir(
     launch = _packed_density_launcher(dtype=ir.dtype)
     if launch is None:
         raise RuntimeError("packed density requires the CUDA Triton kernel")
-    with torch.cuda.device(target):
+    with torch.get_device_module(target).device(target):
         steps: list[_LocalStep] = []
         for entry in _freeze(ir, target, 1, {}):
             assert isinstance(entry, tuple)

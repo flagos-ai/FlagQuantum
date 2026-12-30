@@ -38,15 +38,15 @@ def _packed_blocks(
     if width == 2:
         row = _insert_zero(sr, first)
         col = _insert_zero(sc, first)
-        offsets = (0, first)
+        offsets = (0, first)  # type: tuple[tl.tensor, ...]
     else:
         lo = tl.minimum(first, second)
         hi = tl.maximum(first, second)
         row = _insert_zero(_insert_zero(sr, lo), hi)
         col = _insert_zero(_insert_zero(sc, lo), hi)
         offsets = (0, second, first, first + second)
-    re = ()
-    im = ()
+    re = ()  # type: tuple[tl.tensor, ...]
+    im = ()  # type: tuple[tl.tensor, ...]
     for i in tl.static_range(width):
         for j in tl.static_range(width):
             r = row + offsets[i]
@@ -59,8 +59,8 @@ def _packed_blocks(
     real, imag = _sandwich(re, im, ops, 0, width)
     for term in tl.static_range(1, terms):
         a, b = _sandwich(re, im, ops, term * 2 * width * width, width)
-        sums = ()
-        diffs = ()
+        sums = ()  # type: tuple[tl.tensor, ...]
+        diffs = ()  # type: tuple[tl.tensor, ...]
         for k in tl.static_range(width * width):
             if difference:
                 sums += ((real[k] - a[k]) * 0.5,)
@@ -179,7 +179,7 @@ def _launch_packed(
     if diagonal:
         block = min(dim, 256)
         tiles = dim // block
-        with torch.cuda.device(data.device):
+        with torch.get_device_module(data.device).device(data.device):
             _packed_diagonal[(dim * tiles,)](
                 torch.view_as_real(data), torch.view_as_real(ops), tiles, block
             )
@@ -187,7 +187,7 @@ def _launch_packed(
         return
     spectators = dim // width
     block = min(spectators, 128)
-    with torch.cuda.device(data.device):
+    with torch.get_device_module(data.device).device(data.device):
         _packed_blocks[(spectators * spectators // block,)](
             torch.view_as_real(data),
             torch.view_as_real(ops),

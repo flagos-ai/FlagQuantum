@@ -17,8 +17,9 @@ _TILE = 1 << 23
 
 def _available_memory(device: torch.device) -> int:
     # Previous steps leave reusable shards in the CUDA caching allocator.
-    cached = torch.cuda.memory_reserved(device) - torch.cuda.memory_allocated(device)
-    return torch.cuda.mem_get_info(device)[0] + cached
+    backend = torch.get_device_module(device)
+    cached = backend.memory_reserved(device) - backend.memory_allocated(device)
+    return int(backend.mem_get_info(device)[0] + cached)
 
 
 def _pauli(device: torch.device, dtype: torch.dtype = torch.complex64) -> torch.Tensor:
@@ -63,7 +64,9 @@ def _transfer(
     transfer = []
     for i in range(len(maps[0])):
         for j in range(len(maps[0])):
-            transformed = sum(a[i] @ basis @ a[j].mH for a in maps)
+            transformed = sum(
+                (a[i] @ basis @ a[j].mH for a in maps), torch.zeros_like(basis)
+            )
             transfer.append(basis.flatten(1).conj() @ transformed.flatten(1).T / 4)
     return control, torch.stack(transfer)
 
@@ -299,7 +302,7 @@ def sharded_density_from_ir(ir: CircuitIR, *, fuse: bool = True) -> DensityShard
         raise RuntimeError("sharded density requires two, four or eight NCCL ranks")
     rank = dist.get_rank()
     width = 16 // dist.get_world_size()
-    device = torch.device("cuda", torch.cuda.current_device())
+    device = torch.device("cuda", torch.get_device_module("cuda").current_device())
     _validate_static(ir, device, 1, (), allow_double=True)
     dtype = torch.complex128 if ir.dtype == "complex128" else torch.complex64
     n = ir.n_wires

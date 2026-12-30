@@ -11,9 +11,11 @@ from flagquantum.core.ir.circuit import CircuitIR
 
 from .local import _local_density
 from .replay import (
+    _capture,
     _Entry,
     _freeze,
     _fuse_steps,
+    _ReplayGraph,
     _Rotation,
     _rotation_matrices,
     _validate_static,
@@ -22,8 +24,8 @@ from .replay import (
 
 @dataclass(frozen=True)
 class _TrainingPlan:
-    graph: torch.cuda.CUDAGraph
-    owner: torch.cuda.Stream
+    graph: _ReplayGraph
+    owner: torch.Stream
     angles: torch.Tensor
     value: torch.Tensor
     gradient: torch.Tensor
@@ -38,9 +40,17 @@ class _TrainingPlan:
             or angles.dtype != torch.float32
         ):
             raise ValueError("expected a CUDA float32 vector matching the angle slots")
-        if torch.cuda.current_stream(self.angles.device) != self.owner:
+        if (
+            torch.get_device_module(self.angles.device).current_stream(
+                self.angles.device
+            )
+            != self.owner
+        ):
             raise RuntimeError("density training must run on its preparation stream")
-        with torch.no_grad(), torch.cuda.device(self.angles.device):
+        with (
+            torch.no_grad(),
+            torch.get_device_module(self.angles.device).device(self.angles.device),
+        ):
             self.angles.copy_(angles)
             self.graph.replay()
             return self.value.clone(), self.gradient.clone()
@@ -66,8 +76,8 @@ def prepare_density_training(
         raise ValueError("density training requires at least one angle")
     if torch.is_inference_mode_enabled():
         raise RuntimeError("density training requires autograd")
-    with torch.cuda.device(target), torch.enable_grad():
-        owner = torch.cuda.current_stream()
+    with torch.get_device_module(target).device(target), torch.enable_grad():
+        owner = torch.get_device_module(target).current_stream()
         target = owner.device
         entries = tuple(_freeze(ir, target, 1, slots))
         angles = torch.zeros(
@@ -107,12 +117,5 @@ def prepare_density_training(
             # Scalar views may otherwise retain the full final density.
             return value.detach().clone(), gradient.detach()
 
-        stream = torch.cuda.Stream()
-        stream.wait_stream(owner)
-        with torch.cuda.stream(stream):
-            execute()
-        owner.wait_stream(stream)
-        graph = torch.cuda.CUDAGraph()
-        with torch.cuda.graph(graph, stream=stream):
-            value, gradient = execute()
+        graph, (value, gradient) = _capture(owner, execute)
         return _TrainingPlan(graph, owner, angles, value, gradient, entries, loss_fn)

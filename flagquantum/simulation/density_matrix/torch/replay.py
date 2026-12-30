@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from typing import Protocol, TypeVar
 
 import torch
 
@@ -19,6 +20,30 @@ from .evolution import (
     _is_dynamic_instruction,
 )
 from .local import _local_density
+
+
+class _ReplayGraph(Protocol):
+    def replay(self) -> None: ...
+
+
+_Output = TypeVar("_Output")
+
+
+def _capture(
+    owner: torch.Stream, execute: Callable[[], _Output]
+) -> tuple[_ReplayGraph, _Output]:
+    """Warm up and capture on a side stream of the owning tensor backend."""
+    backend = torch.get_device_module(owner.device)
+    stream = backend.Stream(device=owner.device)
+    stream.wait_stream(owner)
+    with backend.stream(stream):
+        execute()
+    owner.wait_stream(stream)
+    graph = backend.CUDAGraph()
+    with backend.graph(graph, stream=stream):
+        output = execute()
+    return graph, output
+
 
 _Step = tuple[bool, tuple[int, ...], tuple[torch.Tensor, ...]]
 
@@ -363,7 +388,7 @@ def _rotation_matrices(
     angles: torch.Tensor, names: tuple[str, ...]
 ) -> list[torch.Tensor]:
     """Evaluate each consecutive group of like rotations in one batched call."""
-    result = []
+    result: list[torch.Tensor] = []
     start = 0
     while start < len(names):
         name = names[start]
@@ -381,9 +406,9 @@ def _rotation_matrices(
 
 @dataclass(frozen=True)
 class _DensityReplay:
-    graph: torch.cuda.CUDAGraph
+    graph: _ReplayGraph
     result: torch.Tensor
-    owner: torch.cuda.Stream
+    owner: torch.Stream
     # Captured device pointers must outlive every replay.
     steps: tuple[_Entry, ...]
     angles: torch.Tensor | None
@@ -391,9 +416,9 @@ class _DensityReplay:
 
     def __call__(self, parameters: torch.Tensor | None = None) -> torch.Tensor:
         device = self.result.device
-        if torch.cuda.current_stream(device) != self.owner:
+        if torch.get_device_module(device).current_stream(device) != self.owner:
             raise RuntimeError("density replay must run on its preparation stream")
-        with torch.cuda.device(device):
+        with torch.get_device_module(device).device(device):
             if self.angles is None:
                 if parameters is not None:
                     raise ValueError("this replay has no parameter inputs")
@@ -512,8 +537,8 @@ def prepare_density_replay(
     )
     double = ir.dtype == "complex128"
     dtype = torch.complex128 if double else torch.complex64
-    with torch.cuda.device(target):
-        owner = torch.cuda.current_stream()
+    with torch.get_device_module(target).device(target):
+        owner = torch.get_device_module(target).current_stream()
         target = owner.device
         angles = (
             torch.zeros(
@@ -570,6 +595,7 @@ def prepare_density_replay(
                         )
                     rho = updated
                     continue
+                gates: tuple[torch.Tensor, ...]
                 if isinstance(entry, _Rotation):
                     is_channel, wires, gates = (
                         False,
@@ -588,13 +614,6 @@ def prepare_density_replay(
                 )
             return rho
 
-        stream = torch.cuda.Stream()
-        stream.wait_stream(owner)
-        with torch.cuda.stream(stream):
-            execute()
-        owner.wait_stream(stream)
-        graph = torch.cuda.CUDAGraph()
-        with torch.cuda.graph(graph, stream=stream):
-            result = execute()
+        graph, result = _capture(owner, execute)
 
     return _DensityReplay(graph, result, owner, tuple(steps), angles, return_cpu)

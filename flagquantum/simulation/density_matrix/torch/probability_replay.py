@@ -11,14 +11,14 @@ from flagquantum.core.ir.circuit import CircuitIR
 
 from .frontier import _plan, _probabilities, _restore
 from .packed_grad import _Step
-from .replay import _validate_static
+from .replay import _capture, _ReplayGraph, _validate_static
 from .sharded_grad import _compile_steps
 
 
 @dataclass(frozen=True)
 class _ProbabilityReplay:
-    graph: torch.cuda.CUDAGraph
-    owner: torch.cuda.Stream
+    graph: _ReplayGraph
+    owner: torch.Stream
     angles: torch.Tensor
     output: torch.Tensor
     gradient: torch.Tensor | None
@@ -38,9 +38,17 @@ class _ProbabilityReplay:
             raise ValueError(
                 "expected detached CUDA angles matching replay shape and precision"
             )
-        if torch.cuda.current_stream(self.angles.device) != self.owner:
+        if (
+            torch.get_device_module(self.angles.device).current_stream(
+                self.angles.device
+            )
+            != self.owner
+        ):
             raise RuntimeError("probability replay must use its preparation stream")
-        with torch.no_grad(), torch.cuda.device(self.angles.device):
+        with (
+            torch.no_grad(),
+            torch.get_device_module(self.angles.device).device(self.angles.device),
+        ):
             self.angles.copy_(angles)
             self.graph.replay()
             if self.gradient is None:
@@ -71,8 +79,11 @@ def prepare_probability_replay(
         )
     if torch.is_inference_mode_enabled():
         raise RuntimeError("prepare probability replay outside inference mode")
-    with torch.cuda.device(target), torch.set_grad_enabled(loss_fn is not None):
-        owner = torch.cuda.current_stream()
+    with (
+        torch.get_device_module(target).device(target),
+        torch.set_grad_enabled(loss_fn is not None),
+    ):
+        owner = torch.get_device_module(target).current_stream()
         dtype = torch.float64 if ir.dtype == "complex128" else torch.float32
         angles = torch.zeros(
             len(slots),
@@ -101,12 +112,5 @@ def prepare_probability_replay(
             (gradient,) = torch.autograd.grad(value, angles)
             return value.detach(), gradient.detach()
 
-        stream = torch.cuda.Stream()
-        stream.wait_stream(owner)
-        with torch.cuda.stream(stream):
-            execute()
-        owner.wait_stream(stream)
-        graph = torch.cuda.CUDAGraph()
-        with torch.cuda.graph(graph, stream=stream):
-            output, gradient = execute()
+        graph, (output, gradient) = _capture(owner, execute)
     return _ProbabilityReplay(graph, owner, angles, output, gradient, steps, loss_fn)
