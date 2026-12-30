@@ -302,3 +302,46 @@ Squaring singular values reduces resolution in the tail. Tiny gaps and
 discarded weights can round to zero even when the state overlap is close to
 one. Set `FQ_MPS_SVD_DRIVER=gesvd` for direct SVD when those diagnostics
 matter. Check `svd_driver` on SVD truncation records for the selected path.
+
+## Disjoint two-site layers
+
+For brickwork circuits, list the pairs within each even or odd layer in
+ascending or descending order. Either wire orientation works. With at least
+eight sites per rank on average, a boundary owner can compute up to 128
+following local pairs before waiting for its peer. The scan stops at the
+first gap, overlapping gate, one-site operation or shard edge. It starts
+only after any planned migration. Each split reads just its two sites and
+the executor consumes its diagnostics in the original order.
+
+This path runs automatically under no-grad for a single sample with built-in
+rotations, a binding bond cap, zero cutoff, the default rebalance threshold
+and standard Gloo or NCCL transport. Explicit workspace policies and global
+error budgets disable it. Canonical truncation keeps its own alignment
+schedule because a projection can depend on the rest of the chain.
+
+For local truncation on Gloo, a shape bucket split across ranks can leave
+one site on a rank. Its rotation now uses the packed contraction layout
+when a remote site has matching bonds and gate sequence and capacity allows.
+The rank derives this from the existing bond table without communication.
+This reduces partition-dependent roundoff that can change later retained
+subspaces. Local truncation remains gauge dependent. Use
+`canonical_truncation=True` when the global Schmidt spectrum matters.
+
+[Two A100s](https://github.com/flagos-ai/FlagQuantum/actions/runs/52679827127/job/163031170114),
+complex64, local truncation. Each sample times the slowest rank through
+forward completion. The table reports medians of four samples per mode
+after warmup, alternating mode order. The [probe](https://github.com/flagos-ai/FlagQuantum/blob/a3de0e1a20893f335a8b9311fbd6e3bb5eeac55e/tests/distributed/mps_auto_gpu.py)
+uses RX and RY on every site followed by alternating even and odd RZZ layers.
+The two-rank control disables only the disjoint lookahead.
+
+Sites/depth/cap | Direction | Single ms | Pair before ms | Pair after ms
+---|---|---:|---:|---:
+32/16/32 | Ascending | 803.73 | 462.33 | 434.77
+64/16/64 | Ascending | 3078.36 | 1749.75 | 1638.01
+64/16/64 | Descending | 3079.25 | 1774.12 | 1634.36
+32/18/128 | Ascending | 2291.15 | 1348.01 | 1273.13
+
+The two-rank runs produced identical tensors, truncation records, message
+counts and byte counts with lookahead enabled and disabled. These comparisons
+measure agreement at the same cap. They do not quantify truncation error
+against an exact state.

@@ -718,3 +718,25 @@ def test_packed_pair_bounds_and_vector_fallback():
     assert pack_owned_pair_rotations([gate] * 257, list(range(257)), _site(0)) == {}
     assert pack_owned_pair_rotations([gate], [0], _site(0)) == {}
     assert pack_owned_pair_rotations([vector] * 2, [0, 1], _site(0)) == {}
+
+
+@pytest.mark.parametrize("local_sites", [(1,), (0, 1)])
+def test_rotation_layout_survives_partition_of_shape_bucket(local_sites):
+    from flagquantum.simulation.mps.compiled_layers import apply_local_rotation_run
+
+    dims = (1, 8, 8, 8, 1)
+    gen = torch.Generator().manual_seed(407)
+    sites = {
+        q: torch.randn(1, dims[q], 2, dims[q + 1], dtype=torch.complex64, generator=gen)
+        for q in range(4)
+    }
+    gates = [
+        Instruction(name, (q,), params={"theta": torch.randn((), generator=gen)})
+        for q in sites
+        for name in ("rx", "ry")
+    ]
+    shard = {q: sites[q] for q in local_sites}
+    apply_local_rotation_run(gates, sites, max_bytes=8192)
+    apply_local_rotation_run(gates, shard, max_bytes=8192, dimensions=dims)
+    for q, value in shard.items():
+        torch.testing.assert_close(value, sites[q], rtol=0, atol=0, check_stride=True)

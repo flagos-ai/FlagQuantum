@@ -528,6 +528,51 @@ def _check_sweep_equivalence(
 
 
 @torch.no_grad()
+def check_disjoint_layers(device: torch.device) -> None:
+    """Reversed wires, both layer directions and a repeated overlapping cut."""
+    import random
+    from unittest.mock import patch
+
+    from flagquantum.runtime.executors.mps import forward
+
+    if dist.get_world_size() not in (2, 4):
+        return
+    rng = random.Random(407)
+    circuit = Circuit(32, device=device, dtype=torch.complex128)
+    for layer in range(10):
+        for site in range(32):
+            circuit.ry(site, rng.uniform(-2, 2))
+        cuts = range(layer % 2, 31, 2)
+        for left in (cuts if layer % 4 < 2 else reversed(cuts)):
+            circuit.rzz(left + 1, left, rng.uniform(1.1, 2))
+            if left in (5, 9):
+                circuit.rxx(left, left + 1, 0.71)
+
+    advance = forward._advance_disjoint_layer
+    hits = torch.zeros(2, device=device)
+
+    def observe(state, instructions, index, completed):
+        count = len(completed)
+        advance(state, instructions, index, completed)
+        direction = int(min(instructions[index].wires) in state.local_tensors)
+        hits[direction] += len(completed) - count
+
+    opts = dict(device=device, dtype=torch.complex128, max_bond=4)
+    with patch.object(forward, "_advance_disjoint_layer", observe):
+        actual = execute_torch_distributed_mps_forward(circuit, **opts)
+    dist.all_reduce(hits)
+    assert hits.min().item() > 0
+    with patch.object(forward, "_advance_disjoint_layer", lambda *args: None):
+        baseline = execute_torch_distributed_mps_forward(circuit, **opts)
+    assert actual.truncation_records == baseline.truncation_records
+    assert any(r["discarded_weight"] > 1e-6 for r in actual.truncation_records)
+    for key in ("communication_messages", "communication_bytes"):
+        assert actual.summary()[key] == baseline.summary()[key]
+    for site, value in baseline.shard_state.local_tensors.items():
+        assert torch.equal(actual.shard_state.local_tensors[site], value)
+
+
+@torch.no_grad()
 def check_descending_centers(device: torch.device) -> None:
     """Check a change of direction and consecutive descending layers."""
     import random
@@ -860,6 +905,7 @@ def main() -> None:
         check_shared_projection(device)
         check_parity_projection(device)
         check_descending_centers(device)
+        check_disjoint_layers(device)
         check_independent_sweeps(device)
         check_independent_sweeps(device, join=True)
         check_independent_sweeps(device, join=True, blocks=4)
