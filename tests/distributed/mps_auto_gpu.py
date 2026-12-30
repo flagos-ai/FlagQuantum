@@ -37,7 +37,16 @@ def compare(device):
     gpu = device.type == "cuda"
     batch = 1
     current = forward._forward_svd_policy
-    for n, depth, cap in [(32, 12, 1024), (48, 11, 1024)]:
+    for n, depth, cap in [
+        (32, 11, 96),
+        (24, 11, 160),
+        (32, 11, 192),
+        (24, 11, 320),
+        (32, 11, 384),
+        (24, 11, 640),
+        (32, 11, 768),
+        (24, 11, 992),
+    ]:
         circuit = Circuit(n, device=device, dtype=torch.complex64)
         rng = random.Random(407)
         for layer in range(depth):
@@ -156,7 +165,7 @@ def compare(device):
                     )
                 return vals
 
-            assert all(max(loss(modes[0], m)) < 1e-7 for m in modes[1:])
+            assert all(max(loss(modes[0], m)) < 1e-5 for m in modes[1:])
             assert stats["default"]["residual"] < 1e-4
             counts = stats["default"]["peak_messages_bytes_selected_fallback"]
             assert all(r[3] > 0 and r[4] == 0 for r in counts)

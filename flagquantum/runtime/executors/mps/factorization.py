@@ -35,14 +35,21 @@ def _forward_svd_policy(
     sweep_layout: tuple[str, int, int] | None = None,
 ) -> tuple[str, bool]:
     """Limit automatic FP64 Gram routing to measured no-grad forwards."""
-    # Multiple saturated cuts have the same local 2048-square solve
-    # as the 22-site center. Keep the normal QR gauges between cuts.
+    # The local matrix is bounded by 2 * max_bond on either side,
+    # independent of chain length. Keep the ordinary inter-cut gauges.
+    long_chain = False
     if sweep_layout is not None:
         backend, ranks, sites = sweep_layout
-        dense_center |= backend == "nccl" and ranks in (2, 4, 8) and sites >= 24
-    measured = canonical_sweeps and max_bond in (8, 16, 32, 64, 128, 256, 512)
-    measured |= (
-        canonical_sweeps and (parity_sectors or dense_center) and max_bond == 1024
+        long_chain = backend == "nccl" and ranks in (2, 4, 8) and sites >= 24
+    measured = canonical_sweeps and (
+        max_bond in (8, 16, 32, 64, 128, 256, 512)
+        or ((parity_sectors or dense_center) and max_bond == 1024)
+        or (
+            long_chain
+            and type(max_bond) is int
+            and 96 <= max_bond <= 1024
+            and max_bond % 32 == 0
+        )
     )
     batch_projection = batch_size in (2, 4) and max_bond in (128, 256, 512)
     if (
@@ -65,7 +72,7 @@ def _forward_svd_policy(
         if max_bond == 64 and name.startswith("NVIDIA A800"):
             return "auto", False
         if measured and name == "NVIDIA A100-SXM4-40GB":
-            if dense_center and max_bond == 1024 and not parity_sectors:
+            if max_bond > 512 and not parity_sectors:
                 return "gram_eigh_fp64", False
             driver = "gram_eigh_fp64" if max_bond in (8, 16) else "auto"
             return (
