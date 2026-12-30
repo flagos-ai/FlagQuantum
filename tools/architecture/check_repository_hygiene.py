@@ -70,7 +70,12 @@ PACKAGE_ROOT_FILES = {
     "_api.py",
     "_benchmark_cli.py",
     "_import_compat.py",
-    "_import_compat.py",
+    # Physical register identity and the public dynamics entry points are
+    # pinned by contracts/dynamics-{registers,dqme}-v1.json.
+    "boson.py",
+    "dynamics.py",
+    "fermion.py",
+    "states.py",
     "circuit.py",
     "dynamic.py",
     "errors.py",

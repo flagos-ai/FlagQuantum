@@ -226,6 +226,8 @@ def test_shared_writer_binds_matching_grid_or_falls_back(
     assert call[3] == (4 if shared else 16)
 
 
+@pytest.mark.gpu
+@pytest.mark.triton
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA required")
 @pytest.mark.parametrize("width", [12, 13, 14])
 @pytest.mark.gpu

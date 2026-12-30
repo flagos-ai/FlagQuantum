@@ -22,6 +22,8 @@ Do not edit. Source: `docs/public_api_v1.json`.
 | `fq.ParameterExpression` | Stable | executable contract |
 | `fq.Register` | Stable | executable contract |
 | `fq.RuntimePolicy` | Stable | executable contract |
+| `fq.Sm` | Stable | executable contract |
+| `fq.Sp` | Stable | executable contract |
 | `fq.Sx` | Stable | executable contract |
 | `fq.Sy` | Stable | executable contract |
 | `fq.Sz` | Stable | executable contract |
@@ -30,12 +32,15 @@ Do not edit. Source: `docs/public_api_v1.json`.
 | `fq.Y` | Stable | executable contract |
 | `fq.Z` | Stable | executable contract |
 | `fq.__version__` | Stable | executable contract |
+| `fq.boson` | Stable | executable contract |
 | `fq.compile` | Stable | executable contract |
 | `fq.counts` | Stable | executable contract |
 | `fq.density_matrix` | Stable | executable contract |
 | `fq.distributed` | Stable | executable contract |
+| `fq.dynamics` | Stable | executable contract |
 | `fq.expectation` | Stable | executable contract |
 | `fq.experimental` | Stable | executable contract |
+| `fq.fermion` | Stable | executable contract |
 | `fq.from_openqasm` | Stable | executable contract |
 | `fq.gradient` | Stable | executable contract |
 | `fq.jacobian` | Stable | executable contract |
@@ -47,6 +52,7 @@ Do not edit. Source: `docs/public_api_v1.json`.
 | `fq.run` | Stable | executable contract |
 | `fq.samples` | Stable | executable contract |
 | `fq.save` | Stable | executable contract |
+| `fq.states` | Stable | executable contract |
 | `fq.submit` | Stable | executable contract |
 | `fq.train` | Stable | executable contract |
 | `fq.twin` | Stable | executable contract |

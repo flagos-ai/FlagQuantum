@@ -6,9 +6,14 @@ import sys
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from importlib import import_module
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, cast, overload
 
 from torch import Tensor
+
+from .runtime._projected_target import (
+    _projected_view,
+    _require_qualified_projected_target,
+)
 
 if TYPE_CHECKING:
     from torch import Generator
@@ -21,69 +26,14 @@ if TYPE_CHECKING:
     from flagquantum.runtime.results import ExecutionResult
 
     from .circuit import Circuit
+    from .core.dynamics import DQME, Lindblad, OpenQuantumSystem
     from .core.ising import IsingBraidProgram
     from .gradients import GradientResult
+    from .runtime.evolution.dqme import DQMEPlan, DQMEResult
     from .runtime.execution_plan import ExecutionPlan
     from .runtime.options import ExecutionOptions
+    from .simulation.dynamics.dqme.checkpoint import HierarchyState
     from .synth import Program as SynthesisProgram
-
-
-def _projected_view(ir: CircuitIR) -> str | None:
-    from .core.ir.circuit import (
-        _is_projected_feedback_view,
-        _is_projected_sampling_view,
-        _is_projected_unitary_view,
-    )
-
-    detected = [
-        view
-        for view, flagged in (
-            ("feedback", _is_projected_feedback_view(ir)),
-            ("sampling", _is_projected_sampling_view(ir)),
-            ("unitary", _is_projected_unitary_view(ir)),
-        )
-        if flagged
-    ]
-    if len(detected) > 1:
-        from .errors import CapabilityError
-
-        raise CapabilityError(
-            "compiled circuit has conflicting projected target evidence"
-        )
-    return detected[0] if detected else None
-
-
-def _require_qualified_projected_target(
-    *,
-    view: str,
-    compiler: str | None,
-    target: str | Mapping[str, Any] | None,
-) -> tuple[Any, Any]:
-    from .errors import CapabilityError
-
-    if compiler not in (None, "flagquantum"):
-        raise CapabilityError(
-            f"compiled {view} circuit requires the native FlagQuantum compiler"
-        )
-    if not isinstance(target, str):
-        raise CapabilityError(f"compiled {view} circuit requires its qualified target")
-
-    module_name = (
-        "flagquantum.runtime.dynamic.projected_execution"
-        if view == "feedback"
-        else "flagquantum.runtime.projected_static_execution"
-    )
-    projected = sys.modules.get(module_name)
-    if projected is None:
-        raise CapabilityError(f"compiled {view} circuit requires its qualified target")
-    qualified = (
-        projected._resolve_qualified_projected_target(target)
-        if view == "feedback"
-        else projected._resolve_qualified_projected_static_target(target)
-    )
-    if qualified is None:
-        raise CapabilityError(f"compiled {view} circuit requires its qualified target")
-    return projected, qualified
 
 
 def compile(
@@ -202,6 +152,24 @@ def compile(
     )
 
 
+@overload
+def run(
+    program_or_plan: OpenQuantumSystem,
+    *,
+    solver: DQME | Lindblad,
+    initial_state: Tensor | str | tuple[int, ...] | Mapping[Any, Any] | HierarchyState,
+    times: Any,
+    outputs: OutputRequest | Sequence[OutputRequest] | None = None,
+    options: ExecutionOptions | None = None,
+    noise_model: NoiseModel | None = None,
+) -> DQMEResult: ...
+
+
+@overload
+def run(program_or_plan: DQMEPlan) -> DQMEResult: ...
+
+
+@overload
 def run(
     program_or_plan: (
         Circuit
@@ -222,11 +190,48 @@ def run(
     name: str | None = None,
     initial_state: Tensor | None = None,
     inputs: Mapping[str, float | Tensor] | None = None,
-) -> ExecutionResult:
+) -> ExecutionResult: ...
+
+
+def run(
+    program_or_plan: (
+        Circuit
+        | CircuitIR
+        | ExecutionPlan
+        | IsingBraidProgram
+        | LindbladPlan
+        | SynthesisProgram
+        | DQMEPlan
+        | OpenQuantumSystem
+    ),
+    *,
+    options: ExecutionOptions | None = None,
+    outputs: OutputRequest | Sequence[OutputRequest] | None = None,
+    noise_model: NoiseModel | None = None,
+    compiler: str | None = None,
+    target: str | None = None,
+    target_qubits: Sequence[int] | None = None,
+    shots: int | None = None,
+    name: str | None = None,
+    initial_state: (
+        Tensor | str | tuple[int, ...] | Mapping[Any, Any] | HierarchyState | None
+    ) = None,
+    inputs: Mapping[str, float | Tensor] | None = None,
+    solver: DQME | Lindblad | None = None,
+    times: Any = None,
+) -> ExecutionResult | DQMEResult:
     """Execute locally, or compile and execute on one named remote target.
 
+    For an OpenQuantumSystem, supply a DQME or Lindblad solver, initial_state and times.
+    This plans and executes once. Inspect the bound plan on the result.
+    Pass a DQMEPlan with no overrides to return a DQMEResult. Its initial
+    state and time grid are already bound by plan.
+
     Args:
-        initial_state: Per-execution normalized CPU statevector for an ordinary
+        solver: Dynamics configuration for an OpenQuantumSystem.
+        times: Output grid for an OpenQuantumSystem.
+        initial_state: A bit string or state tensor for an OpenQuantumSystem.
+            Per-execution normalized CPU statevector for an ordinary
             static Circuit or an input-compatible ExecutionPlan. Shape and
             precision must match the program. Plans retain the requirement,
             not the input amplitudes; supply an input again on replay.
@@ -264,6 +269,61 @@ def run(
         torch.Size([1, 2])
     """
 
+    # A prepared hierarchy already owns its physical initial state and grid.
+    dqme = sys.modules.get("flagquantum.runtime.evolution.dqme")
+    if dqme is not None and isinstance(program_or_plan, dqme.DQMEPlan):
+        if any(
+            value is not None
+            for value in (
+                options,
+                outputs,
+                noise_model,
+                compiler,
+                target,
+                target_qubits,
+                shots,
+                name,
+                initial_state,
+                inputs,
+                solver,
+                times,
+            )
+        ):
+            raise TypeError("a DQMEPlan does not accept execution overrides")
+        return cast("DQMEResult", dqme.run(program_or_plan))
+
+    # A system instance implies that its Core module is already loaded.
+    dynamics_model = sys.modules.get("flagquantum.core.dynamics")
+    if dynamics_model is not None and isinstance(
+        program_or_plan, dynamics_model.OpenQuantumSystem
+    ):
+        if not isinstance(solver, (dynamics_model.DQME, dynamics_model.Lindblad)):
+            raise TypeError(
+                "OpenQuantumSystem requires solver=fq.dynamics.DQME(max_tier=...) or fq.dynamics.Lindblad()"
+            )
+        for key, value in (
+            ("compiler", compiler),
+            ("target", target),
+            ("target_qubits", target_qubits),
+            ("shots", shots),
+            ("name", name),
+            ("inputs", inputs),
+        ):
+            if value is not None:
+                raise TypeError(f"OpenQuantumSystem does not accept {key}")
+        prepared = plan(
+            program_or_plan,
+            solver=solver,
+            initial_state=initial_state,
+            times=times,
+            options=options,
+            outputs=outputs,
+            noise_model=noise_model,
+        )
+        return run(prepared)
+    if solver is not None or times is not None:
+        raise TypeError("solver and times in run require an OpenQuantumSystem")
+
     from .circuit import Circuit
     from .core.ir.mixed import MixedCircuitIR
 
@@ -298,6 +358,8 @@ def run(
             mixed = QuditCircuit.from_ir(
                 attach_noise(mixed.to_ir(program_or_plan._layout_specs()), noise_model)
             )
+        if initial_state is not None and not isinstance(initial_state, Tensor):
+            raise TypeError("Qudit initial_state must be a torch.Tensor")
         return run_qudit(
             mixed,
             options=options,
@@ -990,24 +1052,102 @@ def vjp(
     return pull_back(program, parameters, cotangents)
 
 
+@overload
+def plan(
+    program: OpenQuantumSystem,
+    *,
+    initial_state: Any,
+    times: Any,
+    options: ExecutionOptions | None = None,
+    outputs: OutputRequest | Sequence[OutputRequest] | None = None,
+    noise_model: NoiseModel | None = None,
+    solver: DQME | Lindblad,
+    method: str | None = None,
+    solve_tolerance: float | None = None,
+) -> DQMEPlan: ...
+
+
+@overload
+def plan(
+    program: DQME,
+    *,
+    initial_state: Any,
+    times: Any,
+    options: ExecutionOptions | None = None,
+    outputs: OutputRequest | Sequence[OutputRequest] | None = None,
+    noise_model: NoiseModel | None = None,
+    solver: str = "direct",
+    method: str | None = None,
+    solve_tolerance: float | None = None,
+) -> DQMEPlan: ...
+
+
+@overload
 def plan(
     program: Circuit | CircuitIR | IsingBraidProgram,
     *,
     options: ExecutionOptions | None = None,
     outputs: OutputRequest | Sequence[OutputRequest] | None = None,
     noise_model: NoiseModel | None = None,
-) -> ExecutionPlan:
-    """Build a backend-neutral execution plan.
+) -> ExecutionPlan: ...
+
+
+def plan(
+    program: Circuit | CircuitIR | IsingBraidProgram | DQME | OpenQuantumSystem,
+    *,
+    options: ExecutionOptions | None = None,
+    outputs: OutputRequest | Sequence[OutputRequest] | None = None,
+    noise_model: NoiseModel | None = None,
+    initial_state: Any = None,
+    times: Any = None,
+    solver: str | DQME | Lindblad = "direct",
+    method: str | None = None,
+    solve_tolerance: float | None = None,
+) -> ExecutionPlan | DQMEPlan:
+    """Build a circuit execution plan or bind a DQME model to a time grid.
+
+    OpenQuantumSystem requires a DQME or Lindblad solver object. Legacy DQME programs use a string path.
+    DQME requires initial_state and times. Its optional method and
+    solve_tolerance use the continuous-time integrator conventions. Choose
+    solver="circuit" for native Pauli products and select a representation
+    with ExecutionOptions.method.
 
     Examples:
         >>> import flagquantum as fq
         >>> fq.plan(fq.Circuit(1).h(0)).state_mode
         'statevector'
+        >>> bath = fq.dynamics.BosonicBath([0.1], [1.])
+        >>> model = fq.dynamics.DQME(hamiltonian=fq.X(0), coupling=fq.Z(0), bath=bath, max_tier=3)
+        >>> fq.run(fq.plan(model, initial_state="0", times=[0., .01])).probabilities.shape
+        torch.Size([2, 2])
     """
+
+    from .core.dynamics import DQME, OpenQuantumSystem
+    from .core.ising import IsingBraidProgram
+
+    if isinstance(program, (DQME, OpenQuantumSystem)):
+        from .runtime.evolution.dqme import plan_model
+
+        return plan_model(
+            program,
+            initial_state=initial_state,
+            times=times,
+            outputs=outputs,
+            options=options,
+            noise_model=noise_model,
+            solver=solver,
+            method=method,
+            solve_tolerance=solve_tolerance,
+        )
+    if solver != "direct" or any(
+        value is not None for value in (initial_state, times, method, solve_tolerance)
+    ):
+        raise TypeError(
+            "initial_state, times, solver, method and solve_tolerance in plan require DQME"
+        )
 
     from .circuit import Circuit
     from .core.ir.mixed import MixedCircuitIR
-    from .core.ising import IsingBraidProgram
 
     if isinstance(program, Circuit) and outputs is not None:
         from .core._register_outputs import bind_outputs

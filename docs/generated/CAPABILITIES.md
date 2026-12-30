@@ -133,6 +133,9 @@ This catalog is generated from the machine-validated
 | Write a channel directly in a circuit | Exact and trajectory-based noisy simulation | Experimental | [Run example](../../examples/simulation/noisy_simulation_v1.py) |
 | Evaluate low-entanglement noisy circuits with MPS trajectories | Exact and trajectory-based noisy simulation | Experimental | [Run example](../../examples/simulation/noisy_simulation_v1.py) |
 | Resume reproducible trajectory ensembles | Exact and trajectory-based noisy simulation | Experimental | [Run example](../../examples/simulation/noisy_simulation_v1.py) |
+| Model non-Markovian spin dynamics | Bosonic DQME-SQ dynamics | Production supported | [Run example](../../examples/simulation/dqme_spin_boson.py) |
+| Differentiate bath parameters | Bosonic DQME-SQ dynamics | Production supported | [Run example](../../examples/simulation/dqme_spin_boson.py) |
+| Check hierarchy convergence | Bosonic DQME-SQ dynamics | Production supported | [Run example](../../examples/simulation/dqme_spin_boson.py) |
 | Train a qutrit circuit | Experimental mixed-dimensional qudit simulation | Development evidence | [Run example](../../examples/simulation/mixed_plan.py) |
 | Sample mixed-dimensional states | Experimental mixed-dimensional qudit simulation | Development evidence | [Run example](../../examples/simulation/mixed_plan.py) |
 | Simulate driven amplitude damping | Continuous-time Lindblad density-matrix evolution | Production supported | [Run example](../../examples/simulation/lindblad_evolution.py) |
@@ -869,6 +872,20 @@ Write a channel into a circuit or lower a validated Kraus noise model into FlagQ
 - **Start:** [quick example](../../examples/simulation/noisy_simulation_v1.py)
 - **Documentation:** [guide](../../docs/guides/NOISY_SIMULATION.md)
 - **Known boundary:** Validated Markovian Kraus channels, timestamped DeviceNoiseProfile input, ASAP gate/idle thermal lowering, classical readout confusion, exact density execution, and reproducible MPS trajectories with single-rank adaptive stopping are available. Four channel opcodes (bit_flip, phase_flip, depolarizing, amplitude_damping) declare the scalar their factory takes, so they can be written directly into a circuit as well as attached to a gate through a NoiseModel rule; the two routes lower to the same instruction, and a program is planned as noisy because it carries a channel, not because a model was passed. That same reading of the program decides the trajectory representation under mode='auto' and restores it from a saved plan, so an inline channel and an equivalent NoiseModel rule select the same route. A representation that holds amplitudes -- mps, tensor_network, and statevector -- refuses a channel instead of returning the noiseless number, and mode='stabilizer' names its own obstacle. A channel instruction's matrix field is the Kraus tuple, so consumers read it as a sequence rather than as one tensor. Only those four opcodes are reachable by name: the remaining flagquantum.noise callables, including thermal relaxation, readout error, and coherent overrotation, are NoiseModel rules only. Channel parameters are bound real scalars; a trainable channel probability has no gradient path. Lowering refuses a rule naming a qubit outside the program width and refuses a model whose rules match no instruction at all, so a misspelled gate name cannot yield a clean result; a model that matches some instructions stays legal. Pulse overlap, crosstalk, leakage, provider calibration adapters, distributed adaptive stopping, batched statevector trajectories, production multi-GPU scheduling, and noisy gradients remain unsupported. Multi-qubit MPS channels use an explicitly dense correctness fallback.
+
+### Bosonic DQME-SQ dynamics
+
+Propagate a total-tier hierarchy for a finite exponential bath and differentiate physical observables.
+
+- **Maturity:** Production supported
+- **Public API:** `flagquantum.dynamics.OpenQuantumSystem`, `flagquantum.dynamics.Interaction`, `flagquantum.dynamics.DrudeLorentzBath`, `flagquantum.dynamics.DQME`, `flagquantum.dynamics.BosonicBath`, `flagquantum.dynamics.decompose`, `flagquantum.dynamics.ExponentialBath`, `flagquantum.dynamics.SampledCorrelation`, `flagquantum.dynamics.SampledSpectrum`, `fq.plan`, `fq.run`, `flagquantum.dynamics.DQMEPlan`, `flagquantum.dynamics.DQMEResult`
+- **Runtime modes:** `bosonic_dqme`, `bosonic_dqme_circuit`
+- **Hardware:** `cpu`
+- **Gradient support:** `discretized_autograd`
+- **Distribution semantics:** `single_device_fast_path`
+- **Start:** [quick example](../../examples/simulation/dqme_spin_boson.py)
+- **Documentation:** [guide](../../flagquantum/simulation/dynamics/dqme/README.md)
+- **Known boundary:** Independent baths with one Hermitian operator each, factorized initial states and a finite total tier. Matsubara and Pade omit tail corrections. Prony and AAA fit detached samples. Check reconstruction on the relevant interval. Validate tier, bath and step convergence independently. CPU RK4 and circuit bath gradients checked. Qubit circuit mode uses native SV, encoded density matrices with optional gate noise and ideal postselection, untruncated MPS with fixed initial state or blockwise TN with a dense boundary. No fermionic bath, distributed execution or accelerator evidence.
 
 ### Experimental mixed-dimensional qudit simulation
 

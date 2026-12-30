@@ -39,6 +39,11 @@ def _bind(circuit: Any, request: OutputRequest) -> OutputRequest:
                 for t in obs.terms
             )
         )
+        # Dynamics permits ordered products. Circuit measurements require
+        # disjoint supports after resolving all symbolic register operands.
+        for term in obs.terms:
+            if len({f.target for f in term.factors}) != len(term.factors):
+                raise ValueError("Tensor products require disjoint subsystems")
         if circuit.is_qubit:
             paulis = []
             for term in obs.terms:

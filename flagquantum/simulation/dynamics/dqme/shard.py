@@ -1,0 +1,293 @@
+"""Contiguous ownership and sparse boundary dependencies of an RK4 hierarchy."""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass
+
+import torch
+
+from ..integrators import advance_interval
+from ..integrators.adaptive import RK4Interval, adaptive_interval
+from .evolution import Capture, Problem
+from .generator import Domain, Generator
+
+
+@dataclass(frozen=True)
+class Partition:
+    start: int
+    stop: int
+    outgoing: tuple[int, ...]
+    incoming: tuple[int, ...]
+    indices: tuple[int, ...]
+    domain: Domain
+    needs_vacuum: bool
+
+    @property
+    def size(self) -> int:
+        return self.stop - self.start
+
+
+def _remainders(rows: torch.Tensor, modes: int, tier: int) -> Iterator[torch.Tensor]:
+    """Decode remaining occupation budgets, largest suffix first."""
+    residual = math.comb(modes + tier, tier) - 1 - rows
+    for k in range(modes, 0, -1):
+        table = rows.new_tensor([math.comb(k + r - 1, k) for r in range(tier + 1)])
+        digit = torch.searchsorted(table, residual, right=True) - 1
+        residual = residual - table[digit]
+        yield digit
+
+
+def direct_domain(p: Problem) -> Domain:
+    """Build all edges in the public tier / combinations-with-replacement order."""
+    n = p.auxiliary_count
+    rows = torch.arange(n, device="cpu")
+    owners = [i for i, size in enumerate(p.mode_counts) for _ in range(size)]
+    modes = len(owners)
+    # Put unoccupied capacity first, then the physical modes. Reversing
+    # lexicographic order now visits lower tiers and earlier mode IDs first.
+    remaining = _remainders(n - 1 - rows, modes, p.max_tier)
+    groups: list[list[torch.Tensor]] = [[] for _ in p.couplings]
+    r = next(remaining)
+    shift = torch.zeros_like(rows)
+    for mode, owner in enumerate(owners):
+        k = modes - mode
+        suffix = next(remaining) if k > 1 else torch.zeros_like(r)
+        count = r - suffix
+        # Lowering this mode decrements every enclosing suffix rank term
+        # C(k+r-1,k). Pascal's identity gives its change for r >= 1.
+        delta = rows.new_tensor(
+            [0] + [math.comb(k + i - 2, k - 1) for i in range(1, p.max_tier + 1)]
+        )
+        shift += delta[r]
+        r = suffix
+        child = rows[count > 0]
+        groups[owner].append(
+            torch.stack(
+                (
+                    child - shift[child],
+                    child,
+                    torch.full_like(child, mode),
+                    count[child],
+                ),
+                1,
+            )
+        )
+    return Domain(n, n, [torch.cat(group) for group in groups])
+
+
+def _neighbors(
+    rows: torch.Tensor, modes: int, tier: int
+) -> Iterator[tuple[int, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]]:
+    """Decode a lexicographic interval of weak compositions in batch.
+
+    Let r[k] be the remaining tier after consuming the mode with k modes
+    left (including itself). Stars and bars gives the reverse row index
+    sum(comb(k + r[k] - 1, k)). Each digit is recovered greedily. Changing
+    one occupation shifts all subsequent remainders by one, so two running
+    suffix sums give the parent and child offsets without a global map.
+    """
+    remaining = list(_remainders(rows, modes, tier))
+    remaining.append(torch.full_like(rows, tier))
+    can_raise = remaining[modes - 1] > 0
+    down = torch.zeros_like(rows)
+    up = torch.zeros_like(rows)
+    for mode in reversed(range(modes)):
+        k = modes - mode
+        r = remaining[mode]
+        count = remaining[mode - 1] - r
+        # Pascal's identity gives the finite differences of each digit.
+        delta = rows.new_tensor([math.comb(k + i - 1, k - 1) for i in range(tier + 1)])
+        down = down + delta[r]
+        up = up + delta[(r - 1).clamp_min(0)]
+        yield mode, count, rows - down, rows + up, can_raise
+
+
+def partition(p: Problem, rank: int, world: int) -> Partition:
+    """Build local edges and deduplicated peer lists from owned rows only."""
+    n = p.auxiliary_count
+    if n < world:
+        raise ValueError("each rank must own at least one hierarchy block")
+    bounds = [(i * n + world - 1) // world for i in range(world + 1)]
+    start, stop = bounds[rank : rank + 2]
+    rows = torch.arange(start, stop, device="cpu")
+    owners = [i for i, size in enumerate(p.mode_counts) for _ in range(size)]
+    groups: list[list[torch.Tensor]] = [[] for _ in p.couplings]
+    outgoing: list[torch.Tensor] = []
+    incoming: list[torch.Tensor] = []
+    for mode, count, parent, child, can_raise in _neighbors(
+        rows, len(owners), p.max_tier
+    ):
+        # Include each local edge once, plus either direction across ranks.
+        lower = count > 0
+        upper = can_raise & (child >= stop)
+        local = rows[lower]
+        values = count[lower]
+        group = groups[owners[mode]]
+        group.append(
+            torch.stack((parent[lower], local, torch.full_like(local, mode), values), 1)
+        )
+        remote = rows[upper]
+        group.append(
+            torch.stack(
+                (remote, child[upper], torch.full_like(remote, mode), count[upper] + 1),
+                1,
+            )
+        )
+        cross = lower & (parent < start)
+        outgoing.extend((rows[cross], remote))
+        incoming.extend((parent[cross], child[upper]))
+
+    sent = torch.cat(outgoing)
+    received = torch.cat(incoming)
+    peers = torch.searchsorted(rows.new_tensor(bounds[1:]), received, right=True)
+    # Sort and deduplicate (peer, owned row) once, avoiding a full scan
+    # of boundary links for each destination rank.
+    stride = stop - start
+    keys = torch.unique(peers * stride + (sent - start))
+    send_offsets = torch.searchsorted(
+        keys, torch.arange(world + 1, device="cpu") * stride
+    )
+    halo = torch.unique(received)
+    offsets = torch.searchsorted(halo, rows.new_tensor(bounds))
+    edges = []
+    for group in groups:
+        links = torch.cat(group)
+        for column in (0, 1):
+            values = links[:, column]
+            outside = (values < start) | (values >= stop)
+            indices = torch.searchsorted(halo, values[outside])
+            values.sub_(start)
+            values[outside] = stop - start + indices
+        # A halo endpoint participates only as a source. Order the three
+        # disjoint sets so that each destination slice is contiguous.
+        outside_parent = links[:, 0] >= stop - start
+        outside_child = links[:, 1] >= stop - start
+        interior = ~(outside_parent | outside_child)
+        edges.append(
+            torch.cat((links[outside_child], links[interior], links[outside_parent]))
+        )
+    return Partition(
+        start,
+        stop,
+        tuple(send_offsets.diff().tolist()),
+        tuple(offsets.diff().tolist()),
+        tuple((keys % stride).tolist()),
+        Domain(stop - start, stop - start + len(halo), edges),
+        bool(len(halo) and halo[0] == 0),
+    )
+
+
+def evolve_local(
+    p: Problem,
+    part: Partition,
+    exchange: Callable[[torch.Tensor], Callable[[], torch.Tensor]],
+    *,
+    capture: Capture | None = None,
+    checkpoint_intervals: int = 0,
+    error_norm: Callable[[torch.Tensor], torch.Tensor] | None = None,
+    rk_steps: list[RK4Interval] | None = None,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Integrate owned rows only. Boundary data are refreshed at every RK stage."""
+    gen = Generator(
+        p.hamiltonian,
+        p.couplings,
+        p.mode_counts,
+        p.coefficients,
+        p.max_tier,
+        p.collapse,
+        part.domain,
+    )
+    if p.workspace:
+        if p.workspace.domain is not part.domain:
+            p.workspace.csr.clear()
+            p.workspace.domain = part.domain
+    gen.prepare_local(p.initial, workspace=p.workspace)
+    # The packed projection amortizes its extra copies in the adjoint.
+    # Keep the lower-traffic path for probes and forward CUDA graphs.
+    if torch.is_grad_enabled() and p.initial.requires_grad:
+        gen.prepare_overlap(p.initial)
+    elif capture is None:
+        gen.eager_shard = True
+    indices = torch.tensor(part.indices, device=p.initial.device, dtype=torch.long)
+    state = p.initial.new_zeros(part.size, *p.initial.shape)
+    if part.start == 0:
+        state[0] = p.initial
+    elif p.initial.requires_grad:
+        # The first reverse exchange must participate even on non-vacuum ranks.
+        state[0] = p.initial * 0
+
+    def step(x: torch.Tensor, dt: torch.Tensor, first: bool = False) -> torch.Tensor:
+        def derivative(current: torch.Tensor) -> torch.Tensor:
+            nonlocal first
+            if first:
+                # Sorted halo row zero is the only possible nonzero input at
+                # initialization. Every rank already has the physical state.
+                first = False
+                halo = current.new_zeros(sum(part.incoming), *p.initial.shape)
+                if part.needs_vacuum:
+                    halo[0] = p.initial
+                return gen.local_derivative(current, lambda: halo)
+            finish = exchange(current.index_select(0, indices))
+            return gen.local_derivative(current, finish)
+
+        if p.rk_tolerance is not None:
+            if error_norm is None:
+                raise ValueError("adaptive sharding requires a collective error norm")
+            # Checkpoint recomputation must repeat the same reductions. Record
+            # statistics only for the first pass through the output grid.
+            value, stats = adaptive_interval(
+                lambda _, y: derivative(y),
+                x,
+                None,
+                dt,
+                p.rk_tolerance / len(intervals),
+                error_norm=error_norm,
+            )
+            if rk_steps is not None and len(rk_steps) < len(intervals):
+                rk_steps.append(stats)
+            return value
+
+        return advance_interval(
+            derivative,
+            x,
+            dt,
+            method=p.method,
+            solve_tolerance=p.solve_tolerance,
+            solve_max_iterations=1,
+        )[0]
+
+    def initial_step(x: torch.Tensor, dt: torch.Tensor) -> torch.Tensor:
+        # A fresh invocation also recreates the flag during checkpoint replay.
+        return step(x, dt, first=True)
+
+    intervals = p.times.diff()
+    advance = (
+        capture(step, state, intervals[0])
+        if capture is not None and intervals.numel()
+        else step
+    )
+    physical = [state[0].clone()]
+    for index, dt in enumerate(intervals):
+        use_vacuum = (
+            p.rk_tolerance is None
+            and index == 0
+            and capture is None
+            and len(part.incoming) > 1
+        )
+        execute = initial_step if use_vacuum else advance
+        if index < checkpoint_intervals:
+            from torch.utils.checkpoint import checkpoint, set_checkpoint_early_stop
+
+            # Replay every collective on every rank, even if only a subset
+            # of the interval's saved tensors is needed for a local gradient.
+            with set_checkpoint_early_stop(False):
+                state = checkpoint(
+                    execute, state, dt, use_reentrant=False, preserve_rng_state=False
+                )
+        else:
+            state = execute(state, dt)
+        physical.append(state[0].clone())
+    trajectory = torch.stack(physical)
+    return trajectory, torch.isfinite(state).all() & torch.isfinite(trajectory).all()
