@@ -48,9 +48,9 @@ def test_index_covers_bundled_sources() -> None:
                 continue
             for component in vendor.iterdir():
                 if component.is_dir() and component.name != "__pycache__":
-                    assert component in registered, (
-                        f"Missing provenance for {component}"
-                    )
+                    assert (
+                        component in registered
+                    ), f"Missing provenance for {component}"
 
 
 @pytest.mark.parametrize(
