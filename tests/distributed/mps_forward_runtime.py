@@ -3,8 +3,10 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import random
 import sys
 from dataclasses import replace
+from unittest.mock import patch
 
 import torch
 import torch.distributed as dist
@@ -103,7 +105,6 @@ def check_pauli_product_boundaries(device: torch.device) -> None:
 
 def check_forward_report_fallback(device: torch.device) -> None:
     """One unsupported rank must force all peers to exchange full records."""
-    from unittest.mock import patch
 
     from flagquantum.runtime.executors.mps.distribution import _ForwardReport
 
@@ -181,7 +182,6 @@ def check_scalar_report(device: torch.device) -> None:
 def check_ordered_prefetch(device: torch.device) -> None:
     """The local split may overlap the next receive without extra traffic."""
     from contextlib import nullcontext
-    from unittest.mock import patch
 
     from flagquantum.runtime.executors.mps.transport import (
         mps_p2p_stats,
@@ -243,7 +243,6 @@ def check_ordered_prefetch(device: torch.device) -> None:
 def check_tiled_boundary_statistics(device: torch.device) -> None:
     """Exercise the opted-in large factor check on an actual NCCL split."""
     from importlib.util import find_spec
-    from unittest.mock import patch
 
     if (
         device.type != "cuda"
@@ -308,7 +307,6 @@ def check_tiled_boundary_statistics(device: torch.device) -> None:
 def check_canonical_truncation(device: torch.device) -> None:
     """Compare irregular sweeps with direct dense Schmidt truncation."""
     import math
-    import random
 
     rng = random.Random(92)
     n = 8
@@ -399,7 +397,6 @@ def check_canonical_truncation(device: torch.device) -> None:
 @torch.no_grad()
 def check_initial_sweep_placement(device: torch.device) -> None:
     """Compare direct placement with an explicit migration on the same circuit."""
-    import random
 
     if dist.get_world_size() not in (3, 4):
         return
@@ -465,7 +462,6 @@ def check_initial_sweep_placement(device: torch.device) -> None:
 @torch.no_grad()
 def check_exact_tail_gauges(device: torch.device) -> None:
     """Compare both sweep directions with QR under identical ownership."""
-    import random
 
     if dist.get_world_size() != 2:
         return
@@ -528,10 +524,10 @@ def _check_sweep_equivalence(
 
 
 @torch.no_grad()
-def check_disjoint_layers(device: torch.device, *, canonical: bool = False) -> None:
+def check_disjoint_layers(
+    device: torch.device, *, canonical: bool = False, compact: bool = True
+) -> None:
     """Reversed wires, both layer directions and a repeated overlapping cut."""
-    import random
-    from unittest.mock import patch
 
     from flagquantum.runtime.executors.mps import forward, lookahead
 
@@ -577,7 +573,12 @@ def check_disjoint_layers(device: torch.device, *, canonical: bool = False) -> N
     ):
         actual = execute_torch_distributed_mps_forward(circuit, **opts)
     dist.all_reduce(hits)
-    assert hits[:2].min().item() > 0
+    if canonical and compact:
+        assert (
+            sum(r["method"] == "pauli_product" for r in actual.truncation_records) > 32
+        )
+    else:
+        assert hits[:2].min().item() > 0
     if canonical and dist.get_backend() == "nccl":
         assert hits[2:].min().item() > 0
     else:
@@ -600,7 +601,6 @@ def check_canonical_layers(
     device: torch.device, *, sites: int = 13, cap: int = 8
 ) -> None:
     """Check the whole plan against ordered QR with an explicit error budget."""
-    import random
 
     if dist.get_world_size() not in (2, 4):
         return
@@ -651,7 +651,6 @@ def check_canonical_layers(
 @torch.no_grad()
 def check_canonical_norm_accounting(device: torch.device) -> None:
     """Exercise a complex64 bond that produced a finite but invalid CPU SVD."""
-    import random
 
     if device.type != "cpu" or dist.get_world_size() != 4:
         return
@@ -678,7 +677,6 @@ def check_canonical_norm_accounting(device: torch.device) -> None:
 @torch.no_grad()
 def check_descending_centers(device: torch.device) -> None:
     """Check a change of direction and consecutive descending layers."""
-    import random
 
     if dist.get_world_size() not in (2, 4):
         return
@@ -708,7 +706,6 @@ def check_independent_sweeps(
     device: torch.device, *, join: bool = False, blocks: int = 2
 ) -> None:
     """Interleave projections on disjoint shards and check global diagnostics."""
-    import random
 
     if dist.get_world_size() not in (2, 4):
         return
@@ -751,28 +748,31 @@ def check_independent_sweeps(
 
 
 @torch.no_grad()
-def check_boundary_gauges(device: torch.device, *, sites: int = 14) -> None:
+def check_boundary_gauges(
+    device: torch.device, *, sites: int = 14, reverse: bool = False
+) -> None:
     """Exercise both transfer directions and overlap on a connected chain."""
-    import random
-    from unittest.mock import patch
 
     world = dist.get_world_size()
     if world not in (2, 3) or (sites != 14 and world != 2):
         return
     rng = random.Random(407)
     circuit = Circuit(sites, device=device, dtype=torch.complex128)
-    for layer in range(9):
+    depth = 10 if reverse else 9
+    for layer in range(depth):
         for site in range(sites):
             circuit.rx(site, rng.uniform(-2, 2))
             circuit.ry(site, rng.uniform(-2, 2))
         for cut in range(sites - 1):
             # A change of axis inside the tail must stop early execution.
-            gate = circuit.ryy if layer == 7 and cut >= sites - 4 else circuit.rzz
+            switch = layer == depth - 2 and cut >= sites - 4
+            gate = circuit.ryy if switch else circuit.rzz
+            cut = sites - 2 - cut if reverse else cut
             gate(cut + 1, cut, rng.uniform(1.1, 2))
     opts = dict(
         device=device,
         dtype=torch.complex128,
-        max_bond=64,
+        max_bond=96 if reverse else 64,
         canonical_center=3,
         canonical_truncation=True,
     )
@@ -782,9 +782,9 @@ def check_boundary_gauges(device: torch.device, *, sites: int = 14) -> None:
     def observe(*args):
         advance(*args)
         early = args[-1]
-        # The added interior projection and its exact neighbor must
-        # still consume the updated site in ordinary gate order.
-        assert all(min(args[1][pos].wires) >= sites - 6 for pos in early)
+        for pos in early:
+            cut = min(args[1][pos].wires)
+            assert cut < 5 if reverse else cut >= sites - 6
         advances.append(len(early))
 
     ownership = mps_forward.initial_mps_ownership(sites, world)
@@ -798,7 +798,7 @@ def check_boundary_gauges(device: torch.device, *, sites: int = 14) -> None:
     )
     assert actual.partition_history == reference.partition_history
     assert actual.canonicalization.residual < 1e-9
-    if world == 2 and dist.get_rank() == 1:
+    if world == 2 and dist.get_rank() == int(not reverse):
         assert 2 in advances and max(advances) == 5, advances
     if world == 3:
         methods = {
@@ -807,14 +807,8 @@ def check_boundary_gauges(device: torch.device, *, sites: int = 14) -> None:
             if r["source"] == "rank_boundary_gate"
         }
         assert {"identity_left_gauge", "identity_right_gauge"} <= methods
-        assert (
-            actual.summary()["communication_messages"]
-            < reference.summary()["communication_messages"]
-        )
-        assert (
-            actual.summary()["communication_bytes"]
-            < reference.summary()["communication_bytes"]
-        )
+        for key in ("communication_messages", "communication_bytes"):
+            assert actual.summary()[key] < reference.summary()[key]
     for a, b in zip(
         actual.truncation_records, reference.truncation_records, strict=True
     ):
@@ -832,7 +826,6 @@ def check_boundary_gauges(device: torch.device, *, sites: int = 14) -> None:
 @torch.no_grad()
 def check_shared_projection(device: torch.device) -> None:
     """Check distinct angles, sample order, communication and batch extrema."""
-    import random
 
     if dist.get_world_size() != 2:
         return
@@ -896,8 +889,6 @@ def check_shared_projection(device: torch.device) -> None:
 @torch.no_grad()
 def check_parity_projection(device: torch.device, order: str = "ascending") -> None:
     """Compare global truncation, an exact two-sector split and a declined split."""
-    import random
-    from unittest.mock import patch
 
     from flagquantum.runtime.executors.mps import distribution
 
@@ -1007,6 +998,7 @@ def main() -> None:
         check_exact_tail_gauges(device)
         check_boundary_gauges(device)
         check_boundary_gauges(device, sites=16)
+        check_boundary_gauges(device, sites=16, reverse=True)
         if device.type == "cuda":
             for batch in (2, 4):
                 check_cuda_multisample_gram(device, batch)
@@ -1017,6 +1009,12 @@ def main() -> None:
         check_descending_centers(device)
         check_disjoint_layers(device)
         check_disjoint_layers(device, canonical=True)
+        sweep = mps_forward._TruncationSweep
+        prefix = sweep.product_prefix
+        with patch.object(
+            sweep, "product_prefix", lambda self, cuts, **kw: prefix(self, cuts)
+        ):
+            check_disjoint_layers(device, canonical=True, compact=False)
         check_canonical_layers(device)
         check_canonical_layers(device, sites=16, cap=64)
         check_canonical_norm_accounting(device)
