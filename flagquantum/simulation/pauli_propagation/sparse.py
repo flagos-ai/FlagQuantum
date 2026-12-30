@@ -156,7 +156,7 @@ class SparsePauliPlan:
     ) -> tuple[Any, Any, Any]:
         xp = self._xp
         if self._kernel is not None:
-            return self._kernel(
+            updated, primary, secondary = self._kernel(
                 keys,
                 values,
                 self._shifts,
@@ -166,6 +166,7 @@ class SparsePauliPlan:
                 xp.int32(start),
                 xp.int32(stop),
             )
+            return updated, primary, secondary
         extra = None
         for i in range(start, stop):
             rule = self._rules[i]
