@@ -99,7 +99,7 @@ def test_exception_restores_worker_environment(program, monkeypatch, failure):
     monkeypatch.setenv("LOCAL_WORLD_SIZE", "2")
     monkeypatch.setattr(dist, "is_initialized", lambda: False)
     monkeypatch.setattr(torch.cuda, "get_device_name", lambda device: "A800")
-    monkeypatch.setattr(dist, "rendezvous", lambda *a, **kw: iter([(store, 0, 4)]))
+    monkeypatch.setattr(policy, "rendezvous", lambda *a, **kw: iter([(store, 0, 4)]))
     monkeypatch.setattr(policy, "_agree", lambda store, rank, world, vote: vote)
 
     def event(name):
@@ -198,7 +198,7 @@ def test_live_detection_uses_one_group(program, monkeypatch, network, expected, 
     monkeypatch.setenv("LOCAL_WORLD_SIZE", "2")
     monkeypatch.setattr(dist, "is_initialized", lambda: False)
     monkeypatch.setattr(torch.cuda, "get_device_name", lambda device: "A800")
-    monkeypatch.setattr(dist, "rendezvous", lambda *a, **kw: iter([(store, 0, 4)]))
+    monkeypatch.setattr(policy, "rendezvous", lambda *a, **kw: iter([(store, 0, 4)]))
     monkeypatch.setattr(policy, "_agree", lambda store, rank, world, vote, *args: vote)
 
     def initialize(backend, **kwargs):
@@ -272,7 +272,7 @@ def test_channels_are_scoped_to_a_unanimous_group(program, monkeypatch, consensu
     monkeypatch.setenv("LOCAL_WORLD_SIZE", "4")
     monkeypatch.setattr(dist, "is_initialized", lambda: False)
     monkeypatch.setattr(torch.cuda, "get_device_name", lambda device: "A800")
-    monkeypatch.setattr(dist, "rendezvous", lambda *a, **kw: iter([(store, 0, 8)]))
+    monkeypatch.setattr(policy, "rendezvous", lambda *a, **kw: iter([(store, 0, 8)]))
     monkeypatch.setattr(policy, "_agree", lambda *args: consensus)
     expected = "4" if consensus == "roce_channels" else None
 

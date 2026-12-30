@@ -10,10 +10,11 @@ from contextlib import contextmanager
 from datetime import timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Any
+from typing import Any, Protocol
 
 import torch
 import torch.distributed as dist
+from torch.distributed.rendezvous import rendezvous
 
 from flagquantum.core.ir.circuit import CircuitIR
 from flagquantum.runtime.executors.statevector.sharding.planning.multirank import (
@@ -189,8 +190,16 @@ def _trace(enabled: bool) -> Iterator[Path | None]:
                     pass
 
 
+class _VoteStore(Protocol):
+    """Rendezvous operations used to agree on the transport policy."""
+
+    def set(self, key: str, value: str, /) -> None: ...
+
+    def multi_get(self, keys: list[str], /) -> list[bytes]: ...
+
+
 def _agree(
-    store: dist.Store, rank: int, world: int, vote: str, phase: str = "policy"
+    store: _VoteStore, rank: int, world: int, vote: str, phase: str = "policy"
 ) -> str:
     keys = [f"fq-sv-transport/{phase}/{i}" for i in range(world)]
     store.set(keys[rank], vote)
@@ -223,8 +232,8 @@ def forward_group(
     if world in (4, 8):
         # Exchange votes on the rendezvous store before creating a communicator.
         # Use the same store for NCCL so rank zero binds the port only once.
-        rendezvous = dist.rendezvous("env://", timeout=timeout)
-        store, rank, world = next(rendezvous)
+        workers = rendezvous("env://", timeout=timeout)
+        store, rank, world = next(workers)
         store.set_timeout(timeout)
         vote = (
             _vote(
