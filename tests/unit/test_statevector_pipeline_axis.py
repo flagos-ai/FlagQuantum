@@ -239,3 +239,49 @@ def test_disabled_joint_exchange_keeps_default_layout(
     monkeypatch.setenv("FQ_STATEVECTOR_JOINT_EXCHANGE", "0")
     ir, order, plan = _route(32)
     assert place_pipeline_axis(ir, order, plan)[2] is plan
+
+
+@pytest.mark.parametrize(
+    "override",
+    [
+        {},
+        {"forward_only": False},
+        {"merge_layout": False},
+        {"product_prefix": True},
+        {"world_size": 4},
+        {"local_world_size": 8},
+        {"persistent_plan": None},
+        {"device": "cpu"},
+    ],
+)
+def test_split_axis_respects_sweep_eligibility(override: dict[str, object]) -> None:
+    from unittest.mock import Mock
+
+    import torch
+
+    from flagquantum.runtime.executors.statevector.sharding.planning.pipeline_axis import (
+        configure_pipeline_axis,
+    )
+
+    ir, order, plan = _route(32)
+    sweep = Mock(
+        ir=ir,
+        logical_to_physical=order,
+        persistent_plan=plan,
+        forward_only=True,
+        merge_layout=True,
+        product_prefix=False,
+        world_size=8,
+        local_world_size=4,
+        resolved_device=torch.device(str(override.get("device", "cuda"))),
+    )
+    for key, value in override.items():
+        if key != "device":
+            setattr(sweep, key, value)
+    configure_pipeline_axis(sweep)
+    if override:
+        assert sweep.ir is ir and sweep.logical_to_physical is order
+        assert sweep.persistent_plan is override.get("persistent_plan", plan)
+    else:
+        assert sweep.logical_to_physical[:3] == (1, 0, 2)
+        assert sweep.persistent_plan is not plan

@@ -83,6 +83,7 @@ from .sharding.execution.layers import (
 )
 from .sharding.execution.replay import literal_matrices, run_steps
 from .sharding.planning.partition import partition_width, try_partition
+from .sharding.planning.pipeline_axis import configure_pipeline_axis
 from .sharding.planning.policy import (
     _local_phase_program,
     apply_order,
@@ -526,21 +527,7 @@ class _ShardedForwardSweep:
                 if candidate is not None:
                     self.ir, self.logical_to_physical, self.persistent_plan = candidate
                     self.product_prefix = True
-            if (
-                self.forward_only
-                and self.merge_layout
-                and not self.product_prefix
-                and self.resolved_device.type == "cuda"
-                and (self.world_size, self.local_world_size) == (8, 4)
-                and self.persistent_plan is not None
-            ):
-                from .sharding.planning.pipeline_axis import place_pipeline_axis
-
-                self.ir, self.logical_to_physical, self.persistent_plan = (
-                    place_pipeline_axis(
-                        self.ir, self.logical_to_physical, self.persistent_plan
-                    )
-                )
+            configure_pipeline_axis(self)
         cpu_key = None
         if (
             self.forward_only

@@ -8,11 +8,11 @@ from typing import TYPE_CHECKING
 
 from ...environment import get_bool
 from ...program_cache import remap_instruction_qubits
-from .residency import _rename
 
 if TYPE_CHECKING:
     from flagquantum.core.ir.circuit import CircuitIR
 
+    from ...forward_sweep import _ShardedForwardSweep
     from ...layout import PersistentStatevectorLayoutPlan
 
 
@@ -97,6 +97,8 @@ def place_pipeline_axis(
     axis = _axis(ir, plan)
     if not axis:
         return ir, order, plan
+    from .residency import _rename
+
     permutation = list(range(plan.n_qubits))
     permutation[0], permutation[axis] = axis, 0
     p, placed, mapped = _rename(order, plan, tuple(permutation))
@@ -106,3 +108,20 @@ def place_pipeline_axis(
         metadata={**ir.metadata, "statevector_logical_to_physical_wires": placed},
     )
     return scheduled, placed, mapped
+
+
+def configure_pipeline_axis(sweep: _ShardedForwardSweep) -> None:
+    """Apply split placement only after automatic layout and suffix selection."""
+    if (
+        sweep.forward_only
+        and sweep.merge_layout
+        and not sweep.product_prefix
+        and sweep.resolved_device.type == "cuda"
+        and (sweep.world_size, sweep.local_world_size) == (8, 4)
+        and sweep.persistent_plan is not None
+    ):
+        sweep.ir, sweep.logical_to_physical, sweep.persistent_plan = (
+            place_pipeline_axis(
+                sweep.ir, sweep.logical_to_physical, sweep.persistent_plan
+            )
+        )
