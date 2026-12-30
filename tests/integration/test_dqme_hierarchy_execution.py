@@ -548,3 +548,26 @@ def test_csr_selective_adjoint(active):
         torch.autograd.grad(actual, args, seed),
         torch.autograd.grad(expected, args, seed),
     )
+
+
+@pytest.mark.gpu
+@pytest.mark.triton
+@pytest.mark.skipif(
+    not torch.cuda.is_available() or torch.version.cuda is None,
+    reason="requires NVIDIA CUDA",
+)
+@pytest.mark.parametrize("width", [4, 8])
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+def test_two_level_projection(width, dtype):
+    pytest.importorskip("triton")
+    from flagquantum.simulation.kernels.triton.numerics.dqme import project
+
+    rng = torch.Generator(device="cuda").manual_seed(27)
+    data = torch.randn(1031, 4, device="cuda", dtype=dtype, generator=rng)
+    matrix = torch.randn(4, width, device="cuda", dtype=dtype, generator=rng)
+    torch.testing.assert_close(project(data, matrix), data @ matrix)
+    torch.testing.assert_close(project(data.conj(), matrix), data.conj() @ matrix)
+    matrix.requires_grad_()
+    loss = project(data, matrix).real.sum()
+    grad = torch.autograd.grad(loss, matrix)[0]
+    torch.testing.assert_close(grad, data.sum(0).conj()[:, None].expand_as(matrix))

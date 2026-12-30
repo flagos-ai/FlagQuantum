@@ -17,6 +17,72 @@ else:
 
 
 @jit
+def _project(
+    data: tl.tensor,
+    matrix: tl.tensor,
+    out: tl.tensor,
+    rows: tl.tensor,
+    width: tl.constexpr,
+    batch: tl.constexpr,
+) -> None:
+    row = tl.program_id(0) * batch + tl.arange(0, batch)
+    col = tl.arange(0, width)
+    valid = row < rows
+    # Unroll the four density entries and broadcast each over all outputs.
+    real = tl.full((batch, width), 0.0, data.dtype.element_ty)
+    imag = tl.full((batch, width), 0.0, data.dtype.element_ty)
+    for i in tl.static_range(4):
+        pos = 2 * (row * 4 + i)
+        x = tl.load(data + pos, valid, 0.0)[:, None]
+        y = tl.load(data + pos + 1, valid, 0.0)[:, None]
+        k = 2 * (i * width + col)
+        a = tl.load(matrix + k)[None, :]
+        b = tl.load(matrix + k + 1)[None, :]
+        real += x * a - y * b
+        imag += x * b + y * a
+    dest = 2 * (row[:, None] * width + col[None, :])
+    tl.store(out + dest, real, valid[:, None])
+    tl.store(out + dest + 1, imag, valid[:, None])
+
+
+def project(data: torch.Tensor, matrix: torch.Tensor) -> torch.Tensor:
+    """Apply a small complex map to independent two-level density blocks."""
+    rows, inner = data.shape
+    width = matrix.size(1)
+    if (
+        inner != 4
+        or matrix.size(0) != inner
+        or matrix.device != data.device
+        or matrix.dtype != data.dtype
+        or data.dtype not in (torch.complex64, torch.complex128)
+        or width not in (4, 8)
+        or rows < 1024
+        or rows * width >= 2**30
+        or not data.is_cuda
+        or not data.is_contiguous()
+        or not matrix.is_contiguous()
+        or data.is_conj()
+        or matrix.is_conj()
+        or data.is_neg()
+        or matrix.is_neg()
+        or (torch.is_grad_enabled() and (data.requires_grad or matrix.requires_grad))
+    ):
+        return data @ matrix
+    result = data.new_empty(rows, width)
+    batch = 64
+    _project[(triton.cdiv(rows, batch),)](
+        torch.view_as_real(data),
+        torch.view_as_real(matrix),
+        torch.view_as_real(result),
+        rows,
+        width,
+        batch,
+        num_warps=4,
+    )
+    return result
+
+
+@jit
 def _accumulate(
     out: tl.tensor,
     left: tl.tensor,

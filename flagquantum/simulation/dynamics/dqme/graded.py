@@ -75,6 +75,15 @@ class Transfer:
             projection,
         )
 
+    def project(self, flat: torch.Tensor) -> torch.Tensor:
+        """Apply the packed left and right coupling maps."""
+        assert self.projection is not None
+        if self.csr is None:
+            return flat @ self.projection
+        from ...kernels.triton.numerics.dqme import project
+
+        return project(flat, self.projection)
+
     def add(
         self,
         out: torch.Tensor,
@@ -85,7 +94,7 @@ class Transfer:
     ) -> torch.Tensor:
         shape = (len(out) if rows is None else rows, *out.shape[1:])
         if self.projection is not None:
-            products = flat.flatten(1) @ self.projection
+            products = self.project(flat.flatten(1))
             if interior is None:
                 left, right = (x.reshape(shape) for x in products.chunk(2, dim=-1))
             else:

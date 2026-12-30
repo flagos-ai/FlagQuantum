@@ -387,6 +387,15 @@ class Generator:
             )
         return free
 
+    def _physical_action(self, flat: torch.Tensor) -> torch.Tensor:
+        if self.physical_matrix is None:
+            return self._free(flat)
+        if self.graded and self.graded[0].csr is not None:
+            from ...kernels.triton.numerics.dqme import project
+
+            return project(flat.flatten(1), self.physical_matrix)
+        return flat.flatten(1) @ self.physical_matrix
+
     def local_derivative(
         self, owned: torch.Tensor, finish: Callable[[], torch.Tensor] | None = None
     ) -> torch.Tensor:
@@ -399,15 +408,12 @@ class Generator:
             return accumulate(out, left, right, *self.fused[0]).reshape_as(owned)
         d = owned.size(-1)
         local = owned.reshape(len(owned), -1, d * d)
-        if self.physical_matrix is not None:
-            free = (owned.reshape(-1, d * d) @ self.physical_matrix).reshape_as(local)
-        else:
-            free = self._free(owned.reshape(-1, d, d)).reshape_as(local)
+        free = self._physical_action(owned.reshape(-1, d, d)).reshape_as(local)
         out = torch.addcmul(free, self.decay[: len(owned), None, None], local, value=-1)
         if self.graded and finish is not None and self.graded[0].projection is not None:
             # Start the first coupling before the halo wait. Retain just one
             # extra pair of local products regardless of the reservoir count.
-            interior = owned.reshape(-1, d * d) @ self.graded[0].projection
+            interior = self.graded[0].project(owned.reshape(-1, d * d))
             halo = finish()
             out = self.graded[0].add(
                 out, halo.reshape(-1, d, d), rows=len(self.decay), interior=interior
@@ -457,11 +463,7 @@ class Generator:
             if n == self.domain.total:
                 return self.local_derivative(state)
             return self.local_derivative(state[:n], lambda: state[n:])
-        free = (
-            flat.flatten(1) @ self.physical_matrix
-            if self.physical_matrix is not None
-            else self._free(flat)
-        )
+        free = self._physical_action(flat)
         out = free.reshape_as(blocks) - self.decay[:, None, None] * blocks
         for transfer in self.graded:
             out = transfer.add(out, flat)
