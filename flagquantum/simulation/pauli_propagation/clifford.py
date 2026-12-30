@@ -143,7 +143,7 @@ def _propagate_adjoint(
     for gate, support in reversed(instructions):
         a = support[0]
         first = tracked[a]
-        # The local identity is fixed by every Clifford, even on entangled wires.
+        # The local identity is fixed by every Clifford, even on entangled qubits.
         if len(support) == 1:
             if first == "I":
                 continue

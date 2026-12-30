@@ -30,7 +30,7 @@ _AXES = {
 
 @dataclass(frozen=True)
 class Rule:
-    """Local lookup for one or two wires and an optional rotation branch."""
+    """Local lookup for one or two qubits and an optional rotation branch."""
 
     a: int
     b: int

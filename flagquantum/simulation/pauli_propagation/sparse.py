@@ -21,7 +21,7 @@ class SparseReadout:
     """Zero-state expectation and accumulated absolute truncation error bound.
 
     The bound excludes floating-point roundoff. The optional expansion stores
-    signed real coefficients in wire-zero-first order.
+    signed real coefficients in qubit-zero-first order.
     """
 
     expectation: float
@@ -139,7 +139,7 @@ def _check_options(
 
 
 class SparsePauliPlan:
-    """Snapshot a bound Clifford and rotation circuit of up to 1024 wires.
+    """Snapshot a bound Clifford and rotation circuit of up to 1024 qubits.
 
     Prepare once per circuit. Untruncated calls retain all nonzero float64
     coefficients. CUDA requires CuPy and uses the current device at preparation.
