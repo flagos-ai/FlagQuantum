@@ -333,3 +333,60 @@ def test_alignment_default_respects_device_and_overrides(
         monkeypatch.delenv(key)
     module.get_device_name = lambda device: "other"
     assert chain.alignment_width(site, 64) == 0
+
+
+@pytest.mark.parametrize("right", [False, True])
+@pytest.mark.parametrize("singular", [False, True])
+@torch.no_grad()
+def test_final_center_segment_after_boundary_receive(
+    right: bool, singular: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Compare the final center and local isometries after a remote transfer."""
+    rng = torch.Generator().manual_seed(515)
+    bond = 64
+    local = {
+        i: torch.randn(1, bond, 2, bond, dtype=torch.complex64, generator=rng) / 12
+        for i in range(8, 16)
+    }
+    if singular:
+        local[11].zero_()
+    incoming = torch.randn(1, bond, bond, 1, dtype=torch.complex64, generator=rng) / 8
+    target = 8 if right else 15
+    ownership = (tuple(range(8)), tuple(local), tuple(range(16, 24)))
+
+    def receive(*, src, reference):
+        assert src == (2 if right else 0)
+        return incoming
+
+    transport = SimpleNamespace(receive=receive)
+    monkeypatch.setattr(sweep, "_collect_metrics", lambda *args: args[-3:])
+
+    def run(width):
+        state = SimpleNamespace(
+            n_qubits=24,
+            local_tensors=local.copy(),
+            ownership=ownership,
+            rank=1,
+            world_size=3,
+            owner=lambda i: i // 8,
+        )
+        plan = sweep._TruncationSweep(24, bond, transport)
+        plan.first, plan.last = (8, 16) if right else (7, 15)
+        plan.segment = width
+        metrics = sweep.canonicalize_rank_owned_mps(
+            state, center=target, truncation_sweep=plan, transport=transport
+        )
+        return state.local_tensors, metrics
+
+    baseline, ordinary = run(0)
+    actual, checked = run(bond)
+    assert (
+        ordinary[:2] == checked[:2] == (1, incoming.numel() * incoming.element_size())
+    )
+    if singular:
+        assert ordinary == checked
+    else:
+        assert checked[2] > ordinary[2]
+    for i in local:
+        torch.testing.assert_close(actual[i], baseline[i], atol=3e-5, rtol=3e-5)
+    assert float(local_mixed_canonical_residual(actual, target)) < 2e-5

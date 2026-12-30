@@ -271,7 +271,11 @@ the next owner when the segment reaches a shard boundary.
 These batches use extra device memory. An explicit workspace policy,
 global error budget, nondefault rebalance threshold or a setting for
 `FQ_MPS_CHAIN_QR`, `FQ_MPS_AUTO` or `FQ_MPS_SVD_DRIVER` keeps the original
-alignment path. The final canonical sweep has its own chain policy.
+alignment path. Once a rank has selected a segment width, the final
+sweep to the requested center reuses it in either direction. Each rank
+absorbs its incoming transfer before solving the local segment. No extra
+boundary messages are needed. Ineligible runs keep the existing final
+sweep policy.
 
 At caps 8 and 16 the executor requests this solver directly because the
 pair matrices fall below the general automatic selection threshold.

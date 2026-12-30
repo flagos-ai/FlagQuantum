@@ -467,7 +467,10 @@ def canonicalize_rank_owned_mps(
     if not 0 <= target < state.n_qubits:
         raise ValueError(f"canonical center must be in [0, {state.n_qubits - 1}]")
     local_messages = local_bytes = local_temporary = 0
-    grouped = chain_enabled(_reference(state))
+    # Reuse the checked alignment width on the final path to the requested
+    # center. The same incoming edge must be absorbed before a local batch.
+    segment = (truncation_sweep.segment or 0) if truncation_sweep else 0
+    grouped = bool(segment) or chain_enabled(_reference(state))
     # A sweep touches only local bonds and the two adjacent transfers.
     # Only a scalar incoming transfer may be deferred past independent sites.
     owned = state.ownership[state.rank]
@@ -527,6 +530,7 @@ def canonicalize_rank_owned_mps(
         range(start, stop),
         right=False,
         grouped=grouped,
+        segment=segment,
     ):
         messages, byte_count, temporary = _left_step(
             state,
@@ -542,6 +546,7 @@ def canonicalize_rank_owned_mps(
         range(right_start, max(target, first - 1), -1),
         right=True,
         grouped=grouped,
+        segment=segment,
     ):
         messages, byte_count, temporary = _right_step(
             state,
