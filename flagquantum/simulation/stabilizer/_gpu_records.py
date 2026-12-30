@@ -31,29 +31,23 @@ _BODY = """
 }
 """
 
-_METAL = (
-    """
+_METAL = """
 #include <metal_stdlib>
 using namespace metal;
 #define POPCOUNT popcount
 kernel void project(device uchar* out, device const uint* coins,
                     device const uint* plan, constant int& packed,
                     uint i [[thread_position_in_grid]]) {
-"""
-    + _BODY
-)
+""" + _BODY
 
-_CUDA = (
-    """
+_CUDA = """
 typedef unsigned int uint;
 #define POPCOUNT __popc
 extern "C" __global__ void project(unsigned char* out, const uint* coins,
                                   const uint* plan, int packed, uint count) {
     uint i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= count) return;
-"""
-    + _BODY
-)
+""" + _BODY
 
 
 @lru_cache(maxsize=8)
@@ -66,10 +60,12 @@ def _kernel(device: torch.device) -> Any:
                 "GPU records require Metal and torch.mps.compile_shader"
             )
         return torch.mps.compile_shader(_METAL).project
-    if not torch.cuda.is_available() or not hasattr(torch.cuda, "_compile_kernel"):
+    cuda = torch.get_device_module("cuda")
+    compile_kernel = getattr(cuda, "_compile_kernel", None)
+    if not cuda.is_available() or compile_kernel is None:
         raise CapabilityError("GPU records require CUDA and torch.cuda._compile_kernel")
-    with torch.cuda.device(device):
-        return torch.cuda._compile_kernel(_CUDA, "project")
+    with cuda.device(device):
+        return compile_kernel(_CUDA, "project")
 
 
 class _GpuRecords:
@@ -78,10 +74,11 @@ class _GpuRecords:
     def __init__(self, native: ModuleType, handle: object, device: str, columns: int):
         if device not in ("mps", "cuda"):
             raise CapabilityError("FQ_STABILIZER_DEVICE must be cpu, auto, mps or cuda")
-        if device == "cuda" and not torch.cuda.is_available():
+        if device == "cuda" and not torch.get_device_module("cuda").is_available():
             raise CapabilityError("CUDA is not available for stabilizer records")
         self.device = torch.device(
-            device, 0 if device == "mps" else torch.cuda.current_device()
+            device,
+            0 if device == "mps" else torch.get_device_module("cuda").current_device(),
         )
         try:
             metadata = native.projection(handle)
@@ -117,7 +114,7 @@ class _GpuRecords:
             if self.device.type == "mps":
                 self.kernel(out, coins, self.plan, int(packed))
             else:
-                with torch.cuda.device(self.device):
+                with torch.get_device_module(self.device).device(self.device):
                     self.kernel(
                         grid=((out.numel() + 255) // 256, 1, 1),
                         block=(256, 1, 1),

@@ -75,16 +75,13 @@ _BODY = (
 """
 )
 
-_METAL = (
-    """
+_METAL = """
 #include <metal_stdlib>
 using namespace metal;
 #define HI mulhi
 kernel void events(device uchar* out, device const uint* plan, device const uint* cfg,
                    device const uchar* replay, uint i [[thread_position_in_grid]]) {
-"""
-    + _BODY
-)
+""" + _BODY
 _CUDA_HEADER = """
 typedef unsigned int uint;
 #define HI __umulhi
@@ -174,12 +171,12 @@ def _kernel(device: torch.device, detectors: bool = False) -> Any:
                 "GPU events require Metal and torch.mps.compile_shader"
             )
         return torch.mps.compile_shader(_METAL).events
-    if not hasattr(torch.cuda, "_compile_kernel"):
+    cuda = torch.get_device_module("cuda")
+    compile_kernel = getattr(cuda, "_compile_kernel", None)
+    if compile_kernel is None:
         raise CapabilityError("GPU events require torch.cuda._compile_kernel")
-    with torch.cuda.device(device):
-        return torch.cuda._compile_kernel(
-            _CUDA_DETECTORS if detectors else _CUDA, "events"
-        )
+    with cuda.device(device):
+        return compile_kernel(_CUDA_DETECTORS if detectors else _CUDA, "events")
 
 
 class _GpuEvents:
@@ -192,10 +189,11 @@ class _GpuEvents:
     ):
         if device not in ("mps", "cuda"):
             raise CapabilityError("FQ_STABILIZER_DEVICE must be cpu, auto, mps or cuda")
-        if device == "cuda" and not torch.cuda.is_available():
+        if device == "cuda" and not torch.get_device_module("cuda").is_available():
             raise CapabilityError("CUDA is unavailable")
         self.device = torch.device(
-            device, 0 if device == "mps" else torch.cuda.current_device()
+            device,
+            0 if device == "mps" else torch.get_device_module("cuda").current_device(),
         )
         self.native, self.handle, self.widths = native, handle, widths
         try:
@@ -273,7 +271,7 @@ class _GpuEvents:
                 )
                 self.kernel(out, self.plan, cfg, replay, threads=n)
             else:
-                with torch.cuda.device(self.device):
+                with torch.get_device_module(self.device).device(self.device):
                     block = 64 if self._single_logical else 256
                     self.kernel(
                         grid=((n + block - 1) // block, 1, 1),

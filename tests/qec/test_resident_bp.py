@@ -108,6 +108,7 @@ def test_graph_tail_and_fresh_keys(device: str, lookup: bool) -> None:
         graph.counts(1)
 
 
+@pytest.mark.triton
 def test_cuda_osd(device: str) -> None:
     from pathlib import Path
 

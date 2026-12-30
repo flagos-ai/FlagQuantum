@@ -22,7 +22,7 @@ import torch
 from torch import Tensor
 
 from flagquantum.compute.local import get_platform_runtime
-from flagquantum.compute.local.pytorch import cuda_device_count
+from flagquantum.compute.local.pytorch import cuda_device_count, cuda_has_compile_kernel
 from flagquantum.errors import CapabilityError
 from flagquantum.qec.decoders.belief_propagation import (
     _CLIP,
@@ -329,7 +329,7 @@ def _wide_plan(plan: BPPlan) -> BPPlan:
         or not 1 <= plan._max_degree <= 128
         or not 1 <= len(plan._updates) <= 4
         or plan._variables.numel() >= 2**30
-        or not hasattr(torch.cuda, "_compile_kernel")
+        or not cuda_has_compile_kernel()
         or plan._priors.dtype != torch.float64
     ):
         return plan

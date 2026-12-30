@@ -365,6 +365,16 @@ def cuda_is_available() -> bool:
     return bool(check())
 
 
+def cuda_has_compile_kernel() -> bool:
+    """Return whether PyTorch exposes its NVRTC kernel compiler."""
+    return hasattr(torch.cuda, "_compile_kernel")
+
+
+def cuda_compile_kernel(source: str, name: str) -> Any:
+    """Compile a CUDA source string through PyTorch's NVRTC compiler."""
+    return torch.cuda._compile_kernel(source, name)
+
+
 def cuda_device_properties(device: torch.device | int) -> Any:
     """Return PyTorch device properties for a visible CUDA device."""
     properties: Any = torch.cuda.get_device_properties(device)

@@ -221,7 +221,7 @@ def _clifford_instructions(ir: CircuitIR) -> tuple[tuple[str, tuple[int, ...]], 
 
     translated: list[tuple[str, tuple[int, ...]]] = []
     for index, instruction in enumerate(ir.instructions):
-        # Instruction already canonicalizes names and normalizes wire tuples.
+        # Instruction already canonicalizes names and normalizes qubit tuples.
         opcode = instruction.name
         gate = _GATE_NAMES.get(opcode)
         if gate is not None:
@@ -255,9 +255,11 @@ def _engine_circuit(
     # Parse the validated gate stream in one SDK call. The final measurement
     # preserves the caller's column order, including non-contiguous subsets.
     lines = [
-        f"{gate} {wires[0]}"
-        if len(wires) == 1
-        else f"{gate} {' '.join(map(str, wires))}"
+        (
+            f"{gate} {wires[0]}"
+            if len(wires) == 1
+            else f"{gate} {' '.join(map(str, wires))}"
+        )
         for gate, wires in instructions
     ]
     lines.append("M " + " ".join(map(str, qubits)))
@@ -305,7 +307,9 @@ def sample_stabilizer(
 
             operations: tuple[_EngineOperation, ...] = tuple(
                 (gate, wires, None) for gate, wires in instructions
-            ) + (("M", request.wires, None),)
+            ) + (
+                ("M", request.wires, None),
+            )
             embedded = _EmbeddedSampler(operations, validated_seed, len(request.wires))
             return embedded.sample(request.shots, bit_packed=False).to(
                 dtype=torch.int64
@@ -347,14 +351,14 @@ class PauliReadout:
 
 @lru_cache(maxsize=256)
 def _local_image(gate: str, tracked: str) -> tuple[str, int]:
-    """Derive each one- or two-wire transition once from the Clifford algebra."""
+    """Derive each one- or two-qubit transition once from the Clifford algebra."""
     return _conjugate_step(gate, tuple(range(len(tracked))), tracked, 0)
 
 
 def _backward_pauli(
     instructions: tuple[tuple[str, tuple[int, ...]], ...], letters: str
 ) -> tuple[str, int]:
-    """Update only the affected wires, retaining a single global phase."""
+    """Update only the affected qubits, retaining a single global phase."""
     state = list(letters)
     phase = 0
     for gate, support in reversed(instructions):
@@ -474,7 +478,7 @@ def _frame_label(unitary: torch.Tensor, width: int) -> str | None:
 
 @lru_cache(maxsize=2)
 def _channel_labels(width: int) -> tuple[str, ...]:
-    """Stim requires a fixed argument order only for one- and two-wire channels."""
+    """Stim requires a fixed argument order only for one- and two-qubit channels."""
     return tuple("".join(p) for p in product(_PAULI_LABELS, repeat=width))[1:]
 
 
@@ -557,7 +561,7 @@ def _frame_weights(
 def _frame_operations(
     labels: tuple[str, ...],
     weights: tuple[float, ...],
-    wires: tuple[int, ...],
+    qubits: tuple[int, ...],
     index: int,
     name: str,
 ) -> tuple[_EngineOperation, ...]:
@@ -578,9 +582,9 @@ def _frame_operations(
     distribution the caller built is the distribution that is sampled.
     """
 
-    engine_name = _PAULI_ENGINE_NAMES.get(len(wires))
+    engine_name = _PAULI_ENGINE_NAMES.get(len(qubits))
     if engine_name is not None:
-        return ((engine_name, wires, weights),)
+        return ((engine_name, qubits, weights),)
     operations: list[_EngineOperation] = []
     previous = 0.0
     for label, weight in zip(labels, weights, strict=True):
@@ -603,7 +607,7 @@ def _frame_operations(
         # identity Pauli target, which it does not have.
         targets = tuple(
             (wire, character)
-            for wire, character in zip(wires, label, strict=True)
+            for wire, character in zip(qubits, label, strict=True)
             if character != "I"
         )
         operations.append(

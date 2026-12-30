@@ -11,7 +11,10 @@ import triton
 import triton.language as tl
 from torch import Tensor
 
-from flagquantum.compute.local.pytorch import cuda_device_context
+from flagquantum.compute.local.pytorch import (
+    cuda_compile_kernel,
+    cuda_device_context,
+)
 
 
 class _Kernel(Protocol):
@@ -120,7 +123,7 @@ extern "C" __global__ void exclude64(
 def _wide_kernel(device: torch.device, clip: float, limit: float) -> Any:
     source = _WARP.replace("BP_CLIP", repr(clip)).replace("BP_LIMIT", repr(limit))
     with cuda_device_context(device):
-        return torch.cuda._compile_kernel(source, "exclude64")
+        return cuda_compile_kernel(source, "exclude64")
 
 
 def wide_messages(
