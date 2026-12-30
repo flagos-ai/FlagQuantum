@@ -223,7 +223,9 @@ def test_embedded_bridge_encodes_a_positioned_pauli_chain(
     )
 
 
-def test_pauli_plan_reuses_only_the_same_live_ir(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_pauli_plan_reuses_only_the_same_live_ir(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """Reuse the circuit across axes, release it on collection and reject bad gates."""
 
     import gc
