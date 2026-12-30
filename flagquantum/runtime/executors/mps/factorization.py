@@ -39,7 +39,7 @@ def _forward_svd_policy(
     # as the 22-site center. Keep the normal QR gauges between cuts.
     if sweep_layout is not None:
         backend, ranks, sites = sweep_layout
-        dense_center |= backend == "nccl" and ranks in (2, 4, 8) and sites in (24, 26)
+        dense_center |= backend == "nccl" and ranks in (2, 4, 8) and sites >= 24
     measured = canonical_sweeps and max_bond in (8, 16, 32, 64, 128, 256, 512)
     measured |= (
         canonical_sweeps and (parity_sectors or dense_center) and max_bond == 1024

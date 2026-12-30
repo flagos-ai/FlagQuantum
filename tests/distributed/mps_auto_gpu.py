@@ -23,7 +23,7 @@ from flagquantum.simulation.mps.factorization import (
 
 
 def inner(x, y):
-    acc = torch.ones(1, 1, dtype=torch.complex128)
+    acc = torch.ones(1, 1, dtype=torch.complex128, device=x[0].device)
     for a, b in zip(x, y, strict=True):
         z = (acc @ b.flatten(1)).reshape(acc.shape[0] * 2, -1)
         acc = a.flatten(0, 1).mH @ z
@@ -36,23 +36,21 @@ def compare(device):
 
     gpu = device.type == "cuda"
     batch = 1
-    current = forward._independent_sweep_order
-    for n, depth, cap in [(32, 10, 64), (64, 10, 64), (128, 10, 64)]:
+    current = forward._forward_svd_policy
+    for n, depth, cap in [(32, 12, 1024), (48, 11, 1024)]:
         circuit = Circuit(n, device=device, dtype=torch.complex64)
         rng = random.Random(407)
-        for layer in range(depth + 1):
+        for layer in range(depth):
             for q in range(n):
                 circuit.rx(q, torch.tensor(rng.uniform(-1.5, 1.5), device=device))
                 circuit.ry(q, torch.tensor(rng.uniform(-3, 3), device=device))
-            cuts = (
-                [i for q in range(15) for i in range(q, n - 1, 16)]
-                if layer < depth
-                else range(n - 1)
-            )
-            for q in cuts:
-                circuit.rzz(
-                    q, q + 1, torch.tensor(rng.uniform(1.1, 2.0), device=device)
+            for q in range(n - 1):
+                gate = (
+                    circuit.rzz
+                    if n == 32
+                    else (circuit.rxx, circuit.ryy, circuit.rzz)[(q + layer) % 3]
                 )
+                gate(q, q + 1, torch.tensor(rng.uniform(1.1, 2.0), device=device))
         ir = circuit.to_ir()
         modes = ("direct", "default")
         samples = {m: [] for m in modes}
@@ -60,14 +58,15 @@ def compare(device):
         stats = {}
         w = world
         group = None
-        for i in range(5):
+        for i in range(4):
             for m in (modes if i % 2 == 0 else modes[::-1]):
                 dist.barrier()
-                forward._independent_sweep_order = base if m == "direct" else current
+                forward._forward_svd_policy = base if m == "direct" else current
                 reset_mps_gram_eigh_stats()
                 if gpu:
                     torch.cuda.synchronize(device)
                     torch.cuda.reset_peak_memory_stats(device)
+                    initial = torch.cuda.memory_allocated(device)
                 t = time.perf_counter()
                 r = execute(
                     ir,
@@ -80,12 +79,12 @@ def compare(device):
                 if gpu:
                     torch.cuda.synchronize(device)
                 ms = (time.perf_counter() - t) * 1000
-                peak = torch.cuda.max_memory_allocated(device) if gpu else 0
+                peak = torch.cuda.max_memory_allocated(device) - initial if gpu else 0
                 latency = torch.tensor(ms, device=device, dtype=torch.float64)
                 dist.all_reduce(latency, op=dist.ReduceOp.MAX, group=group)
                 if i >= 1:
                     samples[m].append(latency.item())
-                if i == 4:
+                if i == 3:
                     s = r.summary()
                     counts = mps_gram_eigh_stats()
                     row = torch.tensor(
@@ -103,7 +102,8 @@ def compare(device):
                     state = gather_mps_for_validation(r)
                     if not rank:
                         states[m] = [
-                            a.cpu().to(torch.complex128) for a in state.tensors
+                            a.to(device=device, dtype=torch.complex128)
+                            for a in state.tensors
                         ]
                         stats[m] = dict(
                             world_size=w,
@@ -158,12 +158,13 @@ def compare(device):
 
             assert all(max(loss(modes[0], m)) < 1e-7 for m in modes[1:])
             assert stats["default"]["residual"] < 1e-4
-            assert stats["default"]["policy"] == "independent_canonical_sweeps"
+            counts = stats["default"]["peak_messages_bytes_selected_fallback"]
+            assert all(r[3] > 0 and r[4] == 0 for r in counts)
             assert (
                 abs(stats["default"]["discarded"] - stats["direct"]["discarded"]) < 1e-4
             )
             print(
-                "MPS_SCAN "
+                "MPS_CHAIN "
                 + json.dumps(
                     dict(
                         device=torch.cuda.get_device_name(device) if gpu else "cpu",
@@ -179,8 +180,8 @@ def compare(device):
                 flush=True,
             )
         dist.barrier()
-    forward._independent_sweep_order = current
+    forward._forward_svd_policy = current
 
 
-def base(*args):
-    return None
+def base(*args, **kwargs):
+    return "gesvd", False
