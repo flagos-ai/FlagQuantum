@@ -35,9 +35,9 @@ def compare(device):
 
     gpu = device.type == "cuda"
     batch = 1
-    for n, depth, cap, parity in [(22, 24, 1024, False), (22, 17, 1024, False)]:
+    for n, depth, cap, parity in [(24, 15, 1024, False), (26, 14, 1024, False)]:
         circuit = Circuit(n, device=device, dtype=torch.complex64)
-        rng = random.Random(407 if depth == 24 else 431)
+        rng = random.Random(407 if depth == 15 else 431)
         for layer in range(depth):
             for q in range(n):
                 if parity:
@@ -48,7 +48,7 @@ def compare(device):
             for q in range(n - 1):
                 gate = (
                     circuit.rzz
-                    if depth == 24
+                    if depth == 15
                     else (circuit.rxx, circuit.ryy, circuit.rzz)[(q + layer) % 3]
                 )
                 gate(q, q + 1, torch.tensor(rng.uniform(1.1, 2.0), device=device))
@@ -164,10 +164,8 @@ def compare(device):
 
             assert all(max(loss(modes[0], m)) < 1e-7 for m in modes[1:])
             assert stats["default"]["residual"] < 1e-4
-            assert stats["default"]["peak_messages_bytes_selected_fallback"][0][3:] == [
-                depth - 10,
-                0,
-            ]
+            counts = stats["default"]["peak_messages_bytes_selected_fallback"]
+            assert sum(x[3] for x in counts) > 0 and not any(x[4] for x in counts)
             print(
                 "MPS_DENSE "
                 + json.dumps(

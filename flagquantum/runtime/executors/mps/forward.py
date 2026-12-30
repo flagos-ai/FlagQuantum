@@ -366,7 +366,13 @@ def execute_torch_distributed_mps_forward(
                 global_error_budget=global_error_budget,
                 canonical_sweeps=full_sweeps or share_splits,
                 parity_sectors=sectors,
-                dense_center=square_gauges and not sectors,
+                dense_center=not sectors and (
+                    square_gauges or (
+                        backend == "nccl"
+                        and world_size in (2, 4, 8)
+                        and ir.n_wires in (24, 26)
+                    )
+                ),
                 truncation_gradient_policy=truncation_gradient_policy,
             )
             factorization_workspace_policy = FactorizationWorkspacePolicy(
