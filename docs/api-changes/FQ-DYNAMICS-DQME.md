@@ -295,3 +295,51 @@ parameter sweeps and differentiation. Any additional Markovian collapse
 operators must be parity even. The caller is responsible for operator
 parity. Fermionic hierarchies currently exclude correlation insertions,
 circuit execution, hierarchy compression and distributed sharding.
+
+## Physical fermionic reservoirs
+
+Add `fq.dynamics.LorentzianBath(coupling=..., bandwidth=..., temperature=...,
+chemical_potential=..., center=...)` for a fermionic lead. The bandwidth is
+the half width at half maximum, the coupling is the peak spectral density,
+and the center defaults to the chemical potential. Use units with hbar and
+kB equal to one. Pass the lead directly to a tolerance-controlled DQME solve
+for automatic Padé order selection or call `bath.decompose("pade", order=4)`
+or `bath.decompose("matsubara", order=8)` for explicit pole control.
+Each thermal order adds a particle and a hole mode to the resonance pair.
+For a supplied hybridization grid, `SampledFermionicSpectrum` fits the two
+thermal spectra with AAA, or fits their Fourier integrals jointly with Prony.
+
+The [finite-temperature example](../../examples/simulation/dqme_fermionic_lead.py)
+uses a Lorentzian hybridization
+`J(w) = coupling * bandwidth**2 / ((w - center)**2 + bandwidth**2)`.
+The plus correlation integrates `J(w) f(w) exp(+i w t)` with measure
+`dw/(2 pi)`. The minus correlation integrates `J(w) (1-f(w)) exp(-i w t)`
+with the same measure. Here `f(w)` is the Fermi function at positive
+temperature. The analytic pole conventions follow the
+[fermionic environment formulas](https://qutip.readthedocs.io/en/qutip-5.4.x/guide/environments/fermionic.html).
+Fixed analytic expansions retain parameter gradients.
+
+For sampled data, provide the hybridization before thermal weighting.
+Use a strictly increasing grid in energy units and choose a fit explicitly.
+
+```python
+w = torch.linspace(-80, 80, 1601, dtype=torch.float64)
+source = fq.dynamics.SampledFermionicSpectrum(
+    frequencies=w,
+    values=0.3 * 0.8**2 / ((w + 0.1)**2 + 0.8**2),
+    temperature=0.4,
+    chemical_potential=0.2,
+)
+bath = source.decompose("aaa", tolerance=1e-5)
+```
+
+AAA checks both channels on the input grid. For a time-domain fit, use
+`source.decompose("prony", times=grid, n_modes=5)` with uniformly spaced
+nonnegative times. Here `n_modes` counts pole pairs. Refine the energy grid,
+integration window and fit independently of the hierarchy cutoff. Sampled
+fits require detached data. Neither decomposition provides a bound on the
+final trajectory error.
+
+For direct RK4 inference on CUDA, large eligible hierarchies reuse the
+Triton CSR coupling kernel. Inspect `plan.to_dict()["coupling_kernel"]`.
+Gradient runs retain the differentiable Torch accumulation path.

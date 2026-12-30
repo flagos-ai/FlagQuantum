@@ -11,9 +11,11 @@ from flagquantum.core.dynamics import (
     DrudeParameters,
     FermionicBath,
     Interaction,
+    LorentzianParameters,
 )
 
 from ..baths import DrudeLorentzBath
+from ..baths.fermionic import expand
 
 Scalar = float | complex | torch.Tensor
 
@@ -93,6 +95,12 @@ def independent_modes(
     reservoirs = []
     for item in interactions:
         bath = item.bath
+        if isinstance(bath, LorentzianParameters):
+            if order is None:
+                raise TypeError(
+                    "pass DQME(tolerance=...) or call bath.decompose(...) first"
+                )
+            bath = expand(bath, "pade", order)
         if isinstance(bath, DrudeParameters):
             if order is None:
                 raise TypeError(

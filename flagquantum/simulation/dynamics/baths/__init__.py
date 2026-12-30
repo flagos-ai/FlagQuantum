@@ -1,15 +1,17 @@
-"""Solver-independent exponential bosonic bath preparation."""
+"""Solver-independent exponential bath preparation."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, overload
 
 import torch
 
-from flagquantum.core.dynamics import BosonicBath, DrudeParameters
+from flagquantum.core.dynamics import BosonicBath, DrudeParameters, FermionicBath
 
 from .analytic import drude_samples, drude_spectrum, parameters, thermal
+from .fermionic import LorentzianBath, SampledFermionicSpectrum, expand
+from .fermionic import fit as fit_fermionic
 from .fitting import aaa, prony
 
 
@@ -101,6 +103,7 @@ def _data(value: Any, complex_data: bool = False) -> torch.Tensor:
     return v
 
 
+@overload
 def decompose(
     bath: _Source,
     method: str,
@@ -111,7 +114,34 @@ def decompose(
     frequencies: Any = None,
     tolerance: float | None = None,
     max_terms: int | None = None,
-) -> ExponentialBath:
+) -> ExponentialBath: ...
+
+
+@overload
+def decompose(
+    bath: LorentzianBath | SampledFermionicSpectrum,
+    method: str,
+    *,
+    order: int | None = None,
+    times: Any = None,
+    n_modes: int | None = None,
+    frequencies: Any = None,
+    tolerance: float | None = None,
+    max_terms: int | None = None,
+) -> FermionicBath: ...
+
+
+def decompose(
+    bath: _Source | LorentzianBath | SampledFermionicSpectrum,
+    method: str,
+    *,
+    order: int | None = None,
+    times: Any = None,
+    n_modes: int | None = None,
+    frequencies: Any = None,
+    tolerance: float | None = None,
+    max_terms: int | None = None,
+) -> ExponentialBath | FermionicBath:
     """Prepare one bath using a thermal series, a time fit or a frequency fit."""
     allowed = {
         "matsubara": {"order"},
@@ -133,6 +163,19 @@ def decompose(
     if supplied - allowed[method]:
         raise TypeError(
             f"unexpected {method} options: {sorted(supplied - allowed[method])}"
+        )
+    if isinstance(bath, LorentzianBath):
+        return expand(bath, method, order)
+    if isinstance(bath, SampledFermionicSpectrum):
+        if frequencies is not None:
+            raise TypeError("sampled inputs own their frequency grid")
+        return fit_fermionic(
+            bath,
+            method,
+            times=times,
+            n_modes=n_modes,
+            tolerance=tolerance,
+            max_terms=max_terms,
         )
     args = None
     if isinstance(bath, DrudeLorentzBath):

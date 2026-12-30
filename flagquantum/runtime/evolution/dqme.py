@@ -17,6 +17,7 @@ from flagquantum.core.dynamics import (
     DrudeParameters,
     FermionicBath,
     Lindblad,
+    LorentzianParameters,
     OpenQuantumSystem,
 )
 from flagquantum.core.measurement import OutputRequest
@@ -71,10 +72,12 @@ __all__ = ("BosonicBath", "plan", "run", "DQMEPlan", "DQMEResult")
 
 
 def _direct_storage(
-    blocks: int, edges: int, size: int, block: int, copies: int, weights: int = 3
+    blocks: int, edges: int, size: int, block: int, copies: int, graded: bool = False
 ) -> int:
     """Lower bound shared by the runtime selector and each direct candidate."""
-    return blocks * (block * copies + size) + edges * (16 + weights * size)
+    return blocks * (block * copies + size) + edges * (
+        (32 + 4 * size) if graded else (16 + 3 * size)
+    )
 
 
 @dataclass(frozen=True)
@@ -127,7 +130,6 @@ class DQMEPlan:
         p = self.problem
         if (
             self.shard
-            or p.fermionic
             or self.max_bond is not None
             or self.solver != "direct"
             or p.method != "runge-kutta"
@@ -156,8 +158,8 @@ class DQMEPlan:
 
     @property
     def _csr_bytes(self) -> int:
-        return 8 * (self.auxiliary_count + 1) * len(
-            self.problem.couplings
+        return 8 * (self.auxiliary_count + 1) * (
+            len(self.problem.couplings) + sum(self.problem.fermionic)
         ) + 2 * self.edge_count * (16 + 2 * self.problem.initial.element_size())
 
     @property
@@ -189,7 +191,7 @@ class DQMEPlan:
             size,
             self.state_bytes // self.auxiliary_count,
             len(self.problem.times) if self.problem.store_hierarchy == "all" else 1,
-            weights=4 if self.problem.fermionic else 3,
+            graded=bool(self.problem.fermionic),
         )
 
     @property
@@ -245,7 +247,8 @@ class DQMEPlan:
             selection.update(
                 fermionic_modes=p.fermion_modes,
                 bath_statistics=["fermionic" if f else "bosonic" for f in p.fermionic],
-                coupling_kernel="torch_index_add",
+                coupling_kernel=kernel or "torch_index_add",
+                coupling_csr_bytes=self._csr_bytes if kernel == "triton_csr" else 0,
                 block_order="graded_tier",
             )
         if self.selection_reason:
@@ -268,7 +271,7 @@ class DQMEPlan:
                     coupling_csr_bytes=self._csr_bytes if kernel == "triton_csr" else 0,
                     block_order="tier_then_mode",
                 )
-                if kernel
+                if kernel and not p.fermionic
                 else {}
             ),
             execution_path="distributed" if self.shard else "single_device_fast_path",
@@ -637,7 +640,8 @@ def plan_model(
     dense_bytes = None
     auto_group = False
     statistics = tuple(
-        isinstance(item.bath, FermionicBath) for item in model.interactions
+        isinstance(item.bath, (FermionicBath, LorentzianParameters))
+        for item in model.interactions
     )
     fermionic = statistics if any(statistics) else ()
     if fermionic and (
@@ -697,11 +701,11 @@ def plan_model(
         automatic = tuple(
             i
             for i, item in enumerate(model.interactions)
-            if isinstance(item.bath, DrudeParameters)
+            if isinstance(item.bath, (DrudeParameters, LorentzianParameters))
         )
         if config.order_limit is not None and not automatic:
             raise ValueError(
-                "order_limit requires a DrudeLorentzBath without prior decomposition"
+                "order_limit requires a DrudeLorentzBath or LorentzianBath without prior decomposition"
             )
         assert config.tolerance is not None
         accuracy = AccuracyPolicy(
@@ -931,8 +935,6 @@ def plan_model(
                             f"solve_tolerance must be <= {defect_target:g} for this accuracy target"
                         )
                 policy = replace(policy, tolerance=accuracy.output_tolerance)
-            if fermionic and all(fermionic):
-                policy = replace(policy, limit=min(policy.limit, sum(counts)))
             tier = policy.start
         else:
             tier = config.max_tier
@@ -943,7 +945,7 @@ def plan_model(
                 registers.operator_matrix(
                     i.operator, layout, rho, field="fermionic coupling"
                 )
-                if isinstance(i.bath, FermionicBath)
+                if isinstance(i.bath, (FermionicBath, LorentzianParameters))
                 else operator(i.operator)
             )
             for i in model.interactions

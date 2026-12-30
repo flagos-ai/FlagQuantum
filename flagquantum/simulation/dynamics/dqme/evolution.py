@@ -42,7 +42,7 @@ class Problem:
 
     def generator(self, *, local_kernel: str | None = None) -> Generator:
         domain = None
-        if local_kernel is not None:
+        if local_kernel is not None and not self.fermionic:
             from .shard import direct_domain
 
             if self.workspace:
@@ -63,7 +63,11 @@ class Problem:
             self.workspace,
             self.fermionic,
         )
-        if domain is not None:
+        if self.fermionic and local_kernel == "triton_csr":
+            generator.graded = [
+                x.fuse(self.auxiliary_count, self.initial) for x in generator.graded
+            ]
+        if domain is not None or (self.fermionic and local_kernel == "triton_csr"):
             generator.prepare_local(
                 self.initial,
                 workspace=self.workspace,

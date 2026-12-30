@@ -42,6 +42,17 @@ class FermionicBath:
 
 
 @dataclass(frozen=True, kw_only=True, eq=False)
+class LorentzianParameters:
+    """Fermionic hybridization with a Lorentzian line shape."""
+
+    coupling: float | torch.Tensor
+    bandwidth: float | torch.Tensor
+    temperature: float | torch.Tensor
+    chemical_potential: float | torch.Tensor = 0.0
+    center: float | torch.Tensor | None = None
+
+
+@dataclass(frozen=True, kw_only=True, eq=False)
 class DrudeParameters:
     """Physical Drude-Lorentz input before selection of thermal poles."""
 
@@ -55,12 +66,15 @@ class Interaction:
     """One independent bath with a Hermitian coupling or fermion annihilator."""
 
     operator: Any
-    bath: BosonicBath | FermionicBath | DrudeParameters
+    bath: BosonicBath | FermionicBath | DrudeParameters | LorentzianParameters
 
     def __post_init__(self) -> None:
-        if not isinstance(self.bath, (BosonicBath, FermionicBath, DrudeParameters)):
+        if not isinstance(
+            self.bath,
+            (BosonicBath, FermionicBath, DrudeParameters, LorentzianParameters),
+        ):
             raise TypeError(
-                "expected BosonicBath, FermionicBath or DrudeLorentzBath. Call bath.decompose(...) for sampled data"
+                "expected BosonicBath, FermionicBath, LorentzianBath or DrudeLorentzBath. Call bath.decompose(...) for sampled data"
             )
 
 
@@ -81,7 +95,9 @@ class OpenQuantumSystem:
         hamiltonian: Any,
         collapse_ops: Sequence[Any] = (),
         coupling: Any = None,
-        bath: BosonicBath | FermionicBath | DrudeParameters | None = None,
+        bath: (
+            BosonicBath | FermionicBath | DrudeParameters | LorentzianParameters | None
+        ) = None,
         interactions: Sequence[Interaction] | None = None,
         dimensions: Sequence[int] | None = None,
     ) -> None:

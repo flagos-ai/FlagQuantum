@@ -430,7 +430,11 @@ class Generator:
             if n == self.domain.total:
                 return self.local_derivative(state)
             return self.local_derivative(state[:n], lambda: state[n:])
-        free = self._free(flat)
+        free = (
+            flat.flatten(1) @ self.physical_matrix
+            if self.physical_matrix is not None
+            else self._free(flat)
+        )
         out = free.reshape_as(blocks) - self.decay[:, None, None] * blocks
         for transfer in self.graded:
             out = transfer.add(out, flat)
