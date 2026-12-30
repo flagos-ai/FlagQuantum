@@ -217,7 +217,7 @@ class JointExchange:
         send = staging.view(-1, size)
         recv = state.view(-1, size)
         # The final slot holds the rank's own sector. Its bits are ordered
-        # by local physical wire, just like the packed peer patterns.
+        # by local physical qubit, just like the packed peer patterns.
         patterns = self.sector_patterns | (self.retained_pattern << (3 * self.parts))
 
         def move(target: torch.Tensor, flat: torch.Tensor, pack: bool) -> None:
