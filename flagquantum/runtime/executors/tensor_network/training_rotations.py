@@ -450,3 +450,25 @@ def _single_grid_row(
             pair = labels, trial
             target = score
     return pair
+
+
+def _retune_grid_row(
+    path: tuple[PairContractionStep, ...],
+    operands: tuple[tuple[str, tuple[int, ...], tuple[int, ...]], ...],
+    outputs: tuple[int, ...],
+    cuts: tuple[int, ...],
+) -> tuple[PairContractionStep, ...]:
+    """Search for a smaller retained tape at the existing slice count."""
+    peak, cost, writes = _path_score(path)
+    # Price retained outputs more heavily during replay, but bound
+    # additional products independently of the weighted objective.
+    penalty = 8 * DEFAULT_WRITE_WEIGHT
+    best = cost + penalty * writes
+    weight = (16 if len(cuts) == 3 else 4) * DEFAULT_WRITE_WEIGHT
+    trials = tuple((seed, weight) for seed, _ in _DEFAULT_TRIALS)
+    for trial in _annealed_orders(path, operands, outputs, trials, cut=frozenset(cuts)):
+        high, work, volume = _path_score(trial)
+        score = work + penalty * volume
+        if high <= peak and volume < writes and work * 8 <= cost * 9 and score < best:
+            path, best = trial, score
+    return path

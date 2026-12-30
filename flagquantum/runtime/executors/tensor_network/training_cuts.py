@@ -41,6 +41,7 @@ from .training_rotations import (
     _coarsen_grid,
     _project_cuts,
     _restore_bonds,
+    _retune_grid_row,
     _rotate_binary_path,
     _single_grid_row,
 )
@@ -1119,6 +1120,19 @@ def _grid_cuts(
             break
     else:
         return None
+    # The third and fifth cuts can be the first rows to fit their
+    # respective packed and streamed budgets. Refine these expensive
+    # rows before choosing which branches to share between assignments.
+    if (
+        small_grid
+        and not stage_seed
+        and size == 16
+        and len(cuts) in (3, 5)
+        and peak >= 1 << 22
+        and 256 * 1024**2 <= writes * size <= _STREAMED_COMPLEX_LIMIT
+    ):
+        path = _retune_grid_row(path, specs, plan.output_labels, cuts)
+        peak, cost, writes = _path_score(path)
     if (
         not stage_seed
         and small_grid

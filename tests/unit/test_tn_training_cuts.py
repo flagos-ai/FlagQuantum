@@ -1782,3 +1782,51 @@ def test_single_grid_row_rejects_higher_peak_work_or_writes(
     search.assert_called_once()
     assert cuts._single_grid_row(original, (), (), 1 << 27) == original
     search.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    "side,depth,slices,max_work,max_mib",
+    [
+        (6, 10, 8, 2_600_000_000, 390),
+        (10, 8, 32, 13_300_000_000, 1700),
+        (12, 7, 32, 26_500_000_000, 1160),
+    ],
+)
+def test_retuned_grid_preserves_partition_and_bounds_replay_storage(
+    side: int, depth: int, slices: int, max_work: int, max_mib: int
+) -> None:
+    from flagquantum.runtime.executors.tensor_network.training_cone import training_cone
+    from flagquantum.runtime.executors.tensor_network.training_cuts import _grid_cuts
+
+    axes = ((), (), tuple(range(side**2)))
+    cone = training_cone(_dense_grid(side, depth, mixed=True), axes, 4)
+    assert cone is not None
+    plan, _ = cone.bind_expectation()
+    labels = training._default_sliced_labels(plan, slice_count=2, world_size=4)
+    result = _grid_cuts(plan, labels)
+    assert result is not None and result.n_slices == slices
+    assert result.per_slice_cost <= max_work and result.peak_size <= 1 << 23
+    assert (
+        sum(s.estimated_cost for s in result.contraction_path) == result.per_slice_cost
+    )
+    writes = sum(s.intermediate_size for s in result.contraction_path)
+    assert writes * result.element_size_bytes <= max_mib * 1024**2
+
+
+def test_retuning_rejects_oversized_or_compute_heavy_rotations(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flagquantum.runtime.executors.tensor_network import training_rotations
+    from flagquantum.simulation.tensor_network.models import PairContractionStep
+
+    step = PairContractionStep(0, "a", "b", (), (), (), (), 1000, 32)
+    path = (step, step)
+    trials = [
+        (replace(step, intermediate_size=33),),
+        (replace(step, intermediate_size=1, estimated_cost=2251),),
+        (replace(step, estimated_cost=1),) * 2,
+    ]
+    monkeypatch.setattr(
+        training_rotations, "_annealed_orders", Mock(return_value=trials)
+    )
+    assert training_rotations._retune_grid_row(path, (), (), (1, 2, 3)) == path
