@@ -44,13 +44,18 @@ _CLIFFORD_IMAGES: dict[str, tuple[tuple[str, int], ...]] = {
     "CX": (("XX", 0), ("ZI", 0), ("IX", 0), ("ZZ", 0)),
     "CZ": (("XZ", 0), ("ZI", 0), ("ZX", 0), ("IZ", 0)),
     "CY": (("XY", 0), ("ZI", 0), ("ZX", 0), ("ZZ", 0)),
+    # ISWAP = SWAP CZ (S tensor S). Its inverse negates both Y images.
+    "ISWAP": (("ZY", 0), ("IZ", 0), ("YZ", 0), ("ZI", 0)),
+    "ISWAP_DAG": (("ZY", 2), ("IZ", 0), ("YZ", 2), ("ZI", 0)),
     "SWAP": (("IX", 0), ("IZ", 0), ("XI", 0), ("ZI", 0)),
 }
 
-# The four gates whose inverse is a different gate. Every other gate in
+# The gates whose inverse is a different gate. Every other gate in
 # `_GATE_NAMES` is its own inverse, which is why this table is not a mirror of
 # the image table.
 _ADJOINT_GATES: dict[str, str] = {
+    "ISWAP": "ISWAP_DAG",
+    "ISWAP_DAG": "ISWAP",
     "S": "S_DAG",
     "S_DAG": "S",
     "SQRT_X": "SQRT_X_DAG",

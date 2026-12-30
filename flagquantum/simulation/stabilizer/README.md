@@ -470,3 +470,147 @@ that module directly; `engine.py` keeps its public engine and validation work.
 Run `tests/team/simulation/test_stim_annotated_engine.py`,
 `test_stim_memory_export.py` and `test_terminal_readout_conversion_conformance.py`
 for the existing embedded/reference replacement workflows.
+
+## Embedded CPU frame batches
+
+Build with `FQ_BUILD_EMBEDDED_STIM=1`. The private measurement adapter passes
+lowered gate tuples to the limited-API extension, which validates and fuses
+them using Stim's circuit builder. Explicit text experiments still use the
+text parser. Keep a compiled sampler alive across repeated draws to amortize
+preparation. No upstream source or source-lock entry changes.
+
+The embedded array samplers read `FQ_STABILIZER_THREADS` at preparation time.
+The default is 1. Integers from 1 through 32 select a maximum concurrency,
+including the calling thread. Batches below 4096 shots stay serial. Larger
+batches use at most one worker per 2048 shots, partitioned on 1024-shot
+boundaries. Parallel draws seed each worker from successive parent RNG
+outputs. Fix the thread setting, batch sequence, engine build and machine
+for repeatability. Changing the partition changes seeded samples. The SDK
+profile, file writers and DEM streams do not use this setting.
+
+Dense measurements use shot-major words with masked packed tails or SIMD
+boolean expansion. NEON, AVX-512BW, AVX2 and SSE2 selection is compile-time.
+Use CPU-specific binaries only on machines supporting the selected ISA.
+The detector path retains Stim's rare-event generation and probes at most
+32 words to choose sparse set-bit iteration or a dense transpose. This affects
+only output conversion. Both paths retain detector and observable row pairing.
+
+With an embedded installation and matching Stim 1.16.0 SDK, run
+`FQ_STABILIZER_THREADS=1 python tools/development/check_stabilizer_frames.py`
+outside the source import path, then repeat with 4 or 8. The optional
+`--max-time-ratio` checks each embedded median against the local SDK median.
+The check reports distance, shots, error probability, embedded and SDK median
+milliseconds, detector hit totals and individual times. It excludes preparation
+and decoding. Serial comparisons assume matching Stim SIMD widths.
+
+## Sparse CPU sampling and plan reuse
+
+Two optional environment settings apply at preparation time in an embedded
+build. Neither changes the standard Python SDK profile.
+
+* `FQ_STABILIZER_DETECTORS=dem` enables direct array sampling for compiled
+  detectors and embedded text experiments. The default is `frame`. Stim
+  constructs an exact detector error model with disjoint approximation
+  disabled and gauge detectors forbidden. Unsupported conversions raise an
+  error. Repeated sections are resolved into absolute detector indices.
+  Independent mechanisms sharing a probability are sampled together using
+  geometric gaps. A hit toggles **all** its detector and observable targets.
+  The plan admits up to 16 million combined mechanism and target entries.
+  Preparation can dominate short runs. Reuse a stream for repeated draws.
+  This setting does not switch file writers or standalone DEM replay.
+* `FQ_STABILIZER_SPARSE=1` enables sparse X-support propagation for
+  computational-basis measurements. The default is 0. Eligible circuits
+  contain only I, X, Y, Z, S, S_DAG, CZ, CX, CY, SWAP, R, M and positioned
+  PAULI_CHANNEL_1 operations with X plus Y probability at most 0.01.
+  Feedback, basis changes, inverted targets and unsupported channels use
+  the standard frame kernel. Sorted shot indices represent Pauli flips
+  relative to the ideal measurement record. Resets clear the support and
+  controlled flips use symmetric difference. The phase component cannot
+  affect Z results in this subset.
+
+Both options change random-number consumption. For repeatable draws keep the
+mode, seed, thread setting, build and batch sequence fixed. The default frame
+mode retains the upstream sampling path. Run
+`FQ_STABILIZER_DETECTORS=dem python tools/development/check_stabilizer_frames.py`
+to compare noisy detector hit counts and timing with the SDK. The check does
+not require equal seeded bits across algorithms.
+
+During measurement lowering the native builder cancels adjacent inverse
+Cliffords on the same ordered targets without crossing feedback, measurement
+or noise. The Python adapter retains up to four operation templates (32 to
+16,384 operations) and two detector templates (256 to 262,144 characters).
+Keys include the entire lowered input and, for detectors, the mode. Each
+stream shares only a const native plan and initializes its own RNG. Neither
+samples nor caller-owned circuits are cached. The cache does not remove the
+cost of validating and lowering the public input.
+
+## Embedded GPU records and adaptive execution
+
+Settings are opt-in and read at sampler construction. The SDK profile, public
+signatures, CPU result ownership and file output implementations are unchanged.
+
+* `FQ_STABILIZER_DEVICE=cpu` is the default for embedded arrays. Set `mps`
+  for Apple Metal or `cuda` for NVIDIA. An explicit GPU request requires a
+  compatible PyTorch compiler (`torch.mps.compile_shader` or
+  `torch.cuda._compile_kernel` with NVRTC). A missing device
+  or unsupported projection raises an error. The source circuit stays on CPU.
+  Compilation propagates the independent Z-frame directions through noiseless
+  Cliffords, M, reset and classical record feedback. The GPU evaluates the
+  resulting affine parities using native random words and the reference bits.
+  Temporary random and output arrays are tiled at 16 MiB each. The projection
+  requires at most 65,536 random directions and columns each, and at most
+  2^27 basis bits before padding. These are additional limits, not increases
+  to the public measurement budgets.
+* `FQ_STABILIZER_DEVICE=auto` considers Metal for large dense single-thread
+  workloads only. It requires at least 16,384 shots, 8,388,608 record bits
+  and max(1,024, 128 times the number of columns) lowered operations. Smaller
+  draws stay on CPU. This is a heuristic for repeated sampling. It does not
+  measure or guarantee a speedup. CUDA requires explicit selection.
+* `FQ_STABILIZER_DETECTORS=auto` retains the frame path until cumulative array
+  draws reach 8,192 shots. At that point it tries a strict DEM conversion once.
+  The stream adopts the plan when expected target toggles per shot are at
+  most 10% of output width. Ineligible models stay on the exact frame path.
+  Forced `dem` still rejects nonrepresentable models. These settings govern CPU draws.
+* `FQ_STABILIZER_SPARSE=auto` checks the sparse eligibility rules above and
+  tracks a conservative upper bound on flip probability across controlled
+  gates, swaps and resets. It uses sparse propagation for at least 1,024 shots
+  when the bound stays at or below 1% throughout the circuit.
+* `FQ_STABILIZER_NUMA=off` preserves the original scheduler. On Linux, `spread`
+  interleaves allowed logical CPUs across NUMA nodes and `compact` fills each
+  node in order. Workers inherit the process restrictions, pin only themselves,
+  and initialize their own scratch and output regions. The caller is never
+  pinned. The placement uses first touch, not a mandatory memory policy.
+  Without sysfs node information the allowed CPUs form a single group.
+  Use `FQ_STABILIZER_THREADS` to set the worker limit. Non-Linux builds
+  reject explicit affinity requests.
+
+Auto selection can change the random stream. Fix settings, device, build,
+shot sizes and call sequence for repeatability. Exercise the real kernels via
+`tests/team/simulation/test_frame_acceleration.py` in an embedded installation.
+
+
+### Fused noisy sampling
+
+Explicit `mps` or `cuda` also selects the event kernel for embedded noisy
+measurements, annotated detector samples and flat DEM arrays. Detector GPU
+selection takes precedence over the CPU detector policy and requires strict
+DEM conversion. Nonrepresentable circuits raise an error. Use CPU frames
+for those circuits. Automatic device selection leaves noisy draws on CPU.
+
+The host propagates independent directions and Pauli branches once. The
+kernel uses a Philox counter per shot and draw. Independent equal-rate
+events use geometric skips. Pauli channel branches and correlated error
+chains use categorical draws. Cumulative thresholds are rounded to multiples
+of 2^-53. Extremely small probability intervals can disappear at this
+resolution. Each shot updates sparse XOR supports and writes dense or
+little-endian packed results. Replay uses the original error order and
+does not advance the random stream. File writes retain CPU execution.
+
+Noisy projections allow 65,536 directions and columns each, at most 2^26
+basis bits and 2^22 nonzero entries. Event tables are limited to 64 MiB
+and device output tiles to 32 MiB. Existing input limits still apply.
+For prepared array timing including host transfer, run
+`python tools/development/compare_stabilizer_events.py --device mps`
+or select `cuda` with an embedded build and Stim 1.16.0. This benchmark
+calls the internal prepared adapters directly. Public validation, batching,
+compilation and decoding are outside the timing interval.

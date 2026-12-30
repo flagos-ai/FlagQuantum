@@ -194,8 +194,8 @@ def test_embedded_bridge_encodes_a_positioned_pauli_chain(
 ) -> None:
     from types import SimpleNamespace
 
-    def prepare(text: str, seed: int | None) -> object:
-        assert text.splitlines() == [
+    def prepare(operations: tuple[_EngineOperation, ...], seed: int | None) -> object:
+        assert _embedded_sampler._operations_text(operations).splitlines() == [
             "M 2",
             "PAULI_CHANNEL_1(0.125,0.0,0.0) 1",
             "E(0.0) X0",
@@ -207,7 +207,7 @@ def test_embedded_bridge_encodes_a_positioned_pauli_chain(
 
     def import_native(name: str) -> SimpleNamespace:
         assert name.endswith("._embedded_stim")
-        return SimpleNamespace(prepare=prepare)
+        return SimpleNamespace(prepare_operations=prepare)
 
     monkeypatch.setattr(_embedded_sampler, "import_module", import_native)
     _embedded_sampler._EmbeddedSampler(

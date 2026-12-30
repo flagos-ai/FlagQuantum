@@ -70,6 +70,8 @@ class BPPlan:
     chunk_rows: int
     cuda_osd_bytes: int
     cuda_osd_rows: int
+    _ordered_edges: Tensor | None = None
+    _prior_messages: Tensor | None = None
 
 
 @dataclass(frozen=True, eq=False)
@@ -233,18 +235,17 @@ def prepare_bp(
         raise CapabilityError(
             f"batch BP needs an estimated {per_row} bytes for one row"
         )
-    # Include BP overlap, both rank permutations, descriptor storage and
-    # the active panel in the per-shot capacity estimate.
-    osd_bytes = (
-        per_row
-        + 64 * graph.num_mechanisms
-        + 4
-        * graph.num_detectors
-        * (
-            (graph.num_detectors + 31) // 32
-            + min(256, (graph.num_mechanisms + 31) // 32)
-        )
+    pack_four = graph.num_detectors <= 65535 and all(
+        len(col) <= 4 for col in graph.columns
     )
+    d, m = graph.num_detectors, graph.num_mechanisms
+    width = min(256, (m + 31) // 32)
+    if osd and target.type == "cuda" and pack_four and m > 8192:
+        from ._osd_cuda import _panel_words
+
+        width = _panel_words(d, m, pack_four)
+    # General fallback can overlap BP, rank permutations and the active panel.
+    osd_bytes = per_row + 64 * m + 4 * d * ((d + 31) // 32 + width)
     return BPPlan(
         kernel=kernel,
         requested_device=str(target),
@@ -257,8 +258,7 @@ def prepare_bp(
             if fuse_checks
             else None
         ),
-        _pack_four=graph.num_detectors <= 65535
-        and all(len(col) <= 4 for col in graph.columns),
+        _pack_four=pack_four,
         _osd_columns=(
             torch.tensor(
                 [k for col in graph.columns for k in col],
@@ -306,6 +306,51 @@ def _parity(bits: Tensor, sources: Tensor, targets: Tensor, width: int) -> Tenso
     return counts.remainder_(2).bool()
 
 
+def _detector_parity(plan: BPPlan, selected: Tensor) -> Tensor:
+    if (
+        plan._ordered_edges is not None
+        and selected.numel() > 0
+        and len(selected) * plan._graph.num_detectors < 2**31
+        and selected.stride(1) == 1
+    ):
+        from ._bp_cuda import check_parity
+
+        assert plan._offsets is not None
+        return check_parity(selected, plan._variables, plan._offsets, plan._max_degree)
+    return _parity(selected, plan._variables, plan._checks, plan._graph.num_detectors)
+
+
+def _wide_plan(plan: BPPlan) -> BPPlan:
+    """Cache stable incident-edge ordering for bounded CUDA topologies."""
+    if (
+        plan._offsets is None
+        or plan._osd_starts is None
+        or not 512 <= plan._graph.num_detectors <= 65535
+        or not 1 <= plan._max_degree <= 128
+        or not 1 <= len(plan._updates) <= 4
+        or plan._variables.numel() >= 2**30
+        or not hasattr(torch.cuda, "_compile_kernel")
+        or plan._priors.dtype != torch.float64
+    ):
+        return plan
+    wide = replace(plan, _ordered_edges=torch.argsort(plan._variables, stable=True))
+    if plan.decoder.max_iterations < 2 or any(
+        len(row) == 1 for row in plan._graph.checks
+    ):
+        return wide
+
+    # Without singleton checks, every excluded product in the initial
+    # zero-message round contains a zero. Decisions stay fixed and each
+    # outgoing message is its prior. Cache the next check update for both
+    # syndrome signs, using the same FP64 arithmetic as later rounds.
+    priors = plan._priors.index_select(0, plan._variables).repeat(2, 1)
+    signs = torch.zeros(
+        (2, plan._graph.num_detectors), dtype=torch.bool, device=priors.device
+    )
+    signs[1].fill_(True)
+    return replace(wide, _prior_messages=_exchange(wide, priors, signs))
+
+
 def _fp32_messages(products: Tensor, probabilities: Tensor) -> Tensor:
     """Use small tail probabilities where inverse tanh is ill-conditioned."""
     odd = torch.zeros_like(products)
@@ -343,6 +388,18 @@ def _exchange(plan: BPPlan, outgoing: Tensor, signs: Tensor) -> Tensor:
     # Consume the old messages. A zero tangent must only zero the products
     # that include it, so dividing by the excluded tangent is unsafe.
     limit = min(_TANH_LIMIT, 1.0 - torch.finfo(outgoing.dtype).eps / 2)
+    if (
+        plan._ordered_edges is not None
+        and plan._offsets is not None
+        and outgoing.dtype == torch.float64
+        and signs.dtype == torch.bool
+        and 0 < len(outgoing) <= 65535
+    ):
+        from ._bp_cuda import wide_messages
+
+        return wide_messages(
+            outgoing.contiguous(), signs.contiguous(), plan._offsets, _CLIP, limit
+        )
     # Near saturation FP32 tanh loses the distance to one. Track the
     # probability of odd parity q = (1 - |product|) / 2 independently.
     tails = None
@@ -406,11 +463,15 @@ def _run_chunk(plan: BPPlan, bits: Tensor) -> tuple[Tensor, Tensor, Tensor, Tens
     totals = plan._priors.expand(len(bits), -1)
     selected = (plan._priors < 0).expand(len(bits), -1)
     iterations = bits.new_zeros(len(bits), dtype=torch.int32)
+    cached = plan._prior_messages if len(bits) <= 65535 else None
     if plan._offsets is not None:
         # Keep one syndrome bit per detector. The fused kernel broadcasts
         # the sign to all its edges, including checks split across blocks.
         signs = bits
-        outgoing = totals.new_zeros((len(bits), plan._variables.numel()))
+        shape = (len(bits), plan._variables.numel())
+        outgoing = (
+            totals.new_empty(shape) if cached is not None else totals.new_zeros(shape)
+        )
     else:
         signs = (
             bits.index_select(1, plan._checks).to(plan._priors.dtype).mul_(-2).add_(1)
@@ -418,14 +479,38 @@ def _run_chunk(plan: BPPlan, bits: Tensor) -> tuple[Tensor, Tensor, Tensor, Tens
         outgoing = torch.zeros_like(signs)
     active = bits.new_ones(len(bits))
     for step in range(plan.decoder.max_iterations + 1):
-        flipped = _parity(selected, plan._variables, plan._checks, bits.size(1))
+        if step == 1 and cached is not None:
+            # Step zero has already performed both iterations.
+            continue
+        flipped = _detector_parity(plan, selected)
         active = active & (flipped != bits).any(dim=1)
         if step == plan.decoder.max_iterations or (
             plan.kernel == "reference" and not active.any()
         ):
             break
-        iterations += active
-        incoming = _exchange(plan, outgoing, signs)
+        if step == 0 and cached is not None:
+            iterations.add_(active, alpha=2)
+            incoming = torch.where(
+                bits.index_select(1, plan._checks), cached[1], cached[0]
+            )
+        else:
+            iterations += active
+            incoming = _exchange(plan, outgoing, signs)
+        if plan._ordered_edges is not None and len(bits) <= 65535:
+            from ._bp_cuda import update_columns
+
+            assert plan._osd_starts is not None
+            totals = update_columns(
+                plan._priors,
+                plan._osd_starts,
+                plan._ordered_edges,
+                incoming,
+                outgoing,
+                len(plan._updates),
+            )
+            del incoming
+            selected = torch.where(active[:, None], totals < 0, selected)
+            continue
         totals = plan._priors.repeat(len(bits), 1)
         if plan.kernel == "native":
             for edges, columns in plan._updates:

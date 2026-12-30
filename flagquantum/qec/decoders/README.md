@@ -50,3 +50,44 @@ do not belong here. The canonical classes are opt-in, with no root re-export.
 Run `python -m pytest -q tests/qec/test_matching_graph.py` for the core path.
 The [matrix example](../../../examples/qec/check_matrix_matching.py) is the
 ten-minute SDK workflow; edit one input column and inspect its chosen edge.
+
+### Resident FP64 belief propagation
+
+The wide CUDA path fuses tangent conversion, ordered check products and
+inverse tangent conversion into a single warp kernel. When no check has
+degree one, the first round of zero messages cannot change a decision.
+For plans with at least two iterations, the next round can reuse two
+precomputed messages per edge, one for each syndrome sign. This costs
+16 bytes per edge of static FP64 plan storage. The iteration count still
+includes both rounds for active samples. Singleton checks retain the
+ordinary initialization. The generic and FP32 paths are unchanged.
+
+### Packed CUDA OSD-0
+
+The optional `csrc/osd_cuda.cu` library uses register panels for models with
+more than 8,192 mechanisms, up to four detector targets per mechanism and
+16-bit detector indices. A warp keeps the active panel in registers and
+publishes it before claiming a pivot. The final panel masks unused words.
+The original stable magnitude ordering and tie break by mechanism ID apply.
+
+For 1,025 through 4,096 detectors, the short panel covers 1,024 columns.
+The leading pivot can consume a second published pivot when its bit
+survives the first elimination. At 65,536 or more detector rows across
+the batch, two warps share each block to release scratch earlier.
+
+For 512 through 4,096 detectors on that route, `detector_solve_packed`
+computes intra-panel dependencies in parallel and reuses the completed
+elimination workspace for the metadata. The backsolve prefetches four
+16-pivot panels at a time and applies their residual updates in order.
+Other supported shapes retain their previous backsolve. Older shared
+libraries fall back to the original symbol until rebuilt.
+
+Build in the actual imported package directory. For an A800 with CUDA
+and the embedded stabilizer profile installed, run from the checkout:
+
+```sh
+base=flagquantum/qec/decoders
+nvcc -std=c++17 -arch=sm_80 -O3 --shared -Xcompiler -fPIC "$base/csrc/osd_cuda.cu" -o "$base/_osd_kernels.so"
+nm -D "$base/_osd_kernels.so" | grep detector_solve_packed
+python -m pytest -q tests/qec/test_cuda_osd.py
+```

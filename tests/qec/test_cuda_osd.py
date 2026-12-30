@@ -244,3 +244,159 @@ def test_single_order_rejects_unsupported_input_and_old_library(
     monkeypatch.setattr(gpu, "_library", object)
     with pytest.raises(CapabilityError, match="rebuild"):
         gpu._single_order(row[:, :1], False)
+
+
+@cuda
+@pytest.mark.parametrize("d", [512, 513, 1025, 4096])
+@pytest.mark.parametrize("order", ["most_reliable_first", "least_reliable_first"])
+def test_dense_steps_match_column_oracle(
+    d: int, order: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Ties force stable ordering. Repeated columns push pivots past the
+    # first and second panels. The last detector is intentionally deficient.
+    cols = [DemError(0.1, (0, 1, 2, 3))] * 16384
+    cols.extend(DemError(0.1, (k, k + 1)) for k in range(0, d - 2, 2))
+    cols.extend(DemError(0.1, (k,)) for k in range(d - 1))
+    model = DetectorErrorModel(d, 1, tuple(cols))
+    plan = bp.prepare_bp(model, kernel="native", device="cuda", osd_order=order)
+    lib = gpu._library()
+    solve_packed = lib.detector_solve_packed
+    called = []
+
+    def traced(*args):
+        called.append(True)
+        return solve_packed(*args)
+
+    monkeypatch.setattr(lib, "detector_solve_packed", traced)
+    rows = torch.zeros((4, d), dtype=torch.bool, device="cuda")
+    rows[0, 0:-1:5] = True
+    rows[1, d - 2] = True
+    rows[2, -1] = True
+    post = torch.ones((4, len(cols)), dtype=torch.float64, device="cuda")
+    post[0, 5] = -1
+    post[1, ::19] = -1
+    post[3, 1] = float("inf")
+    choices, status = gpu.solve(plan, rows, post)
+    assert called and status.tolist() == [0, 0, 2, 1]
+    for i in (0, 1):
+        mask = sum(1 << k for k in rows[i].nonzero().flatten().tolist())
+        expected = bp._column_osd(plan._graph, mask, post[i].tolist(), order)
+        assert choices[i].nonzero().flatten().tolist() == [
+            k for k in range(len(cols)) if expected >> k & 1
+        ]
+
+
+@cuda
+def test_packed_pivot_bit_boundaries() -> None:
+    # Multiple nonzero words in the same lane, competing rows, and a final
+    # single-bit panel. Each duplicate cancels once its pivot is consumed.
+    d = 513
+    cols = [DemError(0.1, (0,))] * 16385
+    for k, pos in enumerate((31, 32, 1023, 1024, 2048, 7168, 8191, 8192, 16384)):
+        cols[pos] = DemError(0.1, (k, k + 1))
+    model = DetectorErrorModel(d, 1, tuple(cols))
+    order = "most_reliable_first"
+    plan = bp.prepare_bp(model, kernel="native", device="cuda", osd_order=order)
+    rows = torch.zeros((10, d), dtype=torch.bool, device="cuda")
+    rows[:, :10] = torch.eye(10, dtype=torch.bool, device="cuda")
+    post = torch.ones((10, len(cols)), dtype=torch.float64, device="cuda")
+    choices, status = gpu.solve(plan, rows, post)
+    assert status.tolist() == [0] * 10
+    for i in range(10):
+        expected = bp._column_osd(plan._graph, 1 << i, post[i].tolist(), order)
+        assert choices[i].nonzero().flatten().tolist() == [
+            k for k in range(len(cols)) if expected >> k & 1
+        ]
+
+
+@cuda
+@pytest.mark.parametrize("d", [1024, 1025, 2049, 3073, 4095, 4096, 4097])
+def test_detector_combination_crosses_panels(d: int) -> None:
+    # Link distant detector words. Only the last panel has a singleton,
+    # so the remaining equation must survive two panel transitions.
+    nodes = list(range(0, d - 1, 1024)) + [d - 1]
+    links = [DemError(0.1, (a, b)) for a, b in zip(nodes[:-1], nodes[1:], strict=True)]
+    cols = links + [links[0]] * (16384 - len(links)) + [DemError(0.1, (nodes[-1],))]
+    plan = bp.prepare_bp(
+        DetectorErrorModel(d, 1, tuple(cols)),
+        kernel="native",
+        device="cuda",
+        osd_order="most_reliable_first",
+    )
+    rows = torch.zeros((len(nodes), d), dtype=torch.bool, device="cuda")
+    rows[:, nodes] = torch.eye(len(nodes), dtype=torch.bool, device="cuda")
+    post = torch.ones((len(nodes), len(cols)), dtype=torch.float64, device="cuda")
+    choices, status = gpu.solve(plan, rows, post)
+    assert status.tolist() == [0] * len(nodes)
+    for i, choice in enumerate(choices):
+        # DEM canonicalization can reorder duplicate columns.
+        expected = bp._column_osd(
+            plan._graph, 1 << nodes[i], post[i].tolist(), "most_reliable_first"
+        )
+        assert choice.nonzero().flatten().tolist() == [
+            k for k in range(len(cols)) if expected >> k & 1
+        ]
+
+
+@cuda
+@pytest.mark.parametrize("order", ["most_reliable_first", "least_reliable_first"])
+def test_overlapping_pivots_match_column_oracle(order: str) -> None:
+    # Overlapping supports allow a pivot to cancel another candidate bit.
+    # Singleton columns ensure every syndrome has an exact solution.
+    d = 1089
+    cols = [DemError(0.1, (k,)) for k in range(d)]
+    for offset in (1, 7, 31, 32, 65, 127, 256, 512):
+        for k in range(d):
+            support = tuple(sorted((k, (k + offset) % d, (k + 2 * offset) % d)))
+            cols.append(DemError(0.1, support))
+    plan = bp.prepare_bp(
+        DetectorErrorModel(d, 1, tuple(cols)),
+        kernel="native",
+        device="cuda",
+        osd_order=order,
+    )
+    rng = torch.Generator().manual_seed(813)
+    rows = torch.randint(2, (4, d), generator=rng, dtype=torch.bool)
+    post = torch.randint(-5, 6, (4, len(cols)), generator=rng, dtype=torch.float64)
+    choices, status = gpu.solve(plan, rows.cuda(), post.cuda())
+    assert status.tolist() == [0] * len(rows)
+    for i, choice in enumerate(choices):
+        syndrome = sum(1 << k for k in rows[i].nonzero().flatten().tolist())
+        expected = bp._column_osd(plan._graph, syndrome, post[i].tolist(), order)
+        assert choice.nonzero().flatten().tolist() == [
+            k for k in range(len(cols)) if expected >> k & 1
+        ]
+
+
+def test_panel_width_without_current_library(monkeypatch: pytest.MonkeyPatch) -> None:
+    def missing() -> None:
+        raise CapabilityError("no optional CUDA library")
+
+    monkeypatch.setattr(gpu, "_library", missing)
+    assert gpu._panel_words(1025, 8193, True) == 256
+    monkeypatch.setattr(gpu, "_library", object)
+    assert gpu._panel_words(1025, 8193, True) == 256
+    assert gpu._panel_words(1025, 33, True) == 2
+
+
+@cuda
+@pytest.mark.parametrize("d,width", [(1024, 256), (1025, 32), (4096, 32), (4097, 256)])
+def test_resident_budget_boundaries(d: int, width: int) -> None:
+    from flagquantum.qec.execution._resident_bp import _resident_osd_rows
+
+    m = 8193
+    model = DetectorErrorModel(d, 0, tuple(DemError(0.1, (k % d,)) for k in range(m)))
+    plan = bp.prepare_bp(model, device="cuda", kernel="native", fuse_checks=True)
+    solver = 64 * m + 4 * d * ((d + 31) // 32 + width)
+    assert plan.cuda_osd_bytes == plan.workspace_per_row + solver
+    assert _resident_osd_rows(plan, 256 << 20) == min(
+        plan.chunk_rows, plan.cuda_osd_rows
+    )
+    fast = bp._wide_plan(plan)
+    if d > 4096 or fast._ordered_edges is None:
+        assert _resident_osd_rows(fast, 256 << 20) == plan.cuda_osd_rows
+        return
+    cost = 128 + 32 * (m + d) + solver
+    assert _resident_osd_rows(fast, 3 * cost - 1) == 2
+    assert _resident_osd_rows(fast, 3 * cost) == 3
+    assert _resident_osd_rows(fast, 70000 * cost) == 65535

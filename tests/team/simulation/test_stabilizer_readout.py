@@ -74,6 +74,8 @@ _GATE_CALLS: dict[str, tuple[object, ...]] = {
     "cy": ("cy", 0, 1),
     "cz": ("cz", 0, 1),
     "swap": ("swap", 0, 1),
+    "iswap": ("iswap", 0, 1),
+    "iswapdg": ("iswapdg", 0, 1),
 }
 
 # The dense reference is built through the public dense path, which is

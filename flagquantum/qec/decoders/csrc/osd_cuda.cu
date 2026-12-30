@@ -11,6 +11,9 @@ constexpr int threads = 256;
 // Cache one aligned panel per row. Once published, the pivot and all
 // consumers at its rank necessarily refer to the same panel.
 constexpr int panel = 256;
+constexpr int short_panel = 32;  // One word per lane for register-resident rows.
+constexpr bool short_row(int d) { return d > 1024 && d <= 4096; }
+
 __global__ void pack(unsigned *tiles, const int64_t *rank, const int64_t *vars,
                      const int64_t *checks, int edges, int d, int m, int stride) {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
@@ -41,7 +44,17 @@ __global__ void reorder(Descriptor *packed, const int64_t *order, const int *col
     }
 }
 
-template<bool fast, class Descriptor = Packed>
+__device__ __forceinline__ unsigned packed_parity(Packed x, const unsigned *v) {
+    unsigned parity = 0;
+    #pragma unroll
+    for (int a = 0; a < 4; ++a) {
+        unsigned index = (x >> (16 * a)) & 65535u;
+        parity ^= v[index / 32] >> (index % 32);
+    }
+    return parity & 1;
+}
+
+template<bool fast, class Descriptor = Packed, int groups = 0>
 __global__ void eliminate(unsigned *matrix, int *owners, int *leads,
                           unsigned *tiles, const int64_t *order, const Descriptor *packed,
                           const int *columns, const int *starts, int d, int m, int w, int stride) {
@@ -58,45 +71,172 @@ __global__ void eliminate(unsigned *matrix, int *owners, int *leads,
     extern __shared__ unsigned scratch[];
     unsigned *v = scratch + (threadIdx.x / 32) * (w + 1);
     if (!lane) v[w] = 0;
-    for (int i = lane; i < w; i += 32) v[i] = (i == row / 32) ? 1u << (row % 32) : 0;
+    // Keep short detector combinations in registers, scattering to shared
+    // memory only when a later panel needs random access to detector bits.
+    static_assert(!groups || (fast && sizeof(Descriptor) == sizeof(Packed)));
+    unsigned combination[groups ? groups : 1];
+    if constexpr (groups) {
+        #pragma unroll
+        for (int a = 0; a < groups; ++a)
+            combination[a] = (32 * a + lane == row / 32) ? 1u << (row % 32) : 0;
+    } else {
+        for (int i = lane; i < w; i += 32) v[i] = (i == row / 32) ? 1u << (row % 32) : 0;
+    }
+    constexpr int slots = (groups ? short_panel : panel) / 32;
+    static_assert(panel % 32 == 0 && short_panel % 32 == 0);
+    unsigned words[slots];
     int base = 0;
     for (int start = 0; start < m; start += stride * 32) {
         __syncwarp();
         if (start) {
-            // Reconstruct just this panel as the product of the detector
-            // combination and the corresponding sparse columns.
-            for (int j = 0; j < stride && start + j * 32 < m; j += 8) {
-                unsigned result = 0;
+            if constexpr (groups) {
                 #pragma unroll
-                for (int u = 0; u < 8; ++u) {
-                    int k = start + (j + u) * 32 + lane;
-                    unsigned parity = 0;
-                    if (k < m) {
-                        if constexpr (sizeof(Descriptor) == 16) {
-                            uint4 x = packed[k];
-                            parity = (v[x.x / 32] >> (x.x % 32)) ^ (v[x.y / 32] >> (x.y % 32))
-                                   ^ (v[x.z / 32] >> (x.z % 32)) ^ (v[x.w / 32] >> (x.w % 32));
-                        } else if (fast) {
-                            Packed x = packed[k];
-                            #pragma unroll
-                            for (int a = 0; a < 4; ++a) {
-                                unsigned index = (x >> (16 * a)) & 65535u;
-                                parity ^= v[index / 32] >> (index % 32);
-                            }
-                        } else {
-                            int col = order[k];
-                            for (int a = starts[col]; a < starts[col + 1]; ++a) {
-                                int x = columns[a];
-                                parity ^= v[x / 32] >> (x % 32);
+                for (int a = 0; a < groups; ++a)
+                    if (32 * a + lane < w) v[32 * a + lane] = combination[a];
+                __syncwarp();
+                // A ballot forms one word. Keep it in the owning lane
+                // instead of writing and reloading an unpublished panel.
+                #pragma unroll
+                for (int a = 0; a < slots; ++a) {
+                    unsigned result = 0;
+                    #pragma unroll 8
+                    for (int u = 0; u < 32; ++u) {
+                        int k = start + (a * 32 + u) * 32 + lane;
+                        unsigned parity = k < m ? packed_parity(packed[k], v) : 0;
+                        unsigned bits = __ballot_sync(full, parity);
+                        if (lane == u) result = bits;
+                    }
+                    words[a] = result;
+                }
+            } else {
+                for (int j = 0; j < stride && start + j * 32 < m; j += 8) {
+                    unsigned result = 0;
+                    #pragma unroll
+                    for (int u = 0; u < 8; ++u) {
+                        int k = start + (j + u) * 32 + lane;
+                        unsigned parity = 0;
+                        if (k < m) {
+                            if constexpr (sizeof(Descriptor) == 16) {
+                                uint4 x = packed[k];
+                                parity = (v[x.x / 32] >> (x.x % 32)) ^ (v[x.y / 32] >> (x.y % 32))
+                                       ^ (v[x.z / 32] >> (x.z % 32)) ^ (v[x.w / 32] >> (x.w % 32));
+                            } else if (fast) {
+                                parity = packed_parity(packed[k], v);
+                            } else {
+                                int col = order[k];
+                                for (int a = starts[col]; a < starts[col + 1]; ++a) {
+                                    int x = columns[a];
+                                    parity ^= v[x / 32] >> (x % 32);
+                                }
                             }
                         }
+                        unsigned bits = __ballot_sync(full, parity & 1);
+                        if (lane == u) result = bits;
                     }
-                    unsigned bits = __ballot_sync(full, parity & 1);
-                    if (lane == u) result = bits;
+                    if (lane < 8) tile[j + lane] = result;
                 }
-                if (lane < 8) tile[j + lane] = result;
             }
             __syncwarp();
+        }
+        if constexpr (fast && sizeof(Descriptor) == sizeof(Packed)) {
+            // Only candidate pivots publish their panel. The last panel
+            // can be incomplete.
+            if (!groups || !start) {
+                #pragma unroll
+                for (int a = 0; a < slots; ++a) {
+                    int j = a * 32 + lane;
+                    words[a] = start + j * 32 < m ? tile[j] : 0;
+                }
+            }
+            while (true) {
+                // Find the earliest word locally before reducing bit offsets.
+                // An empty lane has group == slots and __clz(0) == 32,
+                // so its offset is beyond the panel even in lane zero.
+                unsigned word = 0;
+                int group = slots;
+                #pragma unroll
+                for (int a = slots - 1; a >= 0; --a) {
+                    if (words[a]) {
+                        word = words[a];
+                        group = a;
+                    }
+                }
+                int first = (group * 32 + lane) * 32 + __clz(__brev(word));
+                int bit = __reduce_min_sync(full, first);
+                if (bit >= slots * 1024) break;
+                int col = start + bit;
+                cuda::atomic_ref<int, cuda::thread_scope_device> slot(owners[col]);
+                int owner = -1;
+                // Look ahead to a set bit in another lane. Only the leading
+                // column may claim a pivot. The second must already be owned.
+                int second = slots * 1024;
+                int other = -1;
+                if constexpr (groups) {
+                    second = __reduce_min_sync(full, first == bit ? slots * 1024 : first);
+                    if (lane < 2 && (!lane || second < slots * 1024)) {
+                        int k = start + (lane ? second : bit);
+                        cuda::atomic_ref<int, cuda::thread_scope_device> pick(owners[k]);
+                        owner = pick.load(cuda::memory_order_acquire);
+                    }
+                    other = __shfl_sync(full, owner, 1);
+                } else if (!lane) {
+                    owner = slot.load(cuda::memory_order_acquire);
+                }
+                owner = __shfl_sync(full, owner, 0);
+                if (owner == -1) {
+                    if constexpr (groups) {
+                        #pragma unroll
+                        for (int a = 0; a < groups; ++a)
+                            if (32 * a + lane < w) dst[32 * a + lane] = combination[a];
+                    } else {
+                        for (int i = lane; i < w; i += 32) dst[i] = v[i];
+                    }
+                    #pragma unroll
+                    for (int a = 0; a < slots; ++a) tile[a * 32 + lane] = words[a];
+                    __syncwarp();
+                    if (!lane) slot.compare_exchange_strong(owner, row, cuda::memory_order_acq_rel);
+                    owner = __shfl_sync(full, owner, 0);
+                }
+                __syncwarp();
+                if (owner == -1) {
+                    if (!lane) leads[size_t(blockIdx.y) * d + row] = col;
+                    return;
+                }
+                const unsigned *src = tiles + size_t(owner) * stride;
+                if constexpr (groups) {
+                    const unsigned *pivot = matrix + size_t(owner) * w;
+                    if (other >= 0) {
+                        const unsigned *extra = tiles + size_t(other) * stride;
+                        const unsigned *more = matrix + size_t(other) * w;
+                        // If the first XOR already clears the second bit,
+                        // suppress its row. A later pivot cannot alter any
+                        // earlier column, even if an intervening bit appears.
+                        unsigned mask = ((src[second / 32] >> (second % 32)) & 1) - 1u;
+                        #pragma unroll
+                        for (int a = 0; a < slots; ++a) {
+                            int i = a * 32 + lane;
+                            words[a] ^= src[i] ^ (extra[i] & mask);
+                        }
+                        #pragma unroll
+                        for (int a = 0; a < groups; ++a) {
+                            int i = a * 32 + lane;
+                            if (i < w) combination[a] ^= pivot[i] ^ (more[i] & mask);
+                        }
+                        continue;
+                    }
+                }
+                #pragma unroll
+                for (int a = 0; a < slots; ++a) words[a] ^= src[a * 32 + lane];
+                if constexpr (groups) {
+                    const unsigned *pivot = matrix + size_t(owner) * w;
+                    #pragma unroll
+                    for (int a = 0; a < groups; ++a)
+                        if (32 * a + lane < w) combination[a] ^= pivot[32 * a + lane];
+                } else {
+                    for (int i = lane; i < w; i += 32) v[i] ^= matrix[size_t(owner) * w + i];
+                }
+            }
+            continue;
         }
         base = 0;
         while (base < stride && start + base * 32 < m) {
@@ -515,10 +655,137 @@ __global__ void solve_panel(const unsigned *matrix, const int *owners, const int
         __syncthreads();
     }
 }
+// The active panel is no longer needed after elimination. Reuse its
+// allocation for the pivot metadata, including the intra-panel dependency
+// mask. Unlike the residual, these masks are independent of earlier solves.
+struct alignas(16) DenseStep {
+    int owner;
+    int variable;
+    unsigned mask;
+    unsigned reserved;
+    Packed detectors;
+};
+
+__global__ void dense_steps(DenseStep *steps, const unsigned *matrix, const int *owners,
+                            const int *pivots, const int64_t *order, const Packed *packed,
+                            int d, int m, int w) {
+    int i = (blockIdx.x * blockDim.x + threadIdx.x) / 32;
+    int lane = threadIdx.x % 32;
+    if (i >= d) return;
+    size_t shot = blockIdx.y;
+    pivots += shot * d;
+    int k = pivots[i];
+    if (k < 0) {
+        if (!lane) steps[shot * d + i] = {-1, -1, 0, 0, 0};
+        return;
+    }
+    size_t pos = shot * m + k;
+    int owner = owners[pos];
+    const unsigned *row = matrix + (shot * d + owner) * w;
+    unsigned bit = 0;
+    int offset = i % tile_rows;
+    if (lane < offset) {
+        Packed c = packed[shot * m + pivots[i - offset + lane]];
+        #pragma unroll
+        for (int j = 0; j < 4; ++j) {
+            unsigned id = (c >> (16 * j)) & 65535u;
+            if (id < unsigned(d)) bit ^= row[id / 32] >> (id % 32);
+        }
+    }
+    unsigned mask = __ballot_sync(full, bit & 1);
+    if (!lane) steps[shot * d + i] = {owner, int(order[pos]), mask, 0, packed[pos]};
+}
+
+__global__ void dense_apply(const DenseStep *steps, const unsigned *matrix,
+                            const bool *rhs, bool *hard, int d, int m, int w) {
+    int t = threadIdx.x, warp = t / 32, lane = t % 32;
+    size_t shot = blockIdx.x;
+    steps += shot * d;
+    matrix += shot * d * w;
+    rhs += shot * d;
+    hard += shot * m;
+    extern __shared__ unsigned residual[];
+    __shared__ unsigned equations[tile_rows], correction;
+    for (int i = t; i < w * 32; i += blockDim.x) {
+        unsigned word = __ballot_sync(full, i < d && rhs[i]);
+        if (!lane) residual[i / 32] = word;
+    }
+    __syncthreads();
+    // Prefetch a group of panels before consuming the dependent residual.
+    constexpr int ahead = 4;
+    for (int first = 0; first < d; first += tile_rows * ahead) {
+        DenseStep data[ahead];
+        unsigned values[ahead][4];
+        #pragma unroll
+        for (int a = 0; a < ahead; ++a) {
+            int i = first + a * tile_rows + warp;
+            data[a] = i < d ? steps[i] : DenseStep{-1, -1, 0, 0, 0};
+        }
+        #pragma unroll
+        for (int a = 0; a < ahead; ++a) {
+            #pragma unroll
+            for (int j = 0; j < 4; ++j) {
+                int k = lane + j * 32;
+                values[a][j] = data[a].owner >= 0 && k < w
+                    ? matrix[size_t(data[a].owner) * w + k] : 0;
+            }
+        }
+        #pragma unroll
+        for (int a = 0; a < ahead; ++a) {
+            if (first + a * tile_rows >= d) break;
+            DenseStep s = data[a];
+            unsigned parity = 0;
+            #pragma unroll
+            for (int j = 0; j < 4; ++j) {
+                int k = lane + j * 32;
+                if (k < w) parity ^= values[a][j] & residual[k];
+            }
+            unsigned sum = __reduce_xor_sync(full, parity);
+            if (!lane) equations[warp] = s.mask | ((__popc(sum) & 1u) << tile_rows);
+            __syncthreads();
+            if (!t) {
+                unsigned bits = 1u << tile_rows;
+                #pragma unroll
+                for (int j = 0; j < tile_rows; ++j)
+                    bits |= (__popc(equations[j] & bits) & 1u) << j;
+                correction = bits;
+            }
+            __syncthreads();
+            if (s.owner >= 0 && (correction & (1u << warp))) {
+                if (!lane) hard[s.variable] ^= true;
+                if (lane < 4) {
+                    unsigned id = (s.detectors >> (16 * lane)) & 65535u;
+                    if (id < unsigned(d)) atomicXor(residual + id / 32, 1u << (id % 32));
+                }
+            }
+            __syncthreads();
+        }
+    }
+}
 }  // namespace
+
+extern "C" int detector_solve_packed(cudaStream_t stream, int b, int d, int m,
+                                     const unsigned *matrix, const int *owners,
+                                     const int *pivots, const int64_t *order,
+                                     const Packed *packed, void *storage,
+                                     const bool *rhs, bool *hard) {
+    if (d < 512 || d > 4096 || m <= 8192) return cudaErrorInvalidValue;
+    auto *scratch = static_cast<DenseStep *>(storage);
+    int w = (d + 31) / 32;
+    dense_steps<<<dim3((d + 7) / 8, b), 256, 0, stream>>>(
+        scratch, matrix, owners, pivots, order, packed, d, m, w);
+    dense_apply<<<b, tile_rows * 32, w * 4, stream>>>(scratch, matrix, rhs, hard, d, m, w);
+    return cudaGetLastError();
+}
 
 // Capability marker prevents old binaries from truncating 32-bit indices.
 extern "C" int detector_wide_four() { return 1; }
+
+// Older callers can still supply the original full-width allocation.
+extern "C" int detector_packed_panel_words(int d) {
+    static_assert(short_panel * sizeof(unsigned) >= sizeof(DenseStep));
+    return short_row(d) ? short_panel : panel;
+}
 
 extern "C" int detector_forward(cudaStream_t stream, int b, int d, int m, int edges,
                                unsigned *matrix, int *owners, int *leads, const int64_t *rank,
@@ -528,10 +795,16 @@ extern "C" int detector_forward(cudaStream_t stream, int b, int d, int m, int ed
     int w = (d + 31) / 32;
     int stride = min(panel, (m + 31) / 32);
     int warps = min(8, 12288 / (w + 1));
-    if (!warps) return cudaErrorInvalidConfiguration;
+    if (!warps || (packed && stride != panel)) return cudaErrorInvalidConfiguration;
     // At large widths a slow row pins the scratch of every warp in its
     // block. Release each row independently when its pivot is published.
     if (d >= 32768) warps = 1;
+    if (packed && short_row(d)) {
+        stride = short_panel;
+        // Large batches already supply enough independent warps. Smaller
+        // blocks release scratch earlier when only a few long rows remain.
+        if (size_t(b) * d >= 65536) warps = 2;
+    }
     if (edges) pack<<<dim3((edges + 255) / 256, b), 256, 0, stream>>>(
             tiles, rank, vars, checks, edges, d, m, stride);
     dim3 grid((d + warps - 1) / warps, b);
@@ -543,8 +816,13 @@ extern "C" int detector_forward(cudaStream_t stream, int b, int d, int m, int ed
             matrix, owners, leads, tiles, order, wide, columns, starts, d, m, w, stride);
     } else if (packed) {
         reorder<<<dim3((m + 255) / 256, b), 256, 0, stream>>>(packed, order, columns, starts, d, m);
-        eliminate<true><<<grid, warps * 32, bytes, stream>>>(
-            matrix, owners, leads, tiles, order, packed, columns, starts, d, m, w, stride);
+        if (short_row(d)) {
+            eliminate<true, Packed, 4><<<grid, warps * 32, bytes, stream>>>(
+                matrix, owners, leads, tiles, order, packed, columns, starts, d, m, w, stride);
+        } else {
+            eliminate<true><<<grid, warps * 32, bytes, stream>>>(
+                matrix, owners, leads, tiles, order, packed, columns, starts, d, m, w, stride);
+        }
     } else {
         eliminate<false><<<grid, warps * 32, bytes, stream>>>(
             matrix, owners, leads, tiles, order, static_cast<const Packed *>(nullptr), columns, starts, d, m, w, stride);
