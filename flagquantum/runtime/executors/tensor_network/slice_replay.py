@@ -45,7 +45,9 @@ from .finite_checks import _count_nonfinite_tensors
 from .matrix_replay import (
     MatrixBatch,
     execute_matrix_batches,
+    forward_matrix_batches,
     plan_matrix_batches,
+    shared_matrix_batches,
     split_large_matrix_batches,
 )
 from .reverse_dag import (
@@ -122,6 +124,7 @@ class _Snapshot:
     sums: _StageSums | None = None
 
     batches: tuple[MatrixBatch, ...] = ()
+    shared_batches: tuple[MatrixBatch, ...] = ()
 
     def _execution_order(self, reverse: DistributedTNReverseDAG) -> tuple[str, ...]:
         if self.batches:
@@ -267,12 +270,25 @@ class _Snapshot:
                     tape.pop(b),
                 )
 
-        for record in reversed(reverse.records):
-            if all(k in shared for k in record.input_value_ids):
-                fixed.append(record)
-                forward(record, shared)
-            else:
-                varying.append(record)
+        if self.shared_batches:
+            common = {
+                pair.record.output_value_id
+                for batch in self.shared_batches
+                for pair in batch.pairs
+            }
+            varying = [
+                op
+                for op in reversed(reverse.records)
+                if op.output_value_id not in common
+            ]
+            pullback = forward_matrix_batches(self.shared_batches, shared)
+        else:
+            for record in reversed(reverse.records):
+                if all(k in shared for k in record.input_value_ids):
+                    fixed.append(record)
+                    forward(record, shared)
+                else:
+                    varying.append(record)
         # The contraction tree has a single consumer per edge. Only the
         # roots crossing into a varying branch need a summed cotangent.
         boundary = tuple(k for op in varying for k in op.input_value_ids if k in shared)
@@ -296,7 +312,10 @@ class _Snapshot:
                 seed = grads.pop(key)
                 seeds[key] = seeds[key] + seed if key in seeds else seed
             results.append((value, grads))
-        backward(fixed, shared, seeds)
+        if self.shared_batches:
+            pullback(seeds)
+        else:
+            backward(fixed, shared, seeds)
         # Identical slices of a leaf refer to the same source tensor. Route
         # the sum through its first view and zero the duplicate VJP slots.
         zero_row = self.inputs(torch.zeros_like(rows[0]))
@@ -647,6 +666,14 @@ def _capture_slice(
     if stream_shared:
         width = group_width
         capture_rows = packed
+        if (
+            len(dag.operations) >= 1024
+            and not torch.are_deterministic_algorithms_enabled()
+        ):
+            fixed = shared_matrix_batches(
+                plan_matrix_batches(dag, reverse), shared_inputs
+            )
+            snapshot = replace(snapshot, shared_batches=fixed)
     large_single = (
         bounded_rows
         and len(packed) == 1

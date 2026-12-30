@@ -1078,7 +1078,15 @@ def test_large_row_needs_single_buffer_and_free_memory(
 
 
 @pytest.mark.parametrize("width", [2, 4])
-def test_stream_shared_tree_matches_summed_leaf_pullback(width: int) -> None:
+@pytest.mark.parametrize("batch_shared", [False, True])
+def test_stream_shared_tree_matches_summed_leaf_pullback(
+    width: int, batch_shared: bool
+) -> None:
+    from flagquantum.runtime.executors.tensor_network.matrix_replay import (
+        plan_matrix_batches,
+        shared_matrix_batches,
+    )
+
     circuit = fq.Circuit(5, device="cpu", dtype=torch.complex128)
     for _ in range(3):
         for i in range(5):
@@ -1102,7 +1110,14 @@ def test_stream_shared_tree_matches_summed_leaf_pullback(width: int) -> None:
         tuple(n.tensor.shape for n in nodes),
         torch.Size(dag.values[-1].shape),
         shared_inputs=shared,
+        shared_batches=(
+            shared_matrix_batches(plan_matrix_batches(dag, reverse), shared)
+            if batch_shared
+            else ()
+        ),
     )
+    if batch_shared:
+        assert any(len(batch.pairs) > 1 for batch in snapshot.shared_batches)
     assert 0 < len(shared) < len(keys)
     for scale in (1.0, 0.98):
         packed = torch.stack(rows) * scale
@@ -1220,6 +1235,22 @@ def test_large_rows_use_one_capture_buffer(
     entry = replay._capture_slice(dag, reverse, (), (), rows, frozenset())
     assert entry is not None and entry.buffer.shape == (1, 8)
     assert planner.call_count == int(count == 1)
+    if count == 2:
+        monkeypatch.setattr(replay, "_reuse_streamed_tree", lambda *_: True)
+        monkeypatch.setattr(
+            replay._Snapshot,
+            "execute_shared",
+            lambda self, dag, reverse, rows: rows.clone(),
+        )
+        shared = frozenset(("input:0",))
+        entry = replay._capture_slice(dag, reverse, (), (), rows, shared)
+        assert entry is not None and entry.buffer.shape == rows.shape
+        planner.assert_called_once_with(dag, reverse)
+        planner.reset_mock()
+        monkeypatch.setattr(torch, "are_deterministic_algorithms_enabled", lambda: True)
+        entry = replay._capture_slice(dag, reverse, (), (), rows, shared)
+        assert entry is not None and not entry.snapshot.shared_batches
+        planner.assert_not_called()
     free -= 1
     assert replay._capture_slice(dag, reverse, (), (), rows, frozenset()) is None
 
