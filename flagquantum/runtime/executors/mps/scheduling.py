@@ -96,6 +96,22 @@ def _full_rotation_sweeps(cuts: list[tuple[int, int]] | None, sites: int) -> boo
     return True
 
 
+def _dense_projection_span(
+    sites: int, ranks: int, cap: int | None, names: set[str], backend: str
+) -> tuple[int, int] | None:
+    """Find the two extremes of a short run of potentially binding cuts."""
+    if (
+        ranks not in (1, 2)
+        or cap not in (128, 256, 512, 1024)
+        or backend not in ("gloo", "nccl")
+        or not names.intersection(("rx", "ry"))
+    ):
+        return None
+    edge = cap.bit_length() - 1
+    last = sites - edge - 2
+    return (edge, last) if 1 <= last - edge <= 6 else None
+
+
 def _center_projection_policy(
     cuts: list[tuple[int, int]] | None,
     ownership: tuple[tuple[int, ...], ...],

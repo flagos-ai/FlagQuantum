@@ -29,14 +29,13 @@ def compare(device):
     rank, world = dist.get_rank(), dist.get_world_size()
     single = dist.new_group([0])
     gpu = device.type == "cuda"
-    original = fw._center_projection_policy
-    plan = fw._ordered_plan
+    original = fw._dense_projection_span
 
-    def square(*args):
-        return True, False
+    def off(*args):
+        return None
 
-    def fixed(*args, **kwargs):
-        return {}, None, ()
+    def gauges(*args):
+        return (-1, -1)
 
     modes = ("one", "old", "half", "new")
     for n, depth, cap, order in [
@@ -48,7 +47,10 @@ def compare(device):
         (20, 14, 256, "ascending"),
         (22, 14, 512, "ascending"),
         (24, 13, 256, "ascending"),
+        (23, 14, 1024, "ascending"),
     ]:
+        if not gpu and cap > 512:
+            continue
         circuit = Circuit(n, device=device, dtype=torch.complex64)
         rng = random.Random(407)
         for layer in range(depth):
@@ -68,10 +70,9 @@ def compare(device):
         stats = {}
         for i in range(6):
             for m in (modes if i % 2 == 0 else modes[::-1]):
-                fw._ordered_plan = plan if m == "old" else fixed
                 w = 1 if m == "one" else world
-                fw._center_projection_policy = (
-                    original if m in ("old", "half") else square
+                fw._dense_projection_span = {"old": off, "half": gauges}.get(
+                    m, original
                 )
                 dist.barrier()
                 if rank >= w:
@@ -163,8 +164,7 @@ def compare(device):
                 flush=True,
             )
         dist.barrier()
-    fw._ordered_plan = plan
-    fw._center_projection_policy = original
+    fw._dense_projection_span = original
     if not rank:
         dist.destroy_process_group(single)
 

@@ -182,6 +182,7 @@ class _TruncationSweep:
         self.first = self.last = 0
         self.identity = False
         self.parity: torch.Tensor | None = None
+        self.inward: tuple[int, int] | None = None
         self.square_gauges = False
         self.projecting = False
         self.bidirectional = False
@@ -252,6 +253,10 @@ class _TruncationSweep:
             and self.projecting
             and self.previous in (right, right + 1)
         )
+        # Leave the weights inside the active span. With two adjacent
+        # projections both orientations put the center on their common site.
+        if self.projecting and self.inward is not None and left in self.inward:
+            self.weights_left = left == self.inward[1]
         self.previous = left
         self.bonds[right] = min(self.cap, width)
         # At small caps the identity allocations offset the saved QR calls.
