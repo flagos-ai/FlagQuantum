@@ -630,6 +630,23 @@ def receive_cx(
     )
 
 
+def receive_split(
+    fn: ctypes.c_void_p,
+    staging: torch.Tensor,
+    region: torch.Tensor,
+    scalars: tuple[int, ...],
+) -> None:
+    """Consume one full half-wave, including its retained sector."""
+    _launch(
+        fn,
+        (staging, region),
+        scalars,
+        region.numel() // 512,
+        catalog.THREADS,
+        shared_bytes=0,
+    )
+
+
 def receive_joint(
     fn: ctypes.c_void_p,
     state: torch.Tensor,

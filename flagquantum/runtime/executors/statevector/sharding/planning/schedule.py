@@ -27,7 +27,12 @@ def factor_frontier(bits: Groups) -> _Frontier:
     """
     from flagquantum.simulation.statevector.triton.cut import _frontier, _Step
 
-    return _frontier(tuple(_Step(2, b, i, False) for i, b in enumerate(bits)))
+    graph = _frontier(tuple(_Step(2, b, i, False) for i, b in enumerate(bits)))
+    # All prefixes examine the same successors in critical-path order.
+    for children in graph.successors:
+        if len(children) > 1:
+            children.sort(key=graph.height.__getitem__, reverse=True)
+    return graph
 
 
 def fused_schedule(
@@ -281,22 +286,26 @@ def _connectors(
     choices: _Choices = {}
     for i in pairs:
         options = []
-        for child in sorted(graph.successors[i], key=lambda j: -graph.height[j]):
+        for child in graph.successors[i]:
             if len(bits[child]) != 2:
                 continue
             x, y = bits[child]
             a, b = owners.get(x), owners.get(y)
-            # An intervening gate can separate a ready owner from this child.
-            parents = [j for j in (a, b) if j is not None]
-            if (
-                a == b
-                or len(parents) != degree[child]
-                or any(child not in graph.successors[j] for j in parents)
-            ):
-                continue
-            wires = {x, y}
-            for j in parents:
-                wires.update(bits[j])
+            # The edge from i already accounts for one ready parent.
+            # The other qubit may be idle or blocked by an intervening gate.
+            other = b if a == i else a
+            if other is None:
+                if degree[child] != 1:
+                    continue
+                wires = {x, y, *bits[i]}
+            else:
+                if (
+                    other == i
+                    or degree[child] != 2
+                    or child not in graph.successors[other]
+                ):
+                    continue
+                wires = {*bits[i], *bits[other]}
             options.append(((a, b, child), wires))
         if options:
             choices[i] = options

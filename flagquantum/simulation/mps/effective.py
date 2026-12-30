@@ -140,3 +140,20 @@ def centered_dmrg_actions(
         return reference(x) - shift * x
 
     return apply, verify
+
+
+def two_site_diagonal(
+    environment: MPOEnvironment, start: int, *, centered: bool = False
+) -> torch.Tensor:
+    """Diagonal of the two-site operator without building its dense matrix."""
+    left, right = environment.outside(start, start + 2)
+    first, second = environment.cores[start : start + 2]
+    lhs = torch.einsum("ala,lmpp->apm", left[0], first)
+    rhs = torch.einsum("mrqq,brb->mqb", second, right[0])
+    diagonal = torch.einsum("apm,mqb->apqb", lhs, rhs).real.contiguous()
+    if centered:
+        if start:
+            diagonal -= left[0, 0, -1, 0].real
+        if start + 2 < len(environment.sites):
+            diagonal -= right[0, 0, 0, 0].real
+    return diagonal

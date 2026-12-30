@@ -158,15 +158,15 @@ def test_cut_reselection_restores_unsliced_bonds(
 
     specs = tuple((v.name, v.labels, tuple(v.tensor.shape)) for v in plan.nodes)
     path = updated.contraction_path
-    restored = training_cuts._restore_bonds(path, specs, plan.output_labels)
+    restored = training_rotations._restore_bonds(path, specs, plan.output_labels)
     assert len(restored) == len(path)
     assert set(updated.sliced_labels).issubset(
         {k for step in restored for k in step.left_labels + step.right_labels}
     )
     ambiguous = (specs[1], *specs[1:])
-    assert not training_cuts._restore_bonds(path, ambiguous, plan.output_labels)
+    assert not training_rotations._restore_bonds(path, ambiguous, plan.output_labels)
     stale = (replace(path[0], left="missing"), *path[1:])
-    assert not training_cuts._restore_bonds(stale, specs, plan.output_labels)
+    assert not training_rotations._restore_bonds(stale, specs, plan.output_labels)
 
 
 def test_unchanged_cut_preserves_existing_order(
@@ -248,6 +248,30 @@ def test_live_operands_reject_reused_or_unavailable_slots() -> None:
             live.merge(left, right)
     assert live.merge(3, 1) == 4
     assert live.pairs == [(2, 0), (1, 0)]
+
+
+def test_skipping_small_roots_preserves_seeded_rotations() -> None:
+    from flagquantum.runtime.executors.tensor_network.training_subtrees import (
+        anneal_tree,
+    )
+
+    # Small internal pairs consume a side-selection draw even though they
+    # cannot rotate. Closing the large bonds changes which roots are active.
+    masks = [3, 5, 6, 24, 40, 48, 255 << 6, 255 << 14, 255 << 6, 255 << 14]
+    small = [(0, 1), (3, 4), (10, 11), (2, 5), (12, 13)]
+    links = [(-1, -1)] * 10 + small + [(6, 7), (8, 9), (15, 14), (17, 16)]
+    for a, b in links[10:]:
+        masks.append(masks[a] ^ masks[b])
+
+    # Exact orders from the original per-visit rank checks.
+    for seed, expected in enumerate(
+        [
+            [(7, 9), (15, 17), (8, 6), (16, 14)],
+            [(17, 16), (8, 6), (7, 9), (15, 14)],
+        ]
+    ):
+        result = anneal_tree(links.copy(), masks.copy(), 10, seed)
+        assert result[10:] == small + expected
 
 
 def test_seeded_rotations_preserve_leaves_and_global_rng() -> None:

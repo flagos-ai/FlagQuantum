@@ -667,6 +667,7 @@ def test_replay_reconsiders_width_once_when_more_slices_become_local(
     from unittest.mock import Mock
 
     from flagquantum.runtime.executors.tensor_network import slice_replay
+    from flagquantum.runtime.executors.tensor_network.cpu_pair import _grid_three_m
 
     dag = Mock(identity="forward")
     reverse = Mock(identity="reverse")
@@ -698,6 +699,13 @@ def test_replay_reconsiders_width_once_when_more_slices_become_local(
         assert result[3] == (4 if admitted and count >= 4 else 1)
         torch.testing.assert_close(torch.stack(result[1]), rows[:count])
     assert capture.call_count == 2
+    # Grid captures can specialize the arithmetic. Never share the resulting
+    # graph with an unrestricted contraction even for identical DAG keys.
+    capture.side_effect = [entry(8, 1), entry(8, 1)]
+    for grid in (True, True, False):
+        context.run(_grid_three_m.set, grid)
+        context.run(slice_replay._run_packed, dag, reverse, (), (), rows)
+    assert capture.call_count == 4
 
 
 @pytest.mark.parametrize("dtype", [torch.float64, torch.complex128])
@@ -1078,7 +1086,15 @@ def test_large_row_needs_single_buffer_and_free_memory(
 
 
 @pytest.mark.parametrize("width", [2, 4])
-def test_stream_shared_tree_matches_summed_leaf_pullback(width: int) -> None:
+@pytest.mark.parametrize("batch_shared", [False, True])
+def test_stream_shared_tree_matches_summed_leaf_pullback(
+    width: int, batch_shared: bool
+) -> None:
+    from flagquantum.runtime.executors.tensor_network.matrix_replay import (
+        plan_matrix_batches,
+        shared_matrix_batches,
+    )
+
     circuit = fq.Circuit(5, device="cpu", dtype=torch.complex128)
     for _ in range(3):
         for i in range(5):
@@ -1102,7 +1118,14 @@ def test_stream_shared_tree_matches_summed_leaf_pullback(width: int) -> None:
         tuple(n.tensor.shape for n in nodes),
         torch.Size(dag.values[-1].shape),
         shared_inputs=shared,
+        shared_batches=(
+            shared_matrix_batches(plan_matrix_batches(dag, reverse), shared)
+            if batch_shared
+            else ()
+        ),
     )
+    if batch_shared:
+        assert any(len(batch.pairs) > 1 for batch in snapshot.shared_batches)
     assert 0 < len(shared) < len(keys)
     for scale in (1.0, 0.98):
         packed = torch.stack(rows) * scale
@@ -1186,8 +1209,10 @@ def test_chunked_replay_reduces_each_slice_once(
     assert replay._replay_chunked_slices(*args) is None
 
 
-def test_two_large_rows_share_one_capture_buffer(
+@pytest.mark.parametrize("count", [1, 2, 4, 8])
+def test_large_rows_use_one_capture_buffer(
     monkeypatch: pytest.MonkeyPatch,
+    count: int,
 ) -> None:
     from contextlib import nullcontext
     from unittest.mock import Mock
@@ -1195,10 +1220,12 @@ def test_two_large_rows_share_one_capture_buffer(
     from flagquantum.runtime.executors.tensor_network import slice_replay as replay
 
     dag = Mock(
-        identity="dag", values=[Mock(nbytes=replay._LARGE_ROW_LIMIT, shape=(8,))]
+        identity="dag",
+        operations=[None] * 1024,
+        values=[Mock(nbytes=replay._LARGE_ROW_LIMIT, shape=(8,))],
     )
     reverse = Mock(identity="reverse", records=[Mock()])
-    rows = torch.ones(2, 8, dtype=torch.complex128)
+    rows = torch.ones(count, 8, dtype=torch.complex128)
     free = 64 * 1024**3
     monkeypatch.setattr(replay, "cuda_free_bytes", lambda _: free)
     monkeypatch.setattr(replay, "cuda_warmup_stream", lambda _: nullcontext())
@@ -1210,10 +1237,52 @@ def test_two_large_rows_share_one_capture_buffer(
     monkeypatch.setattr(
         replay._Snapshot, "execute_rows", lambda self, dag, reverse, rows: rows.clone()
     )
+    monkeypatch.setattr(torch, "are_deterministic_algorithms_enabled", lambda: False)
+    planner = Mock(return_value=())
+    monkeypatch.setattr(replay, "plan_matrix_batches", planner)
     entry = replay._capture_slice(dag, reverse, (), (), rows, frozenset())
     assert entry is not None and entry.buffer.shape == (1, 8)
+    assert planner.call_count == int(count in (1, 2, 4))
+    planner.reset_mock()
+    if count == 2:
+        monkeypatch.setattr(replay, "_reuse_streamed_tree", lambda *_: True)
+        monkeypatch.setattr(
+            replay._Snapshot,
+            "execute_shared",
+            lambda self, dag, reverse, rows: rows.clone(),
+        )
+        shared = frozenset(("input:0",))
+        entry = replay._capture_slice(dag, reverse, (), (), rows, shared)
+        assert entry is not None and entry.buffer.shape == rows.shape
+        planner.assert_called_once_with(dag, reverse)
+        planner.reset_mock()
+        monkeypatch.setattr(torch, "are_deterministic_algorithms_enabled", lambda: True)
+        entry = replay._capture_slice(dag, reverse, (), (), rows, shared)
+        assert entry is not None and not entry.snapshot.shared_batches
+        planner.assert_not_called()
     free -= 1
     assert replay._capture_slice(dag, reverse, (), (), rows, frozenset()) is None
+
+
+def test_large_matrix_batches_preserve_pair_order_and_small_groups() -> None:
+    from unittest.mock import Mock
+
+    from flagquantum.runtime.executors.tensor_network.matrix_replay import (
+        MatrixBatch,
+        split_large_matrix_batches,
+    )
+
+    pairs = (Mock(), Mock())
+    small = MatrixBatch((1, 256, 256, 256), pairs)
+    for shape in ((1, 512, 256, 1), (1, 1, 512, 256), (2, 256, 1, 256)):
+        large = MatrixBatch(shape, pairs)
+        split = tuple(MatrixBatch(shape, (pair,)) for pair in pairs)
+        assert split_large_matrix_batches((small, large, small)) == (
+            small,
+            *split,
+            small,
+        )
+        assert split_large_matrix_batches(split) == split
 
 
 def test_only_private_replay_releases_consumed_operands() -> None:
@@ -1359,6 +1428,26 @@ def test_matrix_batches_selected_only_for_single_row_capture(
     for rows in (packed.expand(3, -1), packed.to(torch.complex64)):
         entry = replay._capture_slice(dag, reverse, keys, shapes, rows, frozenset())
         assert entry is not None and not entry.snapshot.batches
+    # Model a large tape on CPU. The number of local assignments can
+    # increase without widening the captured graph or its scratch storage.
+    with monkeypatch.context() as limits:
+        limits.setattr(replay, "_PACKED_TAPE_LIMIT", 1)
+        limits.setattr(replay, "_SMALL_TAPE_LIMIT", 1)
+        limits.setattr(replay, "cuda_graph_device", lambda *_: nullcontext())
+        limits.setattr(replay, "_replay_payload", lambda payload, _: payload)
+        graph = Mock()
+        graph.replay.side_effect = lambda upload: upload[1].clone()
+        capture_graph = Mock(return_value=graph)
+        limits.setattr(replay, "capture_cuda_graph", capture_graph)
+        context = copy_context()
+        context.run(replay._last.set, None)
+        for count in (2, 4, 4, 8):
+            rows = packed.expand(count, -1)
+            result = context.run(replay._run_packed, dag, reverse, keys, shapes, rows)
+            assert result is not None and result[3] == 1
+            assert bool(result[0].batches) == (count <= 4)
+            torch.testing.assert_close(torch.stack(result[1]), rows)
+        assert capture_graph.call_count == 3
     monkeypatch.setattr(torch, "are_deterministic_algorithms_enabled", lambda: True)
     entry = replay._capture_slice(dag, reverse, keys, shapes, packed, frozenset())
     assert entry is not None and not entry.snapshot.batches

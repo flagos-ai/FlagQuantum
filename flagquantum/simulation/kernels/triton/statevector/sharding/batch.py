@@ -34,6 +34,7 @@ class Batch:
         self.out_of_place = False
         self.valid = True
         self.half_prefix = 0
+        self.half_suffix = 0
 
     def launch_grid(self, kind: catalog.ArtifactKind, grid: int) -> int:
         """Only program zero owns the initial nonzero amplitude.
@@ -86,18 +87,16 @@ class Batch:
         # A tile grid enumerates the untouched axes in binary order.
         # If the high axis is absent, each half is an independent grid
         # with the same arguments except for the base pointer.
-        if (
-            self.half_prefix == len(self.commands)
-            and grid % 2 == 0
-            and (
-                kind.startswith(("shard-tile", "shard-bridge"))
-                or kind == "factor-bridge"
-            )
+        independent = False
+        if grid % 2 == 0 and (
+            kind.startswith(("shard-tile", "shard-bridge")) or kind == "factor-bridge"
         ):
             width = catalog._ARTIFACTS[kind][3]
             high = (scalars[2 + (width - 1) // 4] >> (5 * ((width - 1) % 4))) & 31
-            if high < tensors[0].numel().bit_length() - 2:
-                self.half_prefix += 1
+            independent = high < tensors[0].numel().bit_length() - 2
+        if independent and self.half_prefix == len(self.commands):
+            self.half_prefix += 1
+        self.half_suffix = self.half_suffix + 1 if independent else 0
         threads = catalog._ARTIFACTS[kind][2]
         self.commands.append((fn, grid, threads, catalog._FACTOR_SHARED[kind], params))
 
@@ -126,6 +125,7 @@ class Batch:
         stream: int,
         *,
         skip_prefix: bool = False,
+        defer: int = 0,
     ) -> None:
         self.source.value = source.data_ptr()
         try:
@@ -133,10 +133,32 @@ class Batch:
                 if destination is None:
                     raise ValueError("missing shard replay destination")
                 self.destination.value = destination.data_ptr()
-            commands = (
-                self.commands[self.half_prefix :] if skip_prefix else self.commands
-            )
+            start = self.half_prefix if skip_prefix else 0
+            stop = len(self.commands) - defer
+            if defer and (
+                defer < 0
+                or self.out_of_place
+                or defer > self.half_suffix
+                or stop < start
+            ):
+                raise ValueError("invalid deferred shard suffix")
+            commands = self.commands[start:stop] if start or defer else self.commands
             for fn, grid, threads, shared, params in commands:
                 launch._submit(fn, grid, threads, shared, stream, params)
+            if defer:
+                # The lower half shares the original base pointer.
+                for fn, grid, threads, shared, params in self.commands[stop:]:
+                    launch._submit(fn, grid // 2, threads, shared, stream, params)
         finally:
             self.source.value = self.destination.value = 0
+
+    def finish_suffix(self, upper: torch.Tensor, stream: int, count: int) -> None:
+        """Finish the upper half before packing it for the next transfer."""
+        if not 0 < count <= self.half_suffix or self.out_of_place:
+            raise ValueError("invalid shard suffix")
+        self.source.value = upper.data_ptr()
+        try:
+            for fn, grid, threads, shared, params in self.commands[-count:]:
+                launch._submit(fn, grid // 2, threads, shared, stream, params)
+        finally:
+            self.source.value = 0

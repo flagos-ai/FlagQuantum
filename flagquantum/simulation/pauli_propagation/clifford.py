@@ -44,7 +44,7 @@ _CLIFFORD_IMAGES: dict[str, tuple[tuple[str, int], ...]] = {
     "CX": (("XX", 0), ("ZI", 0), ("IX", 0), ("ZZ", 0)),
     "CZ": (("XZ", 0), ("ZI", 0), ("ZX", 0), ("IZ", 0)),
     "CY": (("XY", 0), ("ZI", 0), ("ZX", 0), ("ZZ", 0)),
-    # ISWAP = SWAP CZ (S tensor S). Its inverse negates both Y images.
+    # iSWAP = SWAP CZ (S tensor S). Its inverse replaces S with S_DAG.
     "ISWAP": (("ZY", 0), ("IZ", 0), ("YZ", 0), ("ZI", 0)),
     "ISWAP_DAG": (("ZY", 2), ("IZ", 0), ("YZ", 2), ("ZI", 0)),
     "SWAP": (("IX", 0), ("IZ", 0), ("XI", 0), ("ZI", 0)),
@@ -115,3 +115,45 @@ def _conjugate_step(
     for offset, wire in enumerate(support):
         updated[wire] = conjugated[offset]
     return "".join(updated), (phase + conjugated_phase) % 4
+
+
+def _adjoint_table(gate: str) -> dict[str, tuple[str, int]]:
+    """Derive all four or sixteen local transitions from the generator images."""
+
+    adjoint = _ADJOINT_GATES.get(gate, gate)
+    if len(_CLIFFORD_IMAGES[gate][0][0]) == 1:
+        return {a: _conjugate_step(adjoint, (0,), a, 0) for a in "IXYZ"}
+    return {
+        a + b: _conjugate_step(adjoint, (0, 1), a + b, 0)
+        for a in "IXYZ"
+        for b in "IXYZ"
+    }
+
+
+_ADJOINT_TABLES = {gate: _adjoint_table(gate) for gate in _CLIFFORD_IMAGES}
+
+
+def _propagate_adjoint(
+    instructions: tuple[tuple[str, tuple[int, ...]], ...], letters: str
+) -> tuple[str, int]:
+    """Compute U† P U in linear time in the register width plus gate count."""
+
+    tracked = list(letters)
+    phase = 0
+    for gate, support in reversed(instructions):
+        a = support[0]
+        first = tracked[a]
+        # The local identity is fixed by every Clifford, even on entangled qubits.
+        if len(support) == 1:
+            if first == "I":
+                continue
+            tracked[a], power = _ADJOINT_TABLES[gate][first]
+        else:
+            b = support[1]
+            second = tracked[b]
+            if first == second == "I":
+                continue
+            pair, power = _ADJOINT_TABLES[gate][first + second]
+            tracked[a], tracked[b] = pair[0], pair[1]
+        phase ^= power  # Hermitian local images contribute only 0 or 2.
+    return "".join(tracked), phase
