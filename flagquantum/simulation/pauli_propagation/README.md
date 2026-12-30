@@ -179,3 +179,28 @@ with repeated generators on 9, 14 and 19 active qubits. Each case reports
 the median of nine warm readouts, retained count, zero-state expectation
 and discarded L1 mass. Compare each pruning mode against the same mode.
 The hard cap of 512 terms does not enforce the adaptive budget of 0.01.
+
+### Million-term CUDA runs
+
+With at least 8192 input terms and no hard cap, CUDA stores the two
+branches in a contiguous buffer. Blocks count survivors and discarded
+mass before an ordered scatter. The host reads the size and loss together.
+For power-of-two tables the merge first tries an XOR stride inferred from
+the first key. Both full keys must match the generator relation. Other
+pairs use the hash table. If the primary rows alone survive intact, the
+plan reuses the existing keys.
+
+Adaptive pruning partitions absolute coefficients into 1024 ordered
+buckets using the high bits of each float64 magnitude. The sum of each
+bucket determines which bucket contains the budget boundary. Only that
+bucket needs a stable sort and cumulative sum. This step may synchronize
+to determine the bucket size. Equal or very similar magnitudes can put
+most terms in one bucket. As with the general path, floating-point
+reduction order can affect decisions at the exact budget boundary.
+
+Run `python benchmarks/internal/evidence/million_pauli.py` with CuPy on
+both revisions, using the same script. The split cases use H and RZ.
+The other cases add repeated rotations, CX and CZ. The output reports
+seven-call medians after two warmups and the final reservation in a fresh
+CuPy pool per case. These reservations exclude allocations outside the
+pool and do not measure peak device usage.

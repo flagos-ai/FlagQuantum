@@ -52,6 +52,7 @@ def _merge(
     """After a rotation, each key can have at most one matching partner."""
 
     if cuda:
+        from flagquantum.simulation.kernels.pauli_radix import mask_rows
         from flagquantum.simulation.kernels.pauli_sparse import (
             gather_terms,
             merge_partners,
@@ -60,7 +61,7 @@ def _merge(
         if overlap:
             merge_partners(keys, change, values, extra)
         weights = xp.concatenate((values, extra))
-        return gather_terms(xp.flatnonzero(weights), keys, change, weights)
+        return gather_terms(mask_rows(weights != 0), keys, change, weights)
 
     split = extra != 0
     keys = xp.concatenate((keys, keys[split] ^ change))
@@ -120,10 +121,12 @@ def _prune(
             order = xp.argsort(magnitude, kind="stable")
             keep[order] = xp.cumsum(magnitude[order]) > allowance
     if xp.__name__ == "cupy":
+        from flagquantum.simulation.kernels.pauli_radix import mask_rows
+
         # Reduce in place of a third boolean gather. Materialize survivor
         # indices just once for both the key and coefficient arrays.
         loss = float(xp.where(keep, 0.0, magnitude).sum())
-        rows = xp.flatnonzero(keep)
+        rows = mask_rows(keep)
         return keys[rows], values[rows], loss
     loss = float(magnitude[~keep].sum())
     return keys[keep], values[keep], loss
@@ -260,11 +263,17 @@ class SparsePauliPlan:
             xp.cuda.get_current_stream().synchronize()
 
     def _apply(
-        self, keys: Any, values: Any, start: int, stop: int
+        self, keys: Any, values: Any, start: int, stop: int, candidates: Any = None
     ) -> tuple[Any, Any, Any]:
         xp = self._xp
         if self._kernel is not None:
-            primary, secondary = xp.empty_like(values), xp.empty_like(values)
+            if candidates is None:
+                primary, secondary = xp.empty_like(values), xp.empty_like(values)
+            else:
+                primary, secondary = (
+                    candidates[: len(values)],
+                    candidates[len(values) :],
+                )
             self._kernel(
                 values,
                 self._shifts,
@@ -417,36 +426,60 @@ class SparsePauliPlan:
             for stop, rule in enumerate(self._rules[start:], start + 1):
                 if not rule.generator and stop != len(self._rules):
                     continue
-                keys, values, extra = self._apply(keys, values, start, stop)
+                # Two adjacent halves let the tiled path consume branches
+                # directly. Hard caps retain the stable general selector.
+                candidates = None
+                if (
+                    self._kernel is not None
+                    and rule.generator
+                    and max_terms is None
+                    and 8192 <= len(values) < 2**30
+                ):
+                    candidates = xp.empty(2 * len(values), dtype=xp.float64)
+                keys, values, extra = self._apply(keys, values, start, stop, candidates)
                 start = stop
                 if not rule.generator:
                     break
-                keys, values = _merge(
-                    xp,
-                    keys,
-                    values,
-                    extra,
-                    self._changes[stop - 1],
-                    stop in self._overlap,
-                    self._kernel is not None,
-                )
                 allowance = 0.0
                 if error_budget is not None and not cutoff and max_terms is None:
                     allowance = (error_budget - discarded) / remaining
                 remaining -= 1
-                if (
-                    cutoff
-                    or allowance
-                    or (max_terms is not None and len(keys) > max_terms)
-                ):
-                    keys, values, loss = _prune(
-                        xp, keys, values, cutoff, max_terms, allowance
+                change = self._changes[stop - 1]
+                loss = 0.0
+                if candidates is not None:
+                    from flagquantum.simulation.kernels.pauli_radix import compact
+                    from flagquantum.simulation.kernels.pauli_sparse import (
+                        merge_partners,
                     )
-                    discarded += loss
-                    if error_budget is not None and discarded > error_budget:
-                        raise CapabilityError(
-                            "Pauli truncation exceeds the requested error budget"
+
+                    if stop in self._overlap:
+                        merge_partners(keys, change, values, extra)
+                    keys, values, loss = compact(
+                        keys, candidates, change, cutoff, allowance
+                    )
+                else:
+                    keys, values = _merge(
+                        xp,
+                        keys,
+                        values,
+                        extra,
+                        change,
+                        stop in self._overlap,
+                        self._kernel is not None,
+                    )
+                    if (
+                        cutoff
+                        or allowance
+                        or (max_terms is not None and len(keys) > max_terms)
+                    ):
+                        keys, values, loss = _prune(
+                            xp, keys, values, cutoff, max_terms, allowance
                         )
+                discarded += loss
+                if error_budget is not None and discarded > error_budget:
+                    raise CapabilityError(
+                        "Pauli truncation exceeds the requested error budget"
+                    )
                 if not len(keys):
                     break
             diagonal = ((keys & xp.uint64(0x5555555555555555)) == 0).all(axis=1)

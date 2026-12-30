@@ -56,9 +56,38 @@ __device__ unsigned slot(const Word* row, const Word* change, int words) {
     return (unsigned)(h ^ (h >> 31));
 }
 
-extern "C" __global__ void insert_keys(const Word* keys, int* slots,
-                                       int count, int words, unsigned mask) {
+__device__ bool partner(const Word* row, const Word* other,
+                        const Word* change, int words) {
+    for (int k = 0; k < words; ++k)
+        if ((row[k] ^ change[k]) != other[k]) return false;
+    return true;
+}
+
+extern "C" __global__ void insert_keys(const Word* keys, const Word* change,
+    double* primary, double* secondary, int* slots, int count, int words, unsigned mask) {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
+    // Complete splits append a copy of the current rows, so flipping a
+    // generator can correspond to toggling a single row bit. Infer a hint
+    // per block, then verify the entire key for each pair before using it.
+    if (count >= 8192 && !(count & (count-1))) {
+        __shared__ int stride;
+        if (!threadIdx.x) stride = 0;
+        __syncthreads();
+        if (threadIdx.x < 31 && (1u << threadIdx.x) < count) {
+            int d = 1 << threadIdx.x;
+            if (partner(keys, keys + (long long)d*words, change, words))
+                stride = d;  // Input keys are unique.
+        }
+        __syncthreads();
+        int target = i ^ stride;
+        if (stride && partner(keys + (long long)i*words,
+                              keys + (long long)target*words, change, words)) {
+            // XOR is an involution. The other row skips insertion too.
+            primary[target] += secondary[i];
+            secondary[i] = 0;
+            return;
+        }
+    }
     if (i >= count) return;
     unsigned pos = slot(keys + (long long)i * words, nullptr, words) & mask;
     while (atomicCAS(slots + pos, -1, i) != -1) pos = (pos + 1) & mask;
@@ -74,9 +103,7 @@ extern "C" __global__ void combine(const Word* keys, const Word* change,
     while (slots[pos] != -1) {
         const int target = slots[pos];
         const Word* other = keys + (long long)target * words;
-        int j = 0;
-        while (j < words && (row[j] ^ change[j]) == other[j]) ++j;
-        if (j == words) {
+        if (partner(row, other, change, words)) {
             // XOR with a fixed generator is a bijection: one writer per target.
             primary[target] += secondary[i];
             secondary[i] = 0;
@@ -103,7 +130,9 @@ def merge_partners(
     slots = cp.full(capacity, -1, dtype=cp.int32)
     grid = ((count + 255) // 256,)
     dims = (np.int32(count), np.int32(words), np.uint32(capacity - 1))
-    cp.RawKernel(_HASH, "insert_keys")(grid, (256,), (keys, slots, *dims))
+    cp.RawKernel(_HASH, "insert_keys")(
+        grid, (256,), (keys, change, primary, secondary, slots, *dims)
+    )
     cp.RawKernel(_HASH, "combine")(
         grid, (256,), (keys, change, slots, primary, secondary, *dims)
     )

@@ -352,3 +352,101 @@ def test_cuda_frontier_handoff(active: int) -> None:
         assert actual.expectation == pytest.approx(expected.expectation, abs=1e-12)
         assert actual.discarded_l1 == pytest.approx(expected.discarded_l1, abs=1e-12)
         assert actual.terms == pytest.approx(expected.terms, abs=1e-12)
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize("size", [8192, 8193, 33017])
+def test_cuda_tiled_compaction(size: int) -> None:
+    cp = pytest.importorskip("cupy")
+    import numpy as np
+
+    from flagquantum.simulation.kernels.pauli_radix import compact
+
+    rng = np.random.default_rng(size)
+    keys = rng.integers(0, 2**63, size=(size, 4), dtype=np.uint64)
+    change = np.array([1, 0, 1, 2**63], dtype=np.uint64)
+    weights = rng.integers(-128, 129, size=2 * size).astype(np.float64) / 4096
+    weights[::11] = 0
+    expanded = np.concatenate((keys, keys ^ change))
+    for cutoff, allowance in (
+        (0.0, 0.0),
+        (0.015625, 0.0),
+        (1.0, 0.0),
+        (0.0, 3.125),
+        (0.0, 1e4),
+    ):
+        mag = np.abs(weights)
+        keep = (mag != 0) & (mag >= cutoff)
+        if allowance:
+            order = np.argsort(mag, kind="stable")
+            keep[order] = np.cumsum(mag[order]) > allowance
+        actual, values, loss = compact(
+            cp.asarray(keys), cp.asarray(weights), cp.asarray(change), cutoff, allowance
+        )
+        np.testing.assert_array_equal(actual.get(), expanded[keep])
+        np.testing.assert_array_equal(values.get(), weights[keep])
+        assert loss == pytest.approx(mag[~keep].sum(), abs=1e-13)
+
+
+@pytest.mark.gpu
+def test_cuda_radix_extremes_and_ties() -> None:
+    cp = pytest.importorskip("cupy")
+    import numpy as np
+
+    from flagquantum.simulation.kernels.pauli_radix import radix_keep
+
+    values = np.tile(np.array([2.0**-110, -(2.0**-80), 0.25, -0.25, 0.5, 1.0]), 4096)
+    mag = np.abs(values)
+    order = np.argsort(mag, kind="stable")
+    for allowance in (2.0**-102, 2.0**-75, 0.625, 37.125, 3000.125):
+        keep = np.empty(len(values), dtype=bool)
+        keep[order] = np.cumsum(mag[order]) > allowance
+        np.testing.assert_array_equal(
+            radix_keep(cp.asarray(values), allowance).get(), keep
+        )
+
+
+@pytest.mark.gpu
+def test_cuda_large_rotation_matches_general_path() -> None:
+    pytest.importorskip("cupy")
+    c = fq.Circuit(32)
+    for q in range(16):
+        c.h(q).rz(q, 0.12 + 0.007 * q)
+    for q in reversed(range(16)):
+        c.rz(q, -0.17)
+    plan = SparsePauliPlan(c.to_ir(), device="cuda")
+    for cutoff in (0.0, 1e-9):
+        exact = plan.readout("X" * 16 + "I" * 16, cutoff=cutoff)
+        reference = plan.readout("X" * 16 + "I" * 16, cutoff=cutoff, max_terms=2**18)
+        assert exact.term_count == reference.term_count
+        assert exact.expectation == pytest.approx(reference.expectation, abs=1e-12)
+        assert exact.discarded_l1 == pytest.approx(reference.discarded_l1, abs=1e-12)
+
+
+@pytest.mark.gpu
+def test_partial_stride_hint_with_high_word_mismatches() -> None:
+    cp = pytest.importorskip("cupy")
+    import numpy as np
+
+    from flagquantum.simulation.kernels.pauli_sparse import merge_partners
+
+    n = 16384
+    keys = np.zeros((n, 4), dtype=np.uint64)
+    keys[:, 0] = np.arange(n, dtype=np.uint64)
+    # Row zero predicts a stride of eight. Shuffle some partners and
+    # remove others by changing only their most significant word.
+    keys[[17, 33, 576, 8129]] = keys[[33, 17, 8129, 576]]
+    keys[43::23, 3] = 7
+    change = np.array([8, 0, 0, 0], dtype=np.uint64)
+    a = np.arange(n, dtype=np.float64)
+    b = 1.0 + a
+    primary, secondary = cp.asarray(a), cp.asarray(b)
+    merge_partners(cp.asarray(keys), cp.asarray(change), primary, secondary)
+    positions = {tuple(k): i for i, k in enumerate(keys)}
+    for i, key in enumerate(keys):
+        target = positions.get(tuple(key ^ change))
+        if target is not None:
+            a[target] += b[i]
+            b[i] = 0
+    np.testing.assert_array_equal(primary.get(), a)
+    np.testing.assert_array_equal(secondary.get(), b)
