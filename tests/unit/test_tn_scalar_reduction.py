@@ -231,7 +231,22 @@ def test_scalar_sgd_strips_padding_and_rejects_nonfinite(
                 _updates=updates,
             )
 
-        step()
+        if replay and updates is not None:
+            updates.initial = initial.clone()
+            versions = [p._version for p in params]
+            saved = local
+            local = torch.full_like(local, float("inf"))
+            with pytest.raises(ValueError, match="nonfinite"):
+                step()
+            updates.publish(params)
+            assert updates.values is None
+            assert [p._version for p in params] == versions
+            local = saved
+            with monkeypatch.context() as patch:
+                patch.setattr(torch, "stack", Mock(side_effect=AssertionError))
+                step()
+        else:
+            step()
         if updates is not None:
             torch.testing.assert_close(torch.stack(params), initial)
             torch.testing.assert_close(updates.values, expected)

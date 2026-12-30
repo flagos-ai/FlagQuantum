@@ -166,6 +166,16 @@ def _direct_binary_cuts(
             x <= y for x, y in zip(current, previous, strict=True)
         ):
             original = candidate
+    return _reselect_cuts(original, operands_spec, outputs, eligible)
+
+
+def _reselect_cuts(
+    original: tuple[tuple[int, ...], tuple[PairContractionStep, ...]],
+    operands_spec: tuple[tuple[str, tuple[int, ...], tuple[int, ...]], ...],
+    outputs: tuple[int, ...],
+    eligible: frozenset[int],
+) -> tuple[tuple[int, ...], tuple[PairContractionStep, ...]]:
+    count = len(original[0])
     # Slicing can change the optimal tree, which in turn changes the most
     # useful cuts. Only revisit large intermediates on a cache miss.
     for iteration in range(2):
@@ -249,6 +259,17 @@ def _brickwork_layers(plan: TensorNetworkExpectationPlan) -> bool:
             position = stop
             parity ^= 1
     return True
+
+
+def _prefer_grid_projection(
+    current: tuple[int, int, int], proposed: tuple[int, int, int]
+) -> bool:
+    """Require arithmetic savings without increasing peak size or tape."""
+    peak, work, writes = current
+    high, products, volume = proposed
+    # A different tree changes the ready matrix batches. Marginal savings
+    # in products can be lost to additional launches and operand copies.
+    return high <= peak and volume <= writes and 20 * products <= 19 * work
 
 
 def select_training_cuts(
@@ -382,6 +403,24 @@ def select_training_cuts(
                 x <= y for x, y in zip(proposed, current, strict=True)
             ):
                 labels, path = alternative, candidate
+    # Small grids without prepared pairs use the general search. Compare
+    # that tree with a spatial sweep before accepting its projected cuts.
+    if (
+        not sweep
+        and path
+        and count in (2, 3)
+        and 1024 <= len(plan.nodes) <= _GENERAL_NODE_LIMIT
+        and _path_score(path)[0] >= 65536
+    ):
+        spatial_path = paired_row_sweep(plan)
+        if spatial_path:
+            alternative, proposal = _choose_cuts(
+                spatial_path, specs, plan.output_labels, eligible, count, True
+            )
+            if proposal and _prefer_grid_projection(
+                _path_score(path), _path_score(proposal)
+            ):
+                labels, path = alternative, proposal
     if not path:
         return slicing
     peak, cost, writes = _path_score(path)
@@ -1120,6 +1159,19 @@ def _grid_cuts(
             break
     else:
         return None
+    # Projecting a prepared grid can expose a cheaper grouping at the
+    # same rank count. Keep the peak, arithmetic and retained tape bounded.
+    if small_grid and not stage_seed and len(cuts) == len(labels) and peak >= 1 << 19:
+        bonds, projected = _reselect_cuts(
+            (cuts, path), specs, plan.output_labels, eligible
+        )
+        projected = _rotate_binary_path(
+            projected, specs, plan.output_labels, frozenset(bonds), False, 0
+        )
+        projection_score = _path_score(projected)
+        if _prefer_grid_projection((peak, cost, writes), projection_score):
+            cuts, path = bonds, projected
+            peak, cost, writes = projection_score
     # The third and fifth cuts can be the first rows to fit their
     # respective packed and streamed budgets. Refine these expensive
     # rows before choosing which branches to share between assignments.

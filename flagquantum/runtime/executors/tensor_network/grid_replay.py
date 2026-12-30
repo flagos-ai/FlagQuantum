@@ -39,6 +39,7 @@ from .training_cone import TrainingCone, _GridLayout
 from .training_cuts import _training_layout
 
 if TYPE_CHECKING:
+    from .branch_replay import _BranchReplay
     from .staged_replay import _StageReplay
 
 
@@ -243,6 +244,7 @@ class _GridReplay:
     packing: _GridPacking
     shared: frozenset[str]
     stages: _StageReplay | None = None
+    branches: _BranchReplay | None = None
 
     @staticmethod
     def cached(
@@ -357,7 +359,8 @@ class _GridReplay:
     def run(self, angles: torch.Tensor) -> SlicedTNExplicitReverseResult | None:
         sch = self.schedule.compact or self.schedule
         layout = sch.layout
-        if self.stages is None and (
+        segments = self.stages or self.branches
+        if segments is None and (
             not torch.is_grad_enabled()
             or not _replay_enabled(
                 sch.dag,
@@ -373,15 +376,13 @@ class _GridReplay:
             if gates is None
             else gates.pack(angles)
         )
-        if self.stages is not None:
+        if segments is not None:
             with torch.no_grad():
-                snapshot = self.stages.snapshot
-                real = not self.stages.graphs.buffer.is_complex()
+                snapshot = segments.snapshot
+                real = not segments.graphs.buffer.is_complex()
                 payload = packed.detach()
-                results = self.stages.run(
-                    payload.real.contiguous() if real else payload
-                )
-            width = self.stages.cuts.local_rows
+                results = segments.run(payload.real.contiguous() if real else payload)
+            width = self.stages.cuts.local_rows if self.stages else 1
         else:
             replay = _run_packed(
                 sch.dag,
@@ -402,12 +403,13 @@ class _GridReplay:
             (angles,),
             gate_vjp=None if gates is None else gates.vjp,
         )
+        local = self.branches.operations if self.branches else None
         return SlicedTNExplicitReverseResult(
             value=value.reshape(self.schedule.dag.values[-1].shape),
             parameter_gradients=gradients,
             slice_count=count,
-            forward_operation_count=count * len(self.schedule.dag.operations),
-            reverse_operation_count=count * len(self.schedule.reverse.records),
+            forward_operation_count=local or count * len(self.schedule.dag.operations),
+            reverse_operation_count=local or count * len(self.schedule.reverse.records),
             nonfinite_cotangent_count=bad,
             nonfinite_parameter_gradient_count=bad_grad,
             saved_tape_bytes=0,
@@ -415,9 +417,7 @@ class _GridReplay:
             peak_slice_tensor_bytes=width * self.schedule.layout.input_bytes,
             packed_gate_pullbacks=1,
             cuda_graph_replays=(
-                count // width
-                if self.stages is None
-                else len(self.stages.graphs.graphs)
+                count // width if segments is None else len(segments.graphs.graphs)
             ),
             real_batches=count // width if real else 0,
         )

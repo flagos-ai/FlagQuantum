@@ -462,18 +462,19 @@ def _execute_validated_sliced_reverse(
             gradient.numel() * gradient.element_size() for gradient in gradients
         )
     stages = _grid_replay.stages if _grid_replay is not None else None
+    segments = (stages or _grid_replay.branches) if _grid_replay else None
     if _chain_replay is not None:
         exchange = _chain_replay.seconds()
         local_seconds -= exchange
         collective_seconds += exchange
         additional_collectives = gradient_collective_count + 1
         payload_bytes += _chain_replay.payload_bytes
-    elif stages is not None:
-        stage_seconds = stages.seconds()
+    elif segments is not None:
+        stage_seconds = segments.seconds()
         local_seconds -= stage_seconds
         collective_seconds += stage_seconds
-        additional_collectives = gradient_collective_count + len(stages.events)
-        payload_bytes += sum(t.nbytes for t in stages.graphs.boundaries)
+        additional_collectives = gradient_collective_count + len(segments.events)
+        payload_bytes += sum(t.nbytes for t in segments.graphs.boundaries)
     else:
         additional_collectives = gradient_collective_count
     return DistributedSlicedTNReverseResult(

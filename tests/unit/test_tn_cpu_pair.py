@@ -279,3 +279,34 @@ def test_single_row_rank_26_requires_compact_binary_axes() -> None:
         )
         is None
     )
+
+
+def test_square_grid_adjoint_dispatch(monkeypatch: pytest.MonkeyPatch) -> None:
+    from unittest.mock import Mock
+
+    from flagquantum.runtime.executors.tensor_network import cpu_pair as kernel
+
+    # Meta layouts reproduce the gate strides without allocating large tapes.
+    monkeypatch.setattr(torch.Tensor, "is_cuda", property(lambda self: self.is_meta))
+    capability = Mock(return_value=(8, 0))
+    split = Mock(return_value=torch.empty(1, 256, 256, device="meta"))
+    monkeypatch.setattr(kernel, "cuda_device_capability", capability)
+    monkeypatch.setattr(kernel, "_split_k_pullback", split)
+    monkeypatch.setattr(torch, "are_deterministic_algorithms_enabled", lambda: False)
+    for k, parts in ((2048, 8), (4096, 16), (8192, 16), (16384, 16)):
+        a = torch.empty(1, k, 256, device="meta", dtype=torch.complex128)
+        b = torch.empty(1, 256, k, device="meta", dtype=torch.complex128)
+        for x, y in ((a.mH, a), (b, b.mH)):
+            split.reset_mock()
+            kernel._adjoint_product(x, y)
+            split.assert_called_once_with(x, y, parts)
+            assert 256 * 256 * parts <= 2**20
+    split.reset_mock()
+    kernel._adjoint_product(a.mT, a)
+    kernel._adjoint_product(a[:, :1024].mH, a[:, :1024])
+    capability.return_value = (9, 0)
+    kernel._adjoint_product(a.mH, a)
+    capability.return_value = (8, 0)
+    monkeypatch.setattr(torch, "are_deterministic_algorithms_enabled", lambda: True)
+    kernel._adjoint_product(b, b.mH)
+    split.assert_not_called()

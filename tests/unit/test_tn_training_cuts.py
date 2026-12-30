@@ -1636,6 +1636,78 @@ def test_annealed_orders_share_only_the_starting_tree(
         )
 
 
+def test_grid_projection_rejects_marginal_work_or_larger_tape() -> None:
+    from flagquantum.runtime.executors.tensor_network.training_cuts import (
+        _prefer_grid_projection,
+    )
+
+    current = (64, 1000, 256)
+    assert _prefer_grid_projection(current, (64, 950, 256))
+    assert not _prefer_grid_projection(current, (32, 999, 200))
+    assert not _prefer_grid_projection(current, (128, 800, 200))
+    assert not _prefer_grid_projection(current, (32, 800, 257))
+
+
+def _sparse_grid(side: int, depth: int, seed: int, drop: float) -> fq.Circuit:
+    import random
+
+    rng = random.Random(seed)
+    circuit = fq.Circuit(side**2, device="cpu", dtype=torch.complex128)
+    for layer in range(depth):
+        for i in range(side**2):
+            angle = torch.tensor(
+                rng.uniform(-0.24, 0.24), dtype=torch.float64, requires_grad=True
+            )
+            rng.choice((circuit.rx, circuit.ry, circuit.rz))(i, theta=angle)
+        for line in range(side):
+            for j in range((layer // 2) % 2, side - 1, 2):
+                if layer not in (0, depth - 1) and rng.random() < drop:
+                    continue
+                start = j * side + line if layer % 2 else line * side + j
+                circuit.cx(start, start + (side if layer % 2 else 1))
+    return circuit
+
+
+@pytest.mark.parametrize(
+    "side, depth, seed, drop, world, peak_bits, products, writes",
+    [
+        (13, 6, 29, 0.0, 4, 18, 86_000_000, 2_900_000),
+        (13, 6, 29, 0.0, 8, 18, 70_000_000, 2_500_000),
+        (12, 7, 81, 0.1, 8, 19, 560_000_000, 5_000_000),
+        (12, 7, 33, 0.1, 8, 21, 3_000_000_000, 19_000_000),
+    ],
+)
+def test_single_assignment_grid_projection(
+    side: int,
+    depth: int,
+    seed: int,
+    drop: float,
+    world: int,
+    peak_bits: int,
+    products: int,
+    writes: int,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flagquantum.runtime.executors.tensor_network.training_cone import training_cone
+
+    monkeypatch.setattr(torch, "are_deterministic_algorithms_enabled", lambda: False)
+    circuit = _sparse_grid(side, depth, seed, drop)
+    cone = training_cone(circuit, ((), (), tuple(range(side**2))), world)
+    assert cone is not None
+    plan, _ = cone.bind_expectation()
+    labels = training._default_sliced_labels(plan, slice_count=2, world_size=world)
+    result = automatic_training_cuts(plan, labels, materialize=True)
+    assert result.n_slices == world
+    assert result.peak_size <= 1 << peak_bits
+    assert result.per_slice_cost <= products
+    assert sum(s.intermediate_size for s in result.contraction_path) <= writes
+    assert result.total_estimated_cost == world * sum(
+        s.estimated_cost for s in result.contraction_path
+    )
+    dag = _sliced_tn_dag(plan, result, tuple((k, 1) for k in result.sliced_labels))
+    dag.validate()
+
+
 @pytest.mark.parametrize(
     "depth, seed, drop, world, slices, max_cost, tape_gib",
     [
@@ -1667,27 +1739,12 @@ def test_sparse_grid_cuts_bound_work_and_tape(
     max_cost: int,
     tape_gib: int,
 ) -> None:
-    import random
-
     from flagquantum.runtime.executors.tensor_network.training_cone import training_cone
     from flagquantum.runtime.executors.tensor_network.training_cuts import _grid_cuts
 
     # The optimized training cone is unavailable in deterministic mode.
     monkeypatch.setattr(torch, "are_deterministic_algorithms_enabled", lambda: False)
-    rng = random.Random(seed)
-    circuit = fq.Circuit(64, device="cpu", dtype=torch.complex128)
-    for layer in range(depth):
-        for i in range(64):
-            angle = torch.tensor(
-                rng.uniform(-0.24, 0.24), dtype=torch.float64, requires_grad=True
-            )
-            rng.choice((circuit.rx, circuit.ry, circuit.rz))(i, theta=angle)
-        for line in range(8):
-            for j in range((layer // 2) % 2, 7, 2):
-                if layer not in (0, depth - 1) and rng.random() < drop:
-                    continue
-                start = j * 8 + line if layer % 2 else line * 8 + j
-                circuit.cx(start, start + (8 if layer % 2 else 1))
+    circuit = _sparse_grid(8, depth, seed, drop)
     cone = training_cone(circuit, ((), (), tuple(range(64))), world)
     assert cone is not None
     plan, _ = cone.bind_expectation()
@@ -1911,6 +1968,9 @@ def test_gate_capture_reserves_contraction_workspace(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from flagquantum.runtime.executors.tensor_network import grid_replay as gr
+    from flagquantum.runtime.executors.tensor_network.slice_replay import (
+        _PACKED_TAPE_LIMIT,
+    )
 
     replay = Mock(stages=None)
     replay.packing.indices = (Mock(),)
@@ -1932,7 +1992,7 @@ def test_gate_capture_reserves_contraction_workspace(
     monkeypatch.setattr(gr, "cuda_graph_device", lambda *_: nullcontext())
     monkeypatch.setattr(gr._GateGraphs, "capture", capture)
     monkeypatch.setattr(gr, "_last_grid_cache", ContextVar("test_cache", default=cache))
-    limit = gr._PACKED_TAPE_LIMIT
+    limit = _PACKED_TAPE_LIMIT
     run = gr._GridReplay._gate_graphs
     assert run(replay, angles, limit + 1) is None
     free.assert_not_called()

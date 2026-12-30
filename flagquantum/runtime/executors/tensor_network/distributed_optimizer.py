@@ -197,6 +197,10 @@ class _ScalarUpdates:
     # the call. After the first gather the vector is the optimizer state.
     replay_parameters: tuple[torch.Tensor, ...] | None = None
 
+    # Initial leaves are readable for the first update but must never be
+    # published if that update fails before the first successful gather.
+    initial: torch.Tensor | None = None
+
     def publish(self, parameters: Sequence[torch.Tensor]) -> None:
         if self.values is not None:
             with torch.no_grad():
@@ -254,18 +258,23 @@ def execute_rank_owned_tn_sgd_step(
     # thousands of gradient views just to restack them.
     scalar_gradients: torch.Tensor | None
     reference = parameters[0]
+    packed_values = None
+    if _updates is not None:
+        packed_values = _updates.values
+        if packed_values is None and _updates.replay_parameters is parameters:
+            packed_values = _updates.initial
     if isinstance(gradients, torch.Tensor) and gradients.ndim == 1:
         device, dtype = gradients.device, gradients.dtype
         if (
             _updates is not None
             and _updates.replay_parameters is parameters
-            and _updates.values is not None
+            and packed_values is not None
         ):
-            if _updates.values.device != device:
+            if packed_values.device != device:
                 raise ValueError("gradient device mismatch for packed parameters")
-            if _updates.values.dtype != dtype:
+            if packed_values.dtype != dtype:
                 raise ValueError("gradient dtype mismatch for packed parameters")
-            if _updates.values.shape != gradients.shape:
+            if packed_values.shape != gradients.shape:
                 raise ValueError("gradient shape mismatch for packed parameters")
         else:
             for index, parameter in enumerate(parameters):
@@ -328,9 +337,9 @@ def execute_rank_owned_tn_sgd_step(
         # contiguous range of parameters, including potentially empty ranges.
         if scalar_gradients is not None and owned:
             span = slice(owned[0], owned[-1] + 1)
-            if _updates is not None and _updates.values is not None:
+            if packed_values is not None:
                 torch.add(
-                    _updates.values[span],
+                    packed_values[span],
                     scalar_gradients[span],
                     alpha=-step_size,
                     out=local_chunk[: len(owned)],
