@@ -88,7 +88,7 @@ original policy. The cap remains a user choice, with no fidelity guarantee.
 The planner tracks the interval between the left and right isometries.
 Before a potentially truncating split, it moves only the necessary transfer
 matrices to the active pair. The final sweep reuses the aligned regions.
-The result reports the global count of extra QR steps in `alignment_steps`
+The result reports the global count of extra site alignments in `alignment_steps`
 and local traffic in `alignment_messages` and `alignment_bytes`. These
 messages and bytes are included in the communication totals. Extra QR
 and transfers may increase latency, particularly at small bond dimensions.
@@ -254,9 +254,24 @@ A100 policy also covers multiples of 32 from 96 through 1024. Each pair
 matrix has at most twice the cap on each axis, regardless of chain length.
 Above cap 512 the executor explicitly selects FP64 Gram for these sweeps.
 This can increase peak solver memory. A rejected or failed solve keeps the
-direct SVD fallback. Projections remain ordered, with ordinary QR gauges
-between cuts. Timing comparisons at fixed rank count measure solver
-selection, not scaling with additional devices.
+direct SVD fallback. Projections remain ordered. Compare the same solver policy across
+rank counts to measure scaling.
+
+At caps 64 and 128, complete single-sample canonical sweeps on this A100
+can batch the alignment between projections. Each rank uses ordinary
+QR on its first long pass. Later passes group consecutive local sites
+with both bonds at the cap. Segments span 6–32 sites at cap 64 and 6–16
+at cap 128. A rank absorbs the incoming transfer, propagates the Gram
+matrices in complex128 and batches the Cholesky and triangular solves.
+The executor checks finiteness, orthogonality and rounded reconstruction
+before replacing any site. A failed check leaves the original segment
+available for sequential QR. The last site sends the usual transfer to
+the next owner when the segment reaches a shard boundary.
+
+These batches use extra device memory. An explicit workspace policy,
+global error budget, nondefault rebalance threshold or a setting for
+`FQ_MPS_CHAIN_QR`, `FQ_MPS_AUTO` or `FQ_MPS_SVD_DRIVER` keeps the original
+alignment path. The final canonical sweep has its own chain policy.
 
 At caps 8 and 16 the executor requests this solver directly because the
 pair matrices fall below the general automatic selection threshold.

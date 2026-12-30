@@ -218,3 +218,118 @@ def test_grouped_local_sweep_preserves_canonical_state(
     )
     assert float(local_mixed_canonical_residual(local, 4)) < 2e-5
     torch.testing.assert_close(local[4], baseline[4], atol=3e-5, rtol=3e-5)
+
+
+@pytest.mark.parametrize("right", [False, True])
+@pytest.mark.parametrize("bond", [64, 128])
+@pytest.mark.parametrize("singular", [False, True])
+@torch.no_grad()
+def test_alignment_segment_sends_one_checked_transfer(
+    right: bool, bond: int, singular: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Run an entire shard between an incoming gauge and a remote projection."""
+    rng = torch.Generator().manual_seed(291)
+
+    def sample() -> torch.Tensor:
+        return (
+            torch.randn(1, bond, 2, bond, dtype=torch.complex64, generator=rng)
+            / (2 * bond) ** 0.5
+        )
+
+    local = {wire: sample() for wire in range(9, 17)}
+    if singular:
+        local[12].zero_()
+    incoming = sample()[:, :, 0, :].unsqueeze(-1)
+    ownership = (tuple(range(9)), tuple(local), tuple(range(17, 26)))
+    results = []
+    factor = sweep.try_alignment_segment
+
+    def checked(sites, *, right):
+        result = factor(sites, right=right)
+        results.append(result is not None)
+        return result
+
+    monkeypatch.setattr(sweep, "try_alignment_segment", checked)
+
+    def run(width):
+        sent = []
+
+        def receive(*, src, reference):
+            assert src == (2 if right else 0)
+            return incoming
+
+        def send(value, *, dst):
+            assert dst == (0 if right else 2)
+            sent.append(value)
+
+        state = SimpleNamespace(
+            local_tensors=local.copy(),
+            ownership=ownership,
+            rank=1,
+            owner=lambda wire: 0 if wire < 9 else 2 if wire >= 17 else 1,
+        )
+        plan = sweep._TruncationSweep(
+            26, bond, SimpleNamespace(receive=receive, send=send)
+        )
+        plan.bonds = [min(2**i, 2 ** (26 - i), bond) for i in range(27)]
+        plan.first, plan.last = 8, 17
+        plan.segment = width
+        plan.prepare(state, 7 if right else 17)
+        assert plan.messages == 2 and len(sent) == 1
+        return state.local_tensors, sent[0].squeeze(-1)
+
+    expected, reference = run(0)
+    actual, transfer = run(bond)
+    assert results == [not singular]
+    if singular:
+        torch.testing.assert_close(transfer, reference)
+        for wire in local:
+            torch.testing.assert_close(actual[wire], expected[wire])
+    else:
+        # The outgoing QR phase can differ. Compare the outgoing Gram matrix.
+        def gram(value):
+            return value @ value.mH if right else value.mH @ value
+
+        torch.testing.assert_close(
+            gram(transfer), gram(reference), atol=2e-5, rtol=2e-5
+        )
+        assert float(local_mixed_canonical_residual(actual, 7 if right else 17)) < 2e-5
+
+
+@pytest.mark.parametrize("bond", [64, 128])
+def test_alignment_segment_bounds_and_policy(bond: int) -> None:
+    site = torch.zeros(1, bond, 2, bond, dtype=torch.complex64)
+    with torch.no_grad():
+        assert chain.alignment_width(site, bond) == 0
+    for sites in (
+        [site] * 5,
+        [site] * (chain.ALIGNMENT_LIMIT[bond] + 1),
+        [site] * 7 + [site[..., :1]],
+        [site] * 7 + [site.to(torch.complex128)],
+        [site] * 7 + [site.clone().requires_grad_()],
+    ):
+        assert chain.try_alignment_segment(sites, right=False) is None
+
+
+@torch.no_grad()
+def test_alignment_default_respects_device_and_overrides(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    site = SimpleNamespace(
+        is_cuda=True, device=torch.device("cuda"), dtype=torch.complex64
+    )
+    keys = ("FQ_MPS_CHAIN_QR", "FQ_MPS_AUTO", "FQ_MPS_SVD_DRIVER")
+    for key in keys:
+        monkeypatch.delenv(key, raising=False)
+    module = SimpleNamespace(get_device_name=lambda device: "NVIDIA A100-SXM4-40GB")
+    monkeypatch.setattr(chain, "cuda_stream_is_capturing", lambda device: False)
+    monkeypatch.setattr(torch, "get_device_module", lambda device: module)
+    assert chain.alignment_width(site, 64) == 64
+    assert chain.alignment_width(site, 128) == 128
+    assert chain.alignment_width(site, 256) == 0
+    for key in keys:
+        monkeypatch.setenv(key, "0")
+        assert chain.alignment_width(site, 64) == 0
+        monkeypatch.delenv(key)
+    module.get_device_name = lambda device: "other"
+    assert chain.alignment_width(site, 64) == 0

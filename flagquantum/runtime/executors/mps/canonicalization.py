@@ -10,7 +10,11 @@ import torch
 import torch.distributed as dist
 
 from ....simulation.mps.canonical_chain import (
+    ALIGNMENT_LIMIT,
+    MIN_ALIGNMENT_SITES,
+    alignment_width,
     chain_enabled,
+    try_alignment_segment,
     try_canonical_chain,
 )
 from ....simulation.mps.canonicalization import (
@@ -179,6 +183,7 @@ class _TruncationSweep:
         self.square_gauges = False
         self.projecting = False
         self.bidirectional = False
+        self.segment: int | None = None
         self.previous: int | None = None
         self.weights_left = False
         self.intervals: dict[int, tuple[int, int]] = {}
@@ -265,7 +270,24 @@ class _TruncationSweep:
                     range(min(self.last, end + 1), max(right, start - 1), -1),
                 ),
             ):
-                for wire in wires:
+                if not wires:
+                    continue
+                # Product expansions often have deficient rank at the first
+                # long alignment. Start batching on the following pass.
+                segment = self.segment or 0
+                if self.segment is None and len(wires) >= MIN_ALIGNMENT_SITES:
+                    self.segment = (
+                        alignment_width(_reference(state), self.cap)
+                        if self.bidirectional
+                        else 0
+                    )
+                for wire, ready, _ in _local_steps(
+                    state,
+                    wires,
+                    right=step is _right_step,
+                    grouped=bool(segment) and len(wires) >= MIN_ALIGNMENT_SITES,
+                    segment=segment,
+                ):
                     # Both environments need isometries only. A diagonal
                     # unitary cancels against the transfer on the next site.
                     count, size, _ = step(
@@ -278,7 +300,7 @@ class _TruncationSweep:
                                 state.local_tensors[wire], left=step is _left_step
                             )
                             if self.square_gauges and wire in state.local_tensors
-                            else None
+                            else ready
                         ),
                     )
                     self.messages += count
@@ -299,6 +321,7 @@ def _local_steps(
     *,
     right: bool,
     grouped: bool,
+    segment: int = 0,
 ) -> Iterator[tuple[int, tuple[torch.Tensor, torch.Tensor] | None, int]]:
     """Yield sweep steps, replacing supported local runs with one chain."""
 
@@ -309,6 +332,9 @@ def _local_steps(
     local = state.local_tensors
     offset = 0
     selected = tuple(qubits)
+    width = segment or 64
+    limit = ALIGNMENT_LIMIT[width] if segment else 8
+    factor = try_alignment_segment if segment else try_canonical_chain
     while offset < len(selected):
         first = selected[offset]
         if first not in local:
@@ -316,13 +342,13 @@ def _local_steps(
             offset += 1
             continue
         run = []
-        for wire in selected[offset : offset + 8]:
+        for wire in selected[offset : offset + limit]:
             tensor = local.get(wire)
-            if tensor is None or tensor.shape != (1, 64, 2, 64):
+            if tensor is None or tensor.shape != (1, width, 2, width):
                 break
             run.append(wire)
         result = (
-            try_canonical_chain([local[wire] for wire in run], right=right)
+            factor([local[wire] for wire in run], right=right)
             if len(run) >= 2
             else None
         )
