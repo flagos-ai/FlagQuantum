@@ -335,7 +335,7 @@ class _GpuEvents:
                 result = [
                     part.view(n, w)
                     for part, w in zip(
-                        host.split([n * w for w in widths]), widths, strict=True
+                        torch.split(host, [n * w for w in widths]), widths, strict=True
                     )
                 ]
                 break

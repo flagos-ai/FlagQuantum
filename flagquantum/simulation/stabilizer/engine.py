@@ -371,7 +371,8 @@ def _backward_pauli(
         else:
             a, b = support
             image, delta = _local_image(adjoint, state[a] + state[b])
-            state[a], state[b] = image
+            state[a] = image[0]
+            state[b] = image[1]
         phase += delta
     return "".join(state), phase % 4
 

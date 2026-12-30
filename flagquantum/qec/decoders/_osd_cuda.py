@@ -84,7 +84,7 @@ def _panel_words(d: int, m: int, packed: bool) -> int:
             # BP plans can be prepared without the optional OSD library.
             return 256
         if hasattr(lib, "detector_packed_panel_words"):
-            return lib.detector_packed_panel_words(d)
+            return int(lib.detector_packed_panel_words(d))
     return min(256, (m + 31) // 32)
 
 

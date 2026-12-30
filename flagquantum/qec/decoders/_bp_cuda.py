@@ -254,8 +254,8 @@ def _update_columns(
         edge = tl.load(order + begin + k, mask=use, other=0)
         msg = tl.load(incoming + row * edges + edge, mask=use, other=0.0)
         value = tl.where(use, value + msg, value)
-        indices += (edge,)
-        messages += (msg,)
+        indices += (edge,)  # type: ignore[assignment]
+        messages += (msg,)  # type: ignore[assignment]
     tl.store(total + row * columns + col, value, mask=valid)
     for k in tl.static_range(depth):
         tl.store(
