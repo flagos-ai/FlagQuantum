@@ -17,6 +17,7 @@ from ...kernels.triton.statevector.sharding.aot import (
     receive_cx,
     receive_joint,
     receive_slice,
+    receive_split,
 )
 from ...kernels.triton.statevector.sharding.batch import Batch, recording
 
@@ -41,6 +42,7 @@ __all__ = [
     "move_joint_sectors",
     "receive_cx",
     "receive_joint",
+    "receive_split",
     "receive_slice",
     "recording",
     "replay_identity",
@@ -56,6 +58,8 @@ def resolve_shard_kernel(
     device: torch.device, kind: ArtifactKind, cache: Functions | None = None
 ) -> ctypes.c_void_p | None:
     """Resolve a shard artifact against the active provider and sweep cache."""
+    if kind in ("shard-split2", "shard-split3") and aot._device_arch(device) != 80:
+        return None
     return shard_aot.function(device, kind, cache)
 
 

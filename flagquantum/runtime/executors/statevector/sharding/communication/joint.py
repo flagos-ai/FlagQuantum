@@ -12,6 +12,7 @@ import torch.distributed as dist
 from flagquantum.runtime.distributed.scope_state import _group_global_rank
 
 from ...environment import get_bool
+from .split import SplitReceive, bind_split
 from .topology import joint_pipeline
 
 if TYPE_CHECKING:
@@ -177,9 +178,12 @@ class JointExchange:
     sector_patterns: int = 0
     position_bits: tuple[int, ...] = ()
     retained_pattern: int = 0
+    split: SplitReceive | None = None
 
     @property
     def consumed(self) -> int:
+        if self.split is not None:
+            return 3
         return 2 * len(self.swaps) if self.fusion else 0
 
     @property
@@ -376,7 +380,17 @@ class JointExchange:
                 slots[keep].copy_(state.view(len(slots), -1)[keep])
             for work in works:
                 work.wait()
-            if fusion:
+            if self.split is not None:
+                from flagquantum.simulation.statevector.triton.sharding import (
+                    receive_split,
+                )
+
+                half = state.chunk(2, dim=1)[int(start >= capacity)]
+                receive_split(self.split.function, recv, half, self.split.scalars)
+                sweep.kernel_dispatch_evidence.record(
+                    replace(sweep._local_1q, feature="joint_cry_cz_rx")
+                )
+            elif fusion:
                 from flagquantum.simulation.statevector.triton.sharding import (
                     receive_joint,
                 )
@@ -419,7 +433,7 @@ class JointExchange:
                 sweep.exchange_workspace.pipeline_prefetch_count += 1
                 sweep.exchange_workspace.pipelined_gate_count += 1
         self._account(sweep)
-        return fusion is not None
+        return fusion is not None or self.split is not None
 
     def _account(self, sweep: _ShardedForwardSweep) -> None:
         group = sweep.process_group
@@ -547,7 +561,7 @@ def bind_joint(
             << (3 * i)
             for i, (peer, _) in enumerate(sectors)
         )
-    return JointExchange(
+    exchange = JointExchange(
         swaps,
         shape,
         tuple(sectors),
@@ -559,3 +573,8 @@ def bind_joint(
         position_bits,
         sum(((sweep.rank >> bit) & 1) << i for i, (_, bit) in enumerate(axes)),
     )
+    if fuse and first_half == 0 and position_bits and not direct:
+        split = bind_split(sweep, exchange)
+        if split is not None:
+            return replace(exchange, split=split)
+    return exchange

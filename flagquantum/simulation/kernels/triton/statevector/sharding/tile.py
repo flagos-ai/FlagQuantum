@@ -40,6 +40,7 @@ def launch_tile(
     cache: Functions | None = None,
     *,
     omitted: int = 0,
+    controlled: bool = False,
 ) -> object:
     """Launch on whole tiles. Each program owns every lane it writes."""
     width = len(bits)
@@ -100,6 +101,19 @@ def launch_tile(
         if function(state.device, low, cache) is not None:
             kind = low
             aot_grid = count // (SHARD_ABI[kind][2] << width)
+    if (
+        controlled
+        and not omitted
+        and count >= 1 << 23
+        and width == 8
+        and kind in ("factor-bridge", "shard-tile8")
+        and runtime_tile_aot._device_arch(state.device) == 80
+    ):
+        candidate = artifact_kind(
+            "shard-bridge-controlled" if bridge else "shard-tile8-controlled"
+        )
+        if function(state.device, candidate, cache) is not None:
+            kind = candidate
     if kind == "factor-bridge" and omitted:
         # Resolve before launch so the zero-state grid is consumed once.
         # The dense identity operands remain valid for older bundles.

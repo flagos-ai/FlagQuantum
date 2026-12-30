@@ -116,6 +116,36 @@ def _shard_kernel(
             3,
             3,
         )
+    if symbol == "controlled_tile":
+        from ..sharding.controlled import controlled_tile
+
+        return controlled_tile, (
+            torch.uint64,
+            *([torch.float32] * 4),
+            3,
+            3,
+            3,
+            3,
+            width,
+            block,
+        )
+    if symbol == "controlled_bridge":
+        from ..sharding.controlled import controlled_bridge
+
+        return controlled_bridge, (
+            torch.uint64,
+            *([torch.float32] * 6),
+            torch.uint64,
+            3,
+            3,
+            3,
+            3,
+            block,
+        )
+    if symbol == "_split_receive":
+        from ..sharding.split import _split_receive
+
+        return _split_receive, (torch.float32, torch.float32, *([3] * scalars), width)
     if symbol == "_move_sectors":
         from ..sharding.sectors import _move_sectors
 

@@ -518,6 +518,11 @@ def _execute(
                 continue
         exchange = plan.exchanges.get(sweep.index)
         step = (plan.tails if exchange else plan.steps).get(sweep.index)
+        if isinstance(exchange, JointExchange) and exchange.split is not None:
+            # The receive consumed the first three gates at this boundary.
+            tail = plan.steps.get(sweep.index + exchange.consumed)
+            if tail is not None and not tail.batch.out_of_place:
+                step = tail
         pipelined = bool(
             isinstance(exchange, (JointExchange, HierarchicalExchange))
             and exchange.first_half is not None
