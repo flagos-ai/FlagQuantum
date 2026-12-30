@@ -580,23 +580,29 @@ def check_disjoint_layers(device: torch.device, *, canonical: bool = False) -> N
 
 
 @torch.no_grad()
-def check_canonical_layers(device: torch.device) -> None:
+def check_canonical_layers(
+    device: torch.device, *, sites: int = 13, cap: int = 8
+) -> None:
     """Check the whole plan against ordered QR with an explicit error budget."""
     import random
 
     if dist.get_world_size() not in (2, 4):
         return
     rng = random.Random(407)
-    circuit = Circuit(13, device=device, dtype=torch.complex128)
-    for layer in range(10):
-        for site in range(13):
+    circuit = Circuit(sites, device=device, dtype=torch.complex128)
+    for layer in range(16 if cap >= 64 else 10):
+        for site in range(sites):
             circuit.rx(site, rng.uniform(-2, 2))
             circuit.ry(site, rng.uniform(-2, 2))
-        cuts = range((layer + 1) % 2, 12, 2)
+        cuts = range((layer + 1) % 2, sites - 1, 2)
         for left in (cuts if layer % 3 == 0 else reversed(cuts)):
             circuit.rzz(left + 1, left, rng.uniform(1.1, 2))
     opts = dict(
-        device=device, dtype=torch.complex128, max_bond=8, canonical_truncation=True
+        device=device,
+        dtype=torch.complex128,
+        max_bond=cap,
+        canonical_truncation=True,
+        canonical_center=3 if cap >= 64 else None,
     )
     actual = execute_torch_distributed_mps_forward(circuit, **opts)
     baseline = execute_torch_distributed_mps_forward(
@@ -966,6 +972,7 @@ def main() -> None:
         check_disjoint_layers(device)
         check_disjoint_layers(device, canonical=True)
         check_canonical_layers(device)
+        check_canonical_layers(device, sites=16, cap=64)
         check_independent_sweeps(device)
         check_independent_sweeps(device, join=True)
         check_independent_sweeps(device, join=True, blocks=4)

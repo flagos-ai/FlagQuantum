@@ -318,7 +318,11 @@ class _TruncationSweep:
             if product:
                 self.first = min(self.first, left)
             elif self.first >= left:
-                self.first = right
+                # Inside the left-isometric prefix a unitary preserves the
+                # joined columns. With an exact left isometry factored out,
+                # the remaining right site still has orthonormal columns.
+                if not self.square_gauges or self.first <= right:
+                    self.first = right
             self.last = max(self.last, right)
 
 
