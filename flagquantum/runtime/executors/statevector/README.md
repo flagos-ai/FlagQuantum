@@ -599,7 +599,7 @@ dependencies, rank lightweight candidates and expand parent chains only
 for the selected beam. The mixed search releases each bucket after use.
 They keep the best eight starts per policy. The automatic planner compares
 exchange geometry before remapping gates, so only the winning route needs
-a rewritten circuit. The grouped search considers up to eight boundaries
+a rewritten circuit. The initial grouped search considers up to eight boundaries
 with eight candidates per round. It prunes paths when the swaps already
 spent, the incoming group and the minimum required return swaps would
 exceed the single-swap plan's budget.
@@ -616,6 +616,27 @@ wire dependencies and the four-factor limit per tile. The predicted
 combined savings must exceed one local streaming pass. This extra search
 can increase first-call planning time. It never changes collective order
 based on device-local data, timings or available kernel artifacts.
+
+On one host with eight ranks and at least 25 local bits, a circuit of
+2049 to 4096 instructions can use a second grouped search. If the initial
+plan sends more than eight full three-bit exchanges, the planner tries
+up to 18 boundaries. This search can spend more swaps than the first
+candidate, up to the original fixed-order plan's swap count. It must
+reduce both outbound bytes and estimated exchange time, and save more
+than one modeled local pass after accounting for fusion. The search
+keeps the original route if no candidate qualifies. Set
+`FQ_STATEVECTOR_FUSION_CUTS=0` on every worker to disable this retry.
+
+For a winning long eight-rank route with 29 local bits and complex64
+amplitudes, the planner also scores possible half-shard axes. It counts
+up to five initial tiles per joint interval that can execute without
+touching each axis. A new leading axis must expose at least one extra
+tile per full joint boundary on average. The permutation preserves rank
+ownership and the five lowest address bits. It can change the physical
+output mapping and split transfers into more messages. The estimate uses
+only circuit dependencies, independent of local kernel availability.
+Disabling joint pipelining, sector copies or plan fusion also disables
+this placement.
 
 Set `FQ_STATEVECTOR_SHARD_COST=0` to disable
 this ranking even when a profile is present. Benchmark both policies
@@ -877,6 +898,31 @@ identify the payload path. Check the deployment before applying any
 Socket-specific settings. Leave network selection to NCCL for the
 initial comparison.
 
+### Single-host forward startup
+
+For a fresh dedicated worker on eight A800 GPUs, the default
+`--transport auto` can request `NCCL_CUMEM_ENABLE=0` before creating the
+process group. This selects the conventional NCCL device allocator for
+32-qubit complex64 literal forward circuits that require exchange. All
+eight ranks must agree. The report records `transport_decision` as
+`cuda_malloc` and `nccl_cumem_enable` as the requested setting.
+
+The worker ignores the image version label `NCCL_VERSION` for admission.
+It preserves explicit `NCCL_*` and `FQ_STATEVECTOR_*` settings
+and skips this choice when a system or user NCCL configuration file
+exists. Use `--transport standard` to keep the default NCCL allocator
+policy. The dedicated worker restores the environment on exit. NCCL
+can cache settings for the process lifetime, so start fresh processes
+for each comparison. Calls with an existing process group are unchanged.
+
+Run the default policy from the repository root on one eight-GPU node.
+
+```bash
+torchrun --standalone --nproc-per-node=8 benchmarks/statevector_strong_scaling.py \
+  --family random --n-wires 32 --depth 80 --seed 778 --dtype complex64 \
+  --warmup 2 --repetitions 5 --json-output sv-32-auto.json
+```
+
 ### Two-host forward transport selection
 
 For a dedicated forward benchmark on two A800 hosts, the runner can
@@ -969,7 +1015,11 @@ rotations with absolute angles at most eight radians.
 
 On a single NCCL host with two, four or eight ranks and at least 23 local
 qubits, the same optimization applies when the first change swaps all
-rank qubits with the leading local axes. This path accepts up to 512
+rank qubits with the leading local axes. A 32-qubit eight-rank sweep
+with 2049 to 4096 gates and multiple boundaries can also project when
+axis zero moves to a middle slot. The first cut must select local axes
+1 and 2 plus one axis from 3 through 23. This retains at least 32
+contiguous amplitudes per slice. This path accepts up to 512
 gates under the same gate restrictions. If the X-basis writer is selected,
 every rank builds the common state and applies the Hadamard passes before
 selecting its own sector. Without projection only rank zero has support
@@ -1141,6 +1191,23 @@ exchanges default to one wave. Keeping each peer transfer intact avoids
 extra messages when both halves would contact every peer. Set
 `FQ_STATEVECTOR_JOINT_PIPELINE=1` on every rank to restore two waves
 for eligible exchanges. Scratch capacity and payload stay the same.
+
+For automatic merged complex64 forward execution on two hosts with four
+CUDA ranks each, 30- and 32-qubit plans can move the local split axis
+within the first three positions. The change must free the leading bit at
+two additional inter-host boundaries. Rank ownership stays fixed. At 32
+qubits the new split must also remain legal after the initial projection.
+
+For 32-qubit complex64 forward plans on two hosts with four CUDA ranks
+each, a split transfer can send all seven remote sectors of a half-shard
+in one submission. The eighth sector stays local. This also applies when
+the original placement already permits splitting every exchange after the
+initial projection. Outside graph scope, a worker with at least 8 GiB free
+after state allocation attempts two 1.75 GiB buffers. A group vote selects
+these buffers only when every worker succeeds. Otherwise each worker
+uses two 1 GiB buffers and divides each half into two submissions. A worker
+can temporarily hold the larger pair before a peer declines. Set
+`FQ_STATEVECTOR_JOINT_PIPELINE=0` on all workers to disable axis selection.
 
 On two hosts with four ranks each, a packed three-bit forward exchange
 can put all four cross-host peers in its first batch. This happens when

@@ -62,6 +62,26 @@ ArtifactKind = Literal[
     "shard-tile6",
     "shard-tile7",
     "shard-tile8",
+    "shard-tile8-controlled",
+    "shard-bridge-controlled",
+    "shard-bridge-oriented0",
+    "shard-bridge-oriented1",
+    "shard-bridge-oriented2",
+    "shard-bridge-oriented3",
+    "shard-bridge-oriented4",
+    "shard-bridge-oriented5",
+    "shard-bridge-oriented6",
+    "shard-bridge-oriented7",
+    "shard-bridge-oriented8",
+    "shard-bridge-oriented9",
+    "shard-bridge-oriented10",
+    "shard-bridge-oriented11",
+    "shard-bridge-oriented12",
+    "shard-bridge-oriented13",
+    "shard-bridge-oriented14",
+    "shard-bridge-oriented15",
+    "shard-split2",
+    "shard-split3",
     "shard-tile8-low",
     "shard-single",
     "shard-transpose",
@@ -205,6 +225,8 @@ def artifact_kind(name: str) -> ArtifactKind:
     return _KINDS[name]
 
 
+ORIENTED_BRIDGES = tuple(artifact_kind(f"shard-bridge-oriented{i}") for i in range(16))
+
 SHARD_ABI: dict[ArtifactKind, tuple[str, int, int, int, int, int]] = {
     **{
         artifact_kind(f"shard-tile{w}"): (
@@ -217,6 +239,11 @@ SHARD_ABI: dict[ArtifactKind, tuple[str, int, int, int, int, int]] = {
         )
         for w, shared in enumerate((0, 0, 4096, 4096, 4096, 4096, 8192), 2)
     },
+    "shard-tile8-controlled": ("controlled_tile", 8, 8, 8192, 5, 4),
+    "shard-bridge-controlled": ("controlled_bridge", 8, 8, 8192, 8, 4),
+    **dict.fromkeys(ORIENTED_BRIDGES, ("controlled_bridge", 8, 8, 8192, 8, 4)),
+    "shard-split2": ("_split_receive", 2, 256, 0, 2, 11),
+    "shard-split3": ("_split_receive", 3, 256, 0, 2, 11),
     "shard-tile8-low": ("_tile", 8, 2, 2048, 5, 4),
     "shard-single": ("_single", 1, 256, 0, 2, 2),
     "shard-cx": ("_cx", 2, 256, 0, 1, 3),
@@ -390,6 +417,18 @@ _SOURCE_FILES: dict[str, tuple[str, ...]] = {
     "shard-receive-cx": ("sharding/receive", "program", "tiles/inplace"),
     "shard-joint2": ("sharding/joint_receive", "program", "tiles/inplace"),
     "shard-joint3": ("sharding/joint_receive", "program", "tiles/inplace"),
+    **dict.fromkeys(
+        ("shard-tile8-controlled", "shard-bridge-controlled", *ORIENTED_BRIDGES),
+        (
+            "sharding/controlled",
+            "sharding/jit",
+            "factors/quad",
+            "program",
+            "tiles/inplace",
+        ),
+    ),
+    "shard-split2": ("sharding/split",),
+    "shard-split3": ("sharding/split",),
     "shard-sector-pack2": ("sharding/sectors",),
     "shard-sector-pack3": ("sharding/sectors",),
     "shard-sector-unpack2": ("sharding/sectors",),
