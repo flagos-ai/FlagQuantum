@@ -494,11 +494,8 @@ def execute_torch_distributed_mps_forward(
         if canonical_truncation and not exact_plan:
             assert max_bond is not None
             assert type(p2p_transport) is TorchDistributedMPSTensorTransport
-            sweep = _TruncationSweep(
-                ir.n_wires,
-                max_bond,
-                _SquareTransferTransport(rank, p2p_transport.process_group),
-            )
+            transfer = _SquareTransferTransport(rank, p2p_transport.process_group)
+            sweep = _TruncationSweep(ir.n_wires, max_bond, transfer)
             sweep.square_gauges = square_gauges or brickwork
             sweep.bidirectional = ordered_sweep and default_policy
             if sectors:
@@ -508,7 +505,7 @@ def execute_torch_distributed_mps_forward(
                 )
             if factorization_workspace_policy.memory_budget_bytes is None:
                 assert rotation_bonds is not None
-                product_splits = sweep.product_prefix(rotation_bonds)
+                product_splits = sweep.product_prefix(rotation_bonds, compact=brickwork)
                 if bsz == 1 and planned_rebalance is None:
                     pair_rotations = pack_owned_pair_rotations(
                         ir.instructions,
@@ -797,7 +794,7 @@ def execute_torch_distributed_mps_forward(
             product = instruction_index in product_splits
             tail = None
             if sweep is not None and len(wires) == 2:
-                if pipeline and sweep.cap >= 64 and rank in owners:
+                if pipeline and not product and sweep.cap >= 64 and rank in owners:
                     tail = _projected_layer_work(
                         state,
                         ir.instructions,
@@ -812,7 +809,9 @@ def execute_torch_distributed_mps_forward(
                 left_site = min(wires)
                 if capped_counts is not None and not product:
                     capped_counts[owner_by_wire[left_site]] += 1
-                capped_transport.advance(left_site, boundary=len(owners) == 2)
+                capped_transport.advance(
+                    left_site, boundary=len(owners) == 2, product=product
+                )
             if len(wires) == 1:
                 if rank in owners:
                     if instruction_index in precomputed:

@@ -208,16 +208,21 @@ class _TruncationSweep:
         self.first, self.last = self.intervals.get(start, (start, start))
         self.current = start
 
-    def product_prefix(self, cuts: list[tuple[int, int]]) -> dict[int, int]:
-        """Avoid exchanging sites while exact Pauli products match thin QR shapes.
+    def product_prefix(
+        self, cuts: list[tuple[int, int]], *, compact: bool = False
+    ) -> dict[int, int]:
+        """Plan exact two-term splits until the first possible truncation.
 
-        Stop at the first possible truncation. Every later projection then
-        sees aligned environments and keeps the usual left-isometric split.
+        In stationary brickwork, the old bond may be smaller than both
+        neighbors. A Pauli rotation doubles that bond at most. Keep the
+        smaller representation and replay its width on every owner.
         """
         dims = self.bonds.copy()
         splits = {}
         for index, left in cuts:
             width = 2 * min(dims[left], dims[left + 2])
+            if compact:
+                width = min(width, 2 * dims[left + 1])
             if width > self.cap:
                 break
             if width == 2 * dims[left + 1]:
@@ -235,6 +240,8 @@ class _TruncationSweep:
     ) -> None:
         right = left + 1
         width = 2 * min(self.bonds[left], self.bonds[right + 1])
+        if product:
+            width = min(width, 2 * self.bonds[right])
         self.projecting = width > self.cap
         # In a complete descending sweep the next pair is one or two cuts
         # to the left. Keep the center on the near side to save one QR.

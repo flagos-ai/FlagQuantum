@@ -114,12 +114,14 @@ class _CappedGateTransport(TorchDistributedMPSTensorTransport):
             yield
         self._pending = (src, buffer)
 
-    def advance(self, left: int, *, boundary: bool) -> None:
+    def advance(self, left: int, *, boundary: bool, product: bool = False) -> None:
         # All ranks replay the cuts, even for local gates elsewhere. Migration
         # changes ownership but leaves this site-indexed dimension table intact.
         dims = self.dimensions
         right = dims[left + 2]
         width = 2 * min(dims[left], right)
+        if product:
+            width = min(width, 2 * dims[left + 1])
         inner = min(self.cap, width)
         self.shared_projection = boundary and self.share_splits and width > self.cap
         if self.shared_projection:

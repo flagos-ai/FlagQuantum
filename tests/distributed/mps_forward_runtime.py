@@ -3,8 +3,10 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import random
 import sys
 from dataclasses import replace
+from unittest.mock import patch
 
 import torch
 import torch.distributed as dist
@@ -103,7 +105,6 @@ def check_pauli_product_boundaries(device: torch.device) -> None:
 
 def check_forward_report_fallback(device: torch.device) -> None:
     """One unsupported rank must force all peers to exchange full records."""
-    from unittest.mock import patch
 
     from flagquantum.runtime.executors.mps.distribution import _ForwardReport
 
@@ -181,7 +182,6 @@ def check_scalar_report(device: torch.device) -> None:
 def check_ordered_prefetch(device: torch.device) -> None:
     """The local split may overlap the next receive without extra traffic."""
     from contextlib import nullcontext
-    from unittest.mock import patch
 
     from flagquantum.runtime.executors.mps.transport import (
         mps_p2p_stats,
@@ -243,7 +243,6 @@ def check_ordered_prefetch(device: torch.device) -> None:
 def check_tiled_boundary_statistics(device: torch.device) -> None:
     """Exercise the opted-in large factor check on an actual NCCL split."""
     from importlib.util import find_spec
-    from unittest.mock import patch
 
     if (
         device.type != "cuda"
@@ -308,7 +307,6 @@ def check_tiled_boundary_statistics(device: torch.device) -> None:
 def check_canonical_truncation(device: torch.device) -> None:
     """Compare irregular sweeps with direct dense Schmidt truncation."""
     import math
-    import random
 
     rng = random.Random(92)
     n = 8
@@ -399,7 +397,6 @@ def check_canonical_truncation(device: torch.device) -> None:
 @torch.no_grad()
 def check_initial_sweep_placement(device: torch.device) -> None:
     """Compare direct placement with an explicit migration on the same circuit."""
-    import random
 
     if dist.get_world_size() not in (3, 4):
         return
@@ -465,7 +462,6 @@ def check_initial_sweep_placement(device: torch.device) -> None:
 @torch.no_grad()
 def check_exact_tail_gauges(device: torch.device) -> None:
     """Compare both sweep directions with QR under identical ownership."""
-    import random
 
     if dist.get_world_size() != 2:
         return
@@ -528,10 +524,10 @@ def _check_sweep_equivalence(
 
 
 @torch.no_grad()
-def check_disjoint_layers(device: torch.device, *, canonical: bool = False) -> None:
+def check_disjoint_layers(
+    device: torch.device, *, canonical: bool = False, compact: bool = True
+) -> None:
     """Reversed wires, both layer directions and a repeated overlapping cut."""
-    import random
-    from unittest.mock import patch
 
     from flagquantum.runtime.executors.mps import forward, lookahead
 
@@ -577,7 +573,12 @@ def check_disjoint_layers(device: torch.device, *, canonical: bool = False) -> N
     ):
         actual = execute_torch_distributed_mps_forward(circuit, **opts)
     dist.all_reduce(hits)
-    assert hits[:2].min().item() > 0
+    if canonical and compact:
+        assert (
+            sum(r["method"] == "pauli_product" for r in actual.truncation_records) > 32
+        )
+    else:
+        assert hits[:2].min().item() > 0
     if canonical and dist.get_backend() == "nccl":
         assert hits[2:].min().item() > 0
     else:
@@ -600,7 +601,6 @@ def check_canonical_layers(
     device: torch.device, *, sites: int = 13, cap: int = 8
 ) -> None:
     """Check the whole plan against ordered QR with an explicit error budget."""
-    import random
 
     if dist.get_world_size() not in (2, 4):
         return
@@ -651,7 +651,6 @@ def check_canonical_layers(
 @torch.no_grad()
 def check_canonical_norm_accounting(device: torch.device) -> None:
     """Exercise a complex64 bond that produced a finite but invalid CPU SVD."""
-    import random
 
     if device.type != "cpu" or dist.get_world_size() != 4:
         return
@@ -678,7 +677,6 @@ def check_canonical_norm_accounting(device: torch.device) -> None:
 @torch.no_grad()
 def check_descending_centers(device: torch.device) -> None:
     """Check a change of direction and consecutive descending layers."""
-    import random
 
     if dist.get_world_size() not in (2, 4):
         return
@@ -708,7 +706,6 @@ def check_independent_sweeps(
     device: torch.device, *, join: bool = False, blocks: int = 2
 ) -> None:
     """Interleave projections on disjoint shards and check global diagnostics."""
-    import random
 
     if dist.get_world_size() not in (2, 4):
         return
@@ -755,8 +752,6 @@ def check_boundary_gauges(
     device: torch.device, *, sites: int = 14, reverse: bool = False
 ) -> None:
     """Exercise both transfer directions and overlap on a connected chain."""
-    import random
-    from unittest.mock import patch
 
     world = dist.get_world_size()
     if world not in (2, 3) or (sites != 14 and world != 2):
@@ -831,7 +826,6 @@ def check_boundary_gauges(
 @torch.no_grad()
 def check_shared_projection(device: torch.device) -> None:
     """Check distinct angles, sample order, communication and batch extrema."""
-    import random
 
     if dist.get_world_size() != 2:
         return
@@ -895,8 +889,6 @@ def check_shared_projection(device: torch.device) -> None:
 @torch.no_grad()
 def check_parity_projection(device: torch.device, order: str = "ascending") -> None:
     """Compare global truncation, an exact two-sector split and a declined split."""
-    import random
-    from unittest.mock import patch
 
     from flagquantum.runtime.executors.mps import distribution
 
@@ -1013,6 +1005,12 @@ def main() -> None:
         check_descending_centers(device)
         check_disjoint_layers(device)
         check_disjoint_layers(device, canonical=True)
+        sweep = mps_forward._TruncationSweep
+        prefix = sweep.product_prefix
+        with patch.object(
+            sweep, "product_prefix", lambda self, cuts, **kw: prefix(self, cuts)
+        ):
+            check_disjoint_layers(device, canonical=True, compact=False)
         check_canonical_layers(device)
         check_canonical_layers(device, sites=16, cap=64)
         check_canonical_norm_accounting(device)

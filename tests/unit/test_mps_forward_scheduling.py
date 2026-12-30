@@ -601,6 +601,14 @@ def test_canonical_product_prefix_preserves_thin_shapes_and_stops_at_cap() -> No
     assert sweep.bonds == [1] * 7
     limited = _TruncationSweep(6, 3, TORCH_DISTRIBUTED_P2P)
     assert limited.product_prefix(cuts) == {2: 2, 5: 2}
+    assert limited.product_prefix(cuts, compact=True) == {2: 2, 5: 2, 8: 2, 11: 2}
+    # A second rotation on the middle cut could need four terms. Do not
+    # resume the product plan on the untouched cut after that projection.
+    assert limited.product_prefix(cuts[:3] + [(9, 1), (11, 4)], compact=True) == {
+        2: 2,
+        5: 2,
+        8: 2,
+    }
     assert _TruncationSweep(6, 1, TORCH_DISTRIBUTED_P2P).product_prefix(cuts) == {}
 
 

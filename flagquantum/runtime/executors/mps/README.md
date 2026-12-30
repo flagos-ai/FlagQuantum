@@ -95,7 +95,8 @@ and transfers may increase latency, particularly at small bond dimensions.
 
 Before the first possible truncation the canonical path can apply a
 two-term Pauli rotation independently on both owners when doubling the
-old bond gives exactly the predicted thin QR width. Its record uses
+old bond gives the predicted thin QR width. For the alternating layers
+described below, the doubled bond may also be smaller. Its record uses
 `pauli_product`. Both sites remain in the interval that needs alignment.
 An explicit workspace budget disables this shortcut. After alignment a
 local split may overlap receipt of the next boundary site if the center
@@ -477,6 +478,15 @@ projections and reuses the checked alignment and exact-gauge paths.
 The estimate does not guarantee a smaller peak working set. Changing
 the partition can also change the rank-major order of split diagnostics.
 
+A Pauli rotation is a sum of two product operators. For an incoming
+bond D and outer bonds L and R, the exact width is bounded by
+`2 * min(D, L, R)`. When doubling D attains this bound and fits the cap,
+the owners expand their own sites without exchanging a pair. All ranks
+use the same width for later alignment and transport. At the first cut
+where the bound exceeds the cap, ordered splitting resumes for the rest
+of the circuit. This can change bond dimensions, gauges and split
+records. The prefix itself discards no weight.
+
 With at least eight sites per rank on average, a boundary owner may
 advance disjoint local pairs before waiting for its peer. For outer
 bond dimensions L and R the thin split must fit the cap, so
@@ -586,3 +596,29 @@ Distributed tensors and ordered truncation records matched exactly.
 Message and byte counts were unchanged. Peak rank allocation rose by up
 to 0.50 MiB. Gloo keeps the previous schedule because results varied,
 including a 5% slowdown on four CPU processes at 64 sites descending.
+
+### Compact exact prefix on alternating layers
+
+[Two A100s](https://github.com/flagos-ai/FlagQuantum/actions/runs/52697450308/job/163088824612),
+complex64, seed 407, RX/RY/RZZ. The [probe](https://github.com/flagos-ai/FlagQuantum/blob/7950aa93c8aa2451bf4d8084509693ad90867607/tests/distributed/mps_auto_gpu.py)
+disables compact planning only for the pair control. One GPU uses the
+new plan in a singleton group. Medians of four synchronized slowest-rank
+forward calls after warmup, alternating order, include preparation from
+IR and final canonicalization. Validation gather is outside timing.
+
+Sites/depth/cap | Order | One ms | Pair before ms | Pair after ms | Before/after | One/pair | SVD before/after
+---|---|---:|---:|---:|---:|---:|---:
+32/16/32 | ascending | 155.08 | 266.48 | 152.72 | 1.745× | 1.015× | 116/63
+64/16/64 | ascending | 416.43 | 941.44 | 411.04 | 2.290× | 1.013× | 255/102
+64/16/64 | descending | 425.20 | 955.40 | 421.88 | 2.265× | 1.008× | 255/102
+32/18/128 | ascending | 215.76 | 514.32 | 213.04 | 2.414× | 1.013× | 94/34
+32/16/64 | alternate | 173.30 | 351.12 | 168.56 | 2.083× | 1.028× | 95/38
+128/14/64 | ascending | 498.43 | 1867.76 | 489.31 | 3.817× | 1.019× | 460/115
+32/10/32 | ascending | 33.06 | 133.57 | 27.64 | 4.833× | 1.196× | 53/0
+
+The last circuit avoided all SVDs. For the other six, the new pair
+was within 3% of the new singleton. Most of the speedup came from
+doing less work on both. Normalized infidelity against the previous
+pair at the same cap was below 1.3e-10. The sum of discarded weights
+changed by less than 1e-6. These comparisons do not bound the error
+against uncapped simulation.
