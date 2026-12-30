@@ -1,225 +1,177 @@
-"""Compare a singleton subgroup and the full sharded process group."""
+"""Fixed-input dense RZZ boundary benchmark with a column-sharded Gram solve."""
 
 import json
-import random
 import statistics
 import time
 
 import torch
 import torch.distributed as dist
 
-from flagquantum.circuit import Circuit
-from flagquantum.runtime.executors.mps.forward import (
-    execute_torch_distributed_mps_forward as execute,
-)
-from flagquantum.runtime.executors.mps.forward import gather_mps_for_validation
-from flagquantum.simulation.mps.factorization import (
-    mps_gram_eigh_stats,
-    reset_mps_gram_eigh_stats,
-)
-
-
-from flagquantum.runtime.executors.mps.canonicalization import _TruncationSweep
-from flagquantum.runtime.executors.mps.transport import (
-    reset_mps_p2p_stats,
-    mps_p2p_stats,
-)
-from flagquantum.simulation.mps import rank_local
-from flagquantum.runtime.executors.mps import canonicalization as sweep
-
-
-def inner(x, y):
-    acc = torch.ones(1, 1, dtype=torch.complex128)
-    for a, b in zip(x, y, strict=True):
-        z = (acc @ b.flatten(1)).reshape(acc.shape[0] * 2, -1)
-        acc = a.flatten(0, 1).mH @ z
-    return acc.item()
+from flagquantum.simulation.mps.factorization import _checked_gram_statistics
+from flagquantum.simulation.mps.rank_local import _contract_pair_matrix
 
 
 @torch.no_grad()
 def compare(device):
-    rank, world = dist.get_rank(), dist.get_world_size()
-    single = dist.new_group([0])
+    if dist.get_world_size() != 2:
+        return
+    rank = dist.get_rank()
     gpu = device.type == "cuda"
-    enabled = sweep._defer_count
-    width = sweep.alignment_width
-    factor = sweep.try_alignment_segment
-    prepare = _TruncationSweep.prepare
-    split = rank_local._split_pair_matrix
-    modes = ("one", "old", "new")
-    for n, depth, cap, order in [
-        (32, 10, 64, "alternate"),
-        (64, 9, 64, "descending"),
-        (32, 10, 128, "descending"),
-        (64, 10, 128, "ascending"),
-        (64, 10, 64, "ascending"),
-    ]:
-        circuit = Circuit(n, device=device, dtype=torch.complex64)
-        rng = random.Random(407)
-        for layer in range(depth):
-            for q in range(n):
-                circuit.rx(q, torch.tensor(rng.uniform(-1.5, 1.5), device=device))
-                circuit.ry(q, torch.tensor(rng.uniform(-3, 3), device=device))
-            for q in (
-                reversed(range(n - 1))
-                if order == "descending" or (order == "alternate" and layer % 2)
-                else range(n - 1)
-            ):
-                circuit.rzz(
-                    q, q + 1, torch.tensor(rng.uniform(1.1, 2.0), device=device)
+
+    def sync():
+        if gpu:
+            torch.cuda.synchronize(device)
+
+    for k in ((512, 1024, 2048) if gpu else (64, 128)):
+        g = torch.Generator(device=device).manual_seed(407 + k)
+
+        def sample():
+            return (
+                torch.randn(
+                    1, k, 2, k, dtype=torch.complex64, device=device, generator=g
                 )
-        ir = circuit.to_ir()
-        samples = {m: [] for m in modes}
-        states = {}
+                / (2 * k) ** 0.5
+            )
+
+        left, right = sample(), sample()
+        phase = torch.exp(
+            torch.tensor([-0.7j, 0.7j, 0.7j, -0.7j], device=device)
+        ).reshape(1, 4, 1)
+        # rank 0 owns the contracted pair, as in the boundary executor
+        pair = (
+            _contract_pair_matrix(left, right, phase, reverse=False)
+            if not rank
+            else None
+        )
+        modes = ("local", "split")
+        times = {m: [] for m in modes}
         stats = {}
-        for i in range(6):
-            for m in (modes if i % 2 == 0 else modes[::-1]):
-                w = 1 if m == "one" else world
-                phase = [0.0, 0.0]
-
-                def route(self, *args, **kw):
-
-                    if i != 5:
-                        return prepare(self, *args, **kw)
-                    started = time.perf_counter()
-                    result = prepare(self, *args, **kw)
-                    phase[0] += 1000 * (time.perf_counter() - started)
-                    return result
-
-                def profile(matrix, **kw):
-                    started = time.perf_counter()
-                    result = split(matrix, **kw)
-                    if min(matrix.shape[-2:]) > cap:
-                        phase[1] += 1000 * (time.perf_counter() - started)
-                    return result
-
-                totals = [0, 0]
-
-                def count(*args):
-                    n = enabled(*args)
-                    totals[0] += n
-                    return n
-
-                def checked(sites, **kw):
-                    result = factor(sites, **kw)
-                    totals[0] += len(sites)
-                    if result is not None:
-                        totals[1] += len(sites)
-                    return result
-
-                sweep._defer_count = (
-                    (count if i == 5 else enabled) if m != "old" else (lambda *_: 0)
-                )
-                sweep.alignment_width = width
-                sweep.try_alignment_segment = checked if i == 5 else factor
-                _TruncationSweep.prepare = route if i == 5 else prepare
-                rank_local._split_pair_matrix = profile if i == 5 else split
-                reset_mps_p2p_stats()
+        outputs = {}
+        for i in range(8):
+            for mode in modes if i % 2 == 0 else modes[::-1]:
+                split = mode == "split"
+                profile = i == 7
                 dist.barrier()
-                if rank >= w:
-                    continue
-                group = single if w == 1 else None
-                reset_mps_gram_eigh_stats()
+                sync()
                 if gpu:
-                    torch.cuda.synchronize(device)
                     torch.cuda.reset_peak_memory_stats(device)
+                stamps = []
+
+                def mark():
+                    if profile:
+                        sync()
+                        stamps.append(time.perf_counter())
+
                 t = time.perf_counter()
-                r = execute(
-                    ir,
-                    device=device,
-                    dtype=torch.complex64,
-                    max_bond=cap,
-                    canonical_truncation=True,
-                    process_group=group,
-                )
-                if gpu:
-                    torch.cuda.synchronize(device)
-                ms = (time.perf_counter() - t) * 1000
-                peak = torch.cuda.max_memory_allocated(device) if gpu else 0
-                latency = torch.tensor(ms, device=device, dtype=torch.float64)
-                dist.all_reduce(latency, op=dist.ReduceOp.MAX, group=group)
-                if 1 <= i <= 4:
-                    samples[m].append(latency.item())
-                if i == 5:
-                    s = r.summary()
-                    counts = mps_gram_eigh_stats()
-                    row = torch.tensor(
-                        [
-                            *phase,
-                            mps_p2p_stats()["host_wait_seconds"] * 1000,
-                            r.alignment_messages,
-                            peak,
-                            s["communication_messages"],
-                            s["communication_bytes"],
-                            counts["selected_fp64"],
-                            counts["fallbacks"],
-                            *totals,
-                            r.canonicalization.residual,
-                        ],
-                        device=device,
-                    )
-                    traffic = [torch.empty_like(row) for _ in range(w)]
-                    dist.all_gather(traffic, row, group=group)
-                    state = gather_mps_for_validation(r)
-                    if not rank:
-                        states[m] = [
-                            a[0].cpu().to(torch.complex128) for a in state.tensors
-                        ]
-                        stats[m] = dict(
-                            world_size=w,
-                            local_world_size=w,
-                            node_count=1,
-                            distribution_semantics=s["distribution_semantics"],
-                            rank_ownership=r.shard_state.ownership,
-                            rank_tensor_bytes=r.rank_tensor_bytes,
-                            prepare_split_wait_ms_alignmsgs_peak_msgs_bytes_selected_fallback=[
-                                a.tolist() for a in traffic
-                            ],
-                            median_ms=statistics.median(samples[m]),
-                            samples_ms=samples[m],
-                            alignment_steps=r.alignment_steps,
-                            scalability_claim_allowed=False,
-                            blockers=["single-host development comparison"],
+                mark()
+                if split:
+                    if rank:
+                        tile = left.new_empty((1, 2 * k, k))
+                        dist.recv(tile, src=0)
+                    else:
+                        dist.send(pair[:, :, k:].contiguous(), dst=1)
+                        tile = pair[:, :, :k]
+                else:
+                    tile = pair
+                mark()
+                if tile is not None:
+                    x = tile.to(torch.complex128)
+                    gram = x @ x.mH
+                    if split:
+                        dist.reduce(torch.view_as_real(gram), 0)
+                mark()
+                if not rank:
+                    vals, u = torch.linalg.eigh(gram)
+                    basis = u[:, :, -k:].flip(-1).contiguous()
+                    singular = vals.flip(-1).clamp_min(0).sqrt().float()
+                    del u, vals
+                if tile is not None:
+                    del gram
+                mark()
+                if split:
+                    if rank:
+                        basis = x.new_empty((1, 2 * k, k))
+                    dist.broadcast(torch.view_as_real(basis), 0)
+                if tile is not None:
+                    projected = (basis.mH @ x).to(torch.complex64)
+                    del x
+                if split:
+                    if rank:
+                        dist.send(projected.contiguous(), dst=0)
+                    else:
+                        other = torch.empty_like(
+                            projected, memory_format=torch.contiguous_format
                         )
-                    del state
-                del r
+                        dist.recv(other, src=1)
+                        projected = torch.cat((projected, other), -1)
+                        del other
+                mark()
+                if not rank:
+                    result = (basis.to(torch.complex64), singular, projected)
+                    checks = []
+                    assert _checked_gram_statistics(result, k, checks)
+                if tile is not None:
+                    del basis, projected
+                del tile
+                sync()
+                ms = (time.perf_counter() - t) * 1e3
+                mark()
+                row = torch.tensor(
+                    [ms, torch.cuda.max_memory_allocated(device) / 2**20 if gpu else 0],
+                    device=device,
+                    dtype=torch.float64,
+                )
+                dist.all_reduce(row, op=dist.ReduceOp.MAX)
+                if 1 <= i <= 6:
+                    times[mode].append(row[0].item())
+                if not rank:
+                    if profile:
+                        outputs[mode] = tuple(a.cpu() for a in result)
+                        stats[mode] = dict(
+                            ms=statistics.median(times[mode]),
+                            samples=times[mode],
+                            peak_mib=row[1].item(),
+                            gap=checks[0][1],
+                            discarded=checks[0][2],
+                            phases_ms=[
+                                1000 * (b - a) for a, b in zip(stamps, stamps[1:])
+                            ],
+                        )
+                    del result, singular
         if not rank:
-            a, b = states["one"], states["new"]
-            c = states["old"]
-            loss = 1 - abs(inner(a, b)) ** 2 / (inner(a, a).real * inner(b, b).real)
+            # Compare reconstructed states in bounded tiles outside timing.
+            u, s, v = outputs["local"]
+            q, z, w = outputs["split"]
+            err = energy = 0.0
+            for start in range(0, 2 * k, 256):
+                a = u.to(device, torch.complex128) @ v[:, :, start : start + 256].to(
+                    device, torch.complex128
+                )
+                b = q.to(device, torch.complex128) @ w[:, :, start : start + 256].to(
+                    device, torch.complex128
+                )
+                err += (a - b).abs().square().sum().item()
+                energy += a.abs().square().sum().item()
+                del a, b
             print(
-                "MPS_DEFER "
+                "MPS_GRAM_AB "
                 + json.dumps(
                     dict(
-                        device=torch.cuda.get_device_name(device) if gpu else "cpu",
-                        torch=str(torch.__version__),
-                        n=n,
-                        order=order,
-                        depth=depth,
-                        cap=cap,
+                        device=torch.cuda.get_device_name(device) if gpu else "CPU",
+                        cap=k,
                         stats=stats,
-                        infidelity=loss,
-                        speedup=stats["one"]["median_ms"] / stats["new"]["median_ms"],
-                        gain=stats["old"]["median_ms"] / stats["new"]["median_ms"],
-                        old_loss=1
-                        - abs(inner(c, b)) ** 2 / (inner(c, c).real * inner(b, b).real),
+                        gain=stats["local"]["ms"] / stats["split"]["ms"],
+                        relative_error=(err / energy) ** 0.5,
+                        spectrum_max_error=(s - z).abs().max().item(),
                     ),
                     allow_nan=False,
                 ),
                 flush=True,
             )
         dist.barrier()
-    sweep._defer_count = enabled
-    sweep.alignment_width = width
-    sweep.try_alignment_segment = factor
-    _TruncationSweep.prepare = prepare
-    rank_local._split_pair_matrix = split
-    if not rank:
-        dist.destroy_process_group(single)
 
 
 if __name__ == "__main__":
-    torch.set_num_threads(1)
     dist.init_process_group("gloo")
     try:
         compare(torch.device("cpu"))
