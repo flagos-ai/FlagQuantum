@@ -676,6 +676,7 @@ def test_replay_reconsiders_width_once_when_more_slices_become_local(
     graph.replay.side_effect = lambda upload: upload[1].clone()
     context = copy_context()
     context.run(slice_replay._last.set, None)
+    monkeypatch.setattr(torch, "are_deterministic_algorithms_enabled", lambda: False)
     monkeypatch.setattr(slice_replay, "cuda_graph_device", lambda *_: nullcontext())
     rows = torch.arange(8, dtype=torch.float64).to(torch.complex128).view(8, 1)
 

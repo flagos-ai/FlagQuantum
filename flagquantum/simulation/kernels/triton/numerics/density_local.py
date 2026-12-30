@@ -564,7 +564,7 @@ def _fused_density_local(
     ):
         return cast(
             torch.Tensor,
-            _DensityProduct.apply(targets, rho, *ops),  # type: ignore[no-untyped-call]
+            cast(Any, _DensityProduct.apply)(targets, rho, *ops),
         )
     if torch.get_device_module(device).current_device() != device.index:
         with torch.get_device_module(device).device(device):

@@ -121,7 +121,5 @@ def packed_probabilities(
                 )
     return cast(
         torch.Tensor,
-        _PackedProbabilities.apply(  # type: ignore[no-untyped-call]
-            angles, tuple(steps), names, ir.n_wires
-        ),
+        cast(Any, _PackedProbabilities.apply)(angles, tuple(steps), names, ir.n_wires),
     )
