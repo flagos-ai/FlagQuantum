@@ -83,17 +83,27 @@ extern "C" __global__ void exclude64(
     int start = offsets[check], size = int(offsets[check+1]) - start;
     long long base = (long long)blockIdx.y * edges + start;
     double sign = signs[(long long)blockIdx.y*checks + check] ? -1.0 : 1.0;
-    double values[4] = {sign,sign,sign,sign};
-    for (int tile=0; tile<size; tile+=32) {
-        double local = 1.0;
-        if (tile+lane < size)
-            local = bound(tanh(0.5 * bound(in[base+tile+lane], clip)), limit);
-        #pragma unroll
-        for (int k=0; k<32; ++k) {
-            double x = __shfl_sync(0xffffffffu,local,k);
+    double factors[4], values[4];
+    #pragma unroll
+    for (int j=0; j<4; ++j) {
+        int edge = lane + 32*j;
+        factors[j] = edge < size
+            ? bound(tanh(0.5 * bound(in[base+edge], clip)), limit) : 1.0;
+    }
+    // Future tiles share the same ordered prefix. Only the current
+    // tile skips a factor. Earlier tiles consume the whole suffix.
+    double prefix = sign;
+    #pragma unroll
+    for (int tile=0; tile<4; ++tile) {
+        if (32*tile < size) {
+            values[tile] = prefix;
             #pragma unroll
-            for (int j=0; j<4; ++j) {
-                if (lane+32*j != tile+k) values[j] *= x;
+            for (int k=0; k<32; ++k) {
+                double x = __shfl_sync(0xffffffffu, factors[tile], k);
+                #pragma unroll
+                for (int j=0; j<tile; ++j) values[j] *= x;
+                if (lane != k) values[tile] *= x;
+                prefix *= x;
             }
         }
     }

@@ -146,7 +146,9 @@ def test_resident_from_circuit(device: str) -> None:
 
 
 @pytest.mark.triton
-@pytest.mark.parametrize("degree", [1, 31, 32, 33, 89, 128, 129])
+@pytest.mark.parametrize(
+    "degree", [1, 31, 32, 33, 63, 64, 65, 89, 95, 96, 97, 127, 128, 129]
+)
 def test_large_check_order_and_parity(device: str, degree: int) -> None:
     if device != "cuda":
         pytest.skip("CUDA only")
@@ -181,6 +183,10 @@ def test_large_check_order_and_parity(device: str, degree: int) -> None:
     messages[0, ::2] = 0
     messages[1].fill_(30)
     messages[2].fill_(-30)
+    # A single zero in the last tile leaves exactly its own excluded
+    # product nonzero, including when the tile has just one edge.
+    messages[3].fill_(7)
+    messages[3, degree - 1] = 0
     assert torch.equal(
         bp._exchange(plan, messages.clone(), bits),
         bp._exchange(fast, messages.clone(), bits),

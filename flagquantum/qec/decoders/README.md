@@ -54,8 +54,13 @@ ten-minute SDK workflow; edit one input column and inspect its chosen edge.
 ### Resident FP64 belief propagation
 
 The wide CUDA path fuses tangent conversion, ordered check products and
-inverse tangent conversion into a single warp kernel. When no check has
-degree one, the first round of zero messages cannot change a decision.
+inverse tangent conversion into a single warp kernel. Each group of 32 edges
+starts from the ordered product of all earlier groups. Only the current
+group needs to skip its own edge. This preserves FP64 multiplication
+order and handles exact zeros without division.
+
+When no check has degree one, the first round of zero messages cannot change
+a decision.
 For plans with at least two iterations, the next round can reuse two
 precomputed messages per edge, one for each syndrome sign. This costs
 16 bytes per edge of static FP64 plan storage. The iteration count still
