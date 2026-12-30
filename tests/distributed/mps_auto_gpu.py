@@ -25,6 +25,7 @@ from flagquantum.runtime.executors.mps.transport import (
     mps_p2p_stats,
 )
 from flagquantum.simulation.mps import rank_local
+from flagquantum.runtime.executors.mps import canonicalization as sweep
 
 
 def inner(x, y):
@@ -40,6 +41,8 @@ def compare(device):
     rank, world = dist.get_rank(), dist.get_world_size()
     single = dist.new_group([0])
     gpu = device.type == "cuda"
+    width = sweep.alignment_width
+    factor = sweep.try_alignment_segment
     prepare = _TruncationSweep.prepare
     split = rank_local._split_pair_matrix
     modes = ("one", "old", "new")
@@ -47,6 +50,8 @@ def compare(device):
         (32, 10, 64, "alternate"),
         (64, 9, 64, "descending"),
         (32, 10, 128, "descending"),
+        (64, 10, 128, "ascending"),
+        (64, 10, 64, "ascending"),
     ]:
         circuit = Circuit(n, device=device, dtype=torch.complex64)
         rng = random.Random(407)
@@ -56,7 +61,7 @@ def compare(device):
                 circuit.ry(q, torch.tensor(rng.uniform(-3, 3), device=device))
             for q in (
                 reversed(range(n - 1))
-                if order == "descending" or layer % 2
+                if order == "descending" or (order == "alternate" and layer % 2)
                 else range(n - 1)
             ):
                 circuit.rzz(
@@ -72,8 +77,7 @@ def compare(device):
                 phase = [0.0, 0.0]
 
                 def route(self, *args, **kw):
-                    if m == "old":
-                        self.bidirectional = False
+
                     if i != 5:
                         return prepare(self, *args, **kw)
                     started = time.perf_counter()
@@ -88,7 +92,22 @@ def compare(device):
                         phase[1] += 1000 * (time.perf_counter() - started)
                     return result
 
-                _TruncationSweep.prepare = route if m == "old" or i == 5 else prepare
+                totals = [0, 0]
+
+                def checked(sites, **kw):
+                    result = factor(sites, **kw)
+                    totals[0] += len(sites)
+                    if result is not None:
+                        totals[1] += len(sites)
+                    return result
+
+                sweep.alignment_width = (
+                    (lambda site, cap: 0)
+                    if m == "old"
+                    else width if gpu else (lambda site, cap: cap)
+                )
+                sweep.try_alignment_segment = checked if i == 5 else factor
+                _TruncationSweep.prepare = route if i == 5 else prepare
                 rank_local._split_pair_matrix = profile if i == 5 else split
                 reset_mps_p2p_stats()
                 dist.barrier()
@@ -129,6 +148,7 @@ def compare(device):
                             s["communication_bytes"],
                             counts["selected_fp64"],
                             counts["fallbacks"],
+                            *totals,
                         ],
                         device=device,
                     )
@@ -162,7 +182,7 @@ def compare(device):
             c = states["old"]
             loss = 1 - abs(inner(a, b)) ** 2 / (inner(a, a).real * inner(b, b).real)
             print(
-                "MPS_BI "
+                "MPS_SEG "
                 + json.dumps(
                     dict(
                         device=torch.cuda.get_device_name(device) if gpu else "cpu",
@@ -183,6 +203,8 @@ def compare(device):
                 flush=True,
             )
         dist.barrier()
+    sweep.alignment_width = width
+    sweep.try_alignment_segment = factor
     _TruncationSweep.prepare = prepare
     rank_local._split_pair_matrix = split
     if not rank:

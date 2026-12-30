@@ -9,7 +9,7 @@ from typing import NamedTuple
 import torch
 
 from ..kernels.dispatch import _opt_in_environment_flag
-from .training_policy import _auto_enabled
+from .training_policy import _auto_enabled, cuda_stream_is_capturing
 
 _CHAIN_SHAPE = (1, 64, 2, 64)
 _MAX_CHAIN_LENGTH = 8
@@ -141,6 +141,46 @@ def chain_enabled(site: torch.Tensor) -> bool:
     return _chain_enabled(site)
 
 
+def alignment_width(site: torch.Tensor, cap: int) -> int:
+    """Select a bounded local alignment segment for canonical inference."""
+    if (
+        cap not in (64, 128)
+        or not site.is_cuda
+        or site.dtype != torch.complex64
+        or torch.is_grad_enabled()
+        or torch.is_inference_mode_enabled()
+        or torch.compiler.is_compiling()
+        or any(
+            key in os.environ
+            for key in ("FQ_MPS_CHAIN_QR", "FQ_MPS_AUTO", "FQ_MPS_SVD_DRIVER")
+        )
+        or cuda_stream_is_capturing(site.device)
+        or torch.cuda.get_device_name(site.device) != "NVIDIA A100-SXM4-40GB"
+    ):
+        return 0
+    return cap
+
+
+def try_alignment_segment(
+    sites: Sequence[torch.Tensor], *, right: bool
+) -> ChainFactorization | None:
+    """Validate the whole run before committing any site or boundary transfer."""
+    if not sites:
+        return None
+    bond = sites[0].shape[1]
+    if bond not in (64, 128) or not 6 <= len(sites) <= 2048 // bond:
+        return None
+    if any(
+        site.shape != (1, bond, 2, bond)
+        or site.dtype != torch.complex64
+        or site.device != sites[0].device
+        or site.requires_grad
+        for site in sites
+    ):
+        return None
+    return _factor_chain(sites, right=right)
+
+
 def _factor_chain(
     sites: Sequence[torch.Tensor], *, right: bool
 ) -> ChainFactorization | None:
@@ -181,6 +221,8 @@ def try_canonical_chain(
 
 __all__ = (
     "ChainFactorization",
+    "alignment_width",
+    "try_alignment_segment",
     "chain_enabled",
     "try_canonical_chain",
 )

@@ -10,6 +10,8 @@ import torch
 import torch.distributed as dist
 
 from ....simulation.mps.canonical_chain import (
+    alignment_width,
+    try_alignment_segment,
     chain_enabled,
     try_canonical_chain,
 )
@@ -166,7 +168,7 @@ class _TruncationSweep:
     """Track the interval outside which the MPS is already isometric.
 
     All ranks simulate the same thin splits. A one-site unitary preserves
-    either isometry. Each ordered QR/SVD places its weights on the right.
+    either isometry. A projected pair can carry its weights in either direction.
     Only a split that can discard weight needs both environments aligned.
     """
 
@@ -179,6 +181,7 @@ class _TruncationSweep:
         self.square_gauges = False
         self.projecting = False
         self.bidirectional = False
+        self.segment: int | None = None
         self.previous: int | None = None
         self.weights_left = False
         self.intervals: dict[int, tuple[int, int]] = {}
@@ -265,7 +268,20 @@ class _TruncationSweep:
                     range(min(self.last, end + 1), max(right, start - 1), -1),
                 ),
             ):
-                for wire in wires:
+                if self.segment is None and len(wires) >= 6:
+                    self.segment = (
+                        alignment_width(_reference(state), self.cap)
+                        if self.bidirectional
+                        else 0
+                    )
+                segment = self.segment or 0
+                for wire, ready, _ in _local_steps(
+                    state,
+                    wires,
+                    right=step is _right_step,
+                    grouped=bool(segment) and len(wires) >= 6,
+                    segment=segment,
+                ):
                     # Both environments need isometries only. A diagonal
                     # unitary cancels against the transfer on the next site.
                     count, size, _ = step(
@@ -278,7 +294,7 @@ class _TruncationSweep:
                                 state.local_tensors[wire], left=step is _left_step
                             )
                             if self.square_gauges and wire in state.local_tensors
-                            else None
+                            else ready
                         ),
                     )
                     self.messages += count
@@ -299,6 +315,7 @@ def _local_steps(
     *,
     right: bool,
     grouped: bool,
+    segment: int = 0,
 ) -> Iterator[tuple[int, tuple[torch.Tensor, torch.Tensor] | None, int]]:
     """Yield sweep steps, replacing supported local runs with one chain."""
 
@@ -309,6 +326,9 @@ def _local_steps(
     local = state.local_tensors
     offset = 0
     selected = tuple(qubits)
+    width = segment or 64
+    limit = 2048 // width if segment else 8
+    factor = try_alignment_segment if segment else try_canonical_chain
     while offset < len(selected):
         first = selected[offset]
         if first not in local:
@@ -316,13 +336,13 @@ def _local_steps(
             offset += 1
             continue
         run = []
-        for wire in selected[offset : offset + 8]:
+        for wire in selected[offset : offset + limit]:
             tensor = local.get(wire)
-            if tensor is None or tensor.shape != (1, 64, 2, 64):
+            if tensor is None or tensor.shape != (1, width, 2, width):
                 break
             run.append(wire)
         result = (
-            try_canonical_chain([local[wire] for wire in run], right=right)
+            factor([local[wire] for wire in run], right=right)
             if len(run) >= 2
             else None
         )
