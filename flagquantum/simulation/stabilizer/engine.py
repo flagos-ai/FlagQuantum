@@ -20,8 +20,7 @@ from flagquantum.core.ir.circuit import CircuitIR, MeasurementNode, ensure_circu
 from flagquantum.core.operators.channels import KrausChannel
 from flagquantum.core.operators.schema import canonical_opcode, get_operator_schema
 from flagquantum.simulation.pauli_propagation.clifford import (
-    _ADJOINT_GATES,
-    _conjugate_step,
+    _propagate_adjoint,
 )
 
 from ...errors import CapabilityError, FlagQuantumError, ValidationError
@@ -219,7 +218,12 @@ def _clifford_instructions(ir: CircuitIR) -> tuple[tuple[str, tuple[int, ...]], 
 
     translated: list[tuple[str, tuple[int, ...]]] = []
     for index, instruction in enumerate(ir.instructions):
-        opcode = canonical_opcode(instruction.name)
+        # Instruction already canonicalizes names and normalizes wire tuples.
+        opcode = instruction.name
+        gate = _GATE_NAMES.get(opcode)
+        if gate is not None:
+            translated.append((gate, instruction.wires))
+            continue
         schema = get_operator_schema(opcode)
         if schema is not None and schema.channel:
             raise CapabilityError(
@@ -227,13 +231,7 @@ def _clifford_instructions(ir: CircuitIR) -> tuple[tuple[str, tuple[int, ...]], 
                 "sampling executes noiseless Clifford circuits, and a channel "
                 "here would return samples from a different circuit"
             )
-        gate = _GATE_NAMES.get(opcode)
-        if gate is not None:
-            translated.append((gate, tuple(int(qubit) for qubit in instruction.wires)))
-            continue
-        expansion = expand_gate(
-            opcode, tuple(int(qubit) for qubit in instruction.wires)
-        )
+        expansion = expand_gate(opcode, instruction.wires)
         if expansion is None:
             raise CapabilityError(
                 f"instruction {index} {opcode!r} is not a Clifford gate; "
@@ -395,15 +393,8 @@ def pauli_readout(
 
     ir = ensure_circuit_ir(program)
     letters = _pauli_letters(ir.n_wires, x, y, z)
-    phase = 0
-    # Walking the instructions backwards while pushing each gate's adjoint is
-    # `U^dagger P U` for the whole program: `U^dagger = G_1^dagger ... G_n^dagger`
-    # acts on `P` from the left as `G_n^dagger` down to `G_1^dagger`.
-    for gate, support in reversed(_clifford_instructions(ir)):
-        letters, phase = _conjugate_step(
-            _ADJOINT_GATES.get(gate, gate), support, letters, phase
-        )
-    if any(letter in "XY" for letter in letters):
+    letters, phase = _propagate_adjoint(_clifford_instructions(ir), letters)
+    if "X" in letters or "Y" in letters:
         return PauliReadout(letters=letters, phase=phase, expectation=0)
     # `U^dagger P U` is Hermitian because `P` is, so `i**phase` is real here and
     # the power is even. An odd power would mean the conjugation left the Pauli
