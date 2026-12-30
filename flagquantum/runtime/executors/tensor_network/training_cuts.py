@@ -1182,16 +1182,22 @@ def _grid_cuts(
         if _prefer_grid_projection((peak, cost, writes), projection_score):
             cuts, path = bonds, projected
             peak, cost, writes = projection_score
-    # The third and fifth cuts can be the first rows to fit their
-    # respective packed and streamed budgets. Refine these expensive
-    # rows before choosing which branches to share between assignments.
+    # Refine expensive packed and streamed rows before grouping assignments.
+    # With one slice per rank there is no cross-slice reuse to amortize
+    # large intermediates. Allow the full single-slice tape budget there.
+    single_row = len(labels) == len(cuts) == 4
     if (
         small_grid
         and not stage_seed
         and size == 16
-        and len(cuts) in (3, 5)
         and peak >= 1 << 22
-        and 256 * 1024**2 <= writes * size <= _STREAMED_COMPLEX_LIMIT
+        and (
+            (single_row and writes * size >= 1024**3)
+            or (
+                len(cuts) in (3, 5)
+                and 256 * 1024**2 <= writes * size <= _STREAMED_COMPLEX_LIMIT
+            )
+        )
     ):
         path = _retune_grid_row(path, specs, plan.output_labels, cuts)
         peak, cost, writes = _path_score(path)

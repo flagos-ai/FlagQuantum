@@ -551,9 +551,37 @@ def _retune_grid_row(
     best = cost + penalty * writes
     weight = (16 if len(cuts) == 3 else 4) * DEFAULT_WRITE_WEIGHT
     trials = tuple((seed, weight) for seed, _ in _DEFAULT_TRIALS)
-    for trial in _annealed_orders(path, operands, outputs, trials, cut=frozenset(cuts)):
+    cut = frozenset(cuts)
+
+    def promising(high: int, work: int, volume: int) -> bool:
+        return high <= peak and volume * 8 <= writes * 7 and work * 3 <= cost * 4
+
+    single = len(cuts) == 4
+    if single:
+        trials += ((7, penalty),)
+    for trial in _annealed_orders(
+        path, operands, outputs, trials, cut=cut, accept=promising if single else None
+    ):
         high, work, volume = _path_score(trial)
+        if single:
+            # A write-biased search can expose cheaper local groupings.
+            # Only refine substantial tape reductions, then try recovering
+            # products with one pass at the ordinary write weight.
+            if not promising(high, work, volume):
+                continue
+            trial = _rotate_binary_path(trial, operands, outputs, cut, True, 0)
+            high, work, volume = _path_score(trial)
+            if work > cost:
+                (balanced,) = _annealed_orders(
+                    trial, operands, outputs, _DEFAULT_TRIALS[:1], cut=cut
+                )
+                h, w, v = _path_score(balanced)
+                if h <= peak and w <= cost and v * 8 <= writes * 7:
+                    high, work, volume, trial = h, w, v, balanced
         score = work + penalty * volume
         if high <= peak and volume < writes and work * 8 <= cost * 9 and score < best:
             path, best = trial, score
+            # Bound cold planning once a quarter of the tape is eliminated.
+            if single and volume * 4 <= writes * 3:
+                break
     return path

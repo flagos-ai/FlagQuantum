@@ -1687,6 +1687,10 @@ def _sparse_grid(side: int, depth: int, seed: int, drop: float) -> fq.Circuit:
 @pytest.mark.parametrize(
     "side, depth, seed, drop, world, peak_bits, products, writes",
     [
+        (8, 12, 103, 0.3, 16, 23, 4_600_000_000, 125_000_000),
+        (8, 12, 23, 0.3, 16, 23, 5_900_000_000, 79_000_000),
+        (10, 10, 7, 0.2, 16, 24, 13_000_000_000, 115_000_000),
+        (10, 10, 33, 0.25, 16, 23, 8_150_000_000, 55_000_000),
         (13, 6, 29, 0.0, 4, 18, 86_000_000, 2_900_000),
         (13, 6, 29, 0.0, 8, 18, 70_000_000, 2_500_000),
         (13, 6, 29, 0.0, 16, 17, 59_000_000, 2_200_000),
@@ -1985,6 +1989,26 @@ def test_retuning_rejects_oversized_or_compute_heavy_rotations(
         training_rotations, "_annealed_orders", Mock(return_value=trials)
     )
     assert training_rotations._retune_grid_row(path, (), (), (1, 2, 3)) == path
+
+
+def test_single_grid_stops_after_recovering_products(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flagquantum.runtime.executors.tensor_network import training_rotations as tr
+    from flagquantum.simulation.tensor_network.models import PairContractionStep
+
+    step = PairContractionStep(0, "a", "b", (), (), (), (), 1000, 32)
+    path = (step, step)
+    heavy = (replace(step, estimated_cost=1200, intermediate_size=16),) * 2
+    balanced = (replace(step, intermediate_size=24),) * 2
+    candidates = iter((path, heavy, path))
+    search = Mock(side_effect=[candidates, iter((balanced,))])
+    monkeypatch.setattr(tr, "_annealed_orders", search)
+    monkeypatch.setattr(tr, "_rotate_binary_path", Mock(return_value=heavy))
+
+    assert tr._retune_grid_row(path, (), (), (1, 2, 3, 4)) == balanced
+    assert list(candidates) == [path]
+    assert search.call_count == 2
 
 
 def test_gate_capture_reserves_contraction_workspace(
