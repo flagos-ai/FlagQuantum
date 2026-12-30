@@ -373,3 +373,226 @@ def test_rounded_operator_cannot_certify_a_ritz_pair() -> None:
     assert pair.vector.dtype == torch.float32
     assert pair.value == pytest.approx(1.0 + 1e-8, abs=1e-14)
     assert pair.residual == pytest.approx(1e-8, abs=1e-14)
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize("tile", [1, 3, 9])
+def test_tiled_update_matches_strided_environment(reverse: bool, tile: int) -> None:
+    from flagquantum.simulation.mps.mpo import _advance, _advance_tiled
+
+    generator = torch.Generator().manual_seed(172)
+
+    def sample(*shape: int) -> torch.Tensor:
+        return torch.randn(shape, dtype=torch.complex128, generator=generator)
+
+    site = sample(1, 5, 2, 7)
+    core = sample(3, 4, 2, 2)
+    if reverse:
+        site = site.transpose(1, 3)
+        core = core.transpose(0, 1)
+    env = sample(1, site.shape[1], core.shape[0], site.shape[1]).transpose(1, 3)
+    torch.testing.assert_close(
+        _advance_tiled(env, site, core, tile), _advance(env, site, core)
+    )
+
+
+def test_restarted_lanczos_shares_budget_and_verifies_candidates() -> None:
+    diagonal = torch.tensor([-3.0, 1.0, 2.0, 3.0, 4.0, 5.0], dtype=torch.float64)
+    seed = torch.ones(6)
+    checks = []
+
+    def verify(x: torch.Tensor) -> torch.Tensor:
+        checks.append(x.dtype)
+        return diagonal * x
+
+    pair = lowest_ritz_pair(
+        diagonal.float().mul,
+        seed,
+        max_iterations=32,
+        krylov_dim=3,
+        tolerance=1e-5,
+        verify=verify,
+    )
+    assert pair.converged and 6 < pair.iterations <= 32
+    assert pair.value == pytest.approx(-3.0, abs=1e-6)
+    assert len(checks) > 1 and set(checks) == {torch.float64}
+    expected = (diagonal - pair.value) * pair.vector.double()
+    assert pair.residual == pytest.approx(float(expected.norm()), abs=1e-12)
+    limited = lowest_ritz_pair(
+        diagonal.mul, seed.double(), max_iterations=5, krylov_dim=3, tolerance=1e-12
+    )
+    assert limited.iterations == 5 and not limited.converged
+    invariant = lowest_ritz_pair(
+        diagonal.mul,
+        torch.eye(6, dtype=diagonal.dtype)[0],
+        max_iterations=20,
+        krylov_dim=3,
+        tolerance=1e-12,
+    )
+    assert invariant.iterations == 1 and invariant.converged
+
+
+def test_window_benchmark_cli(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from benchmarks.runners.tn import dmrg_window
+
+    output = tmp_path / "window.json"
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "dmrg_window",
+            "--bond",
+            "5",
+            "--iterations",
+            "6",
+            "--krylov-dim",
+            "3",
+            "--output",
+            str(output),
+        ],
+    )
+    dmrg_window.main()
+    row = json.loads(output.read_text())
+    assert row["shape"] == [5, 2, 2, 5]
+    assert row["krylov_dim"] == 3 and row["iterations"] <= 6
+    assert row["split"]["rank"] == 5
+    assert row["reconstruction_weight"] == pytest.approx(
+        row["split"]["discarded_weight"], abs=1e-6
+    )
+    assert row["distribution_semantics"] == "single_device_fast_path"
+    assert row["scalability_claim_allowed"] is False
+    assert all(stage["extra_bytes"] is None for stage in row["stages"].values())
+
+
+@pytest.mark.parametrize("precondition", [False, True])
+@pytest.mark.parametrize("dtype", [torch.float64, torch.complex128])
+def test_subspace_restarts_against_dense(
+    dtype: torch.dtype, precondition: bool
+) -> None:
+    from flagquantum.simulation.numerics.matrix_free.subspace import subspace_pair
+
+    g = torch.Generator().manual_seed(61)
+    a = torch.randn(24, 24, generator=g, dtype=dtype)
+    h = a + a.mH
+    seed = torch.randn(6, 4, generator=g, dtype=dtype)
+
+    def apply(x: torch.Tensor) -> torch.Tensor:
+        return (h @ x.flatten()).view_as(x)
+
+    diagonal = h.diagonal().real.reshape_as(seed) if precondition else None
+    pair = subspace_pair(
+        apply, seed, krylov_dim=6, max_iterations=150, tolerance=1e-9, diagonal=diagonal
+    )
+    assert pair.converged and 6 < pair.iterations <= 150
+    assert pair.value == pytest.approx(torch.linalg.eigvalsh(h)[0].item(), abs=1e-10)
+    assert pair.residual == pytest.approx(
+        float((apply(pair.vector) - pair.value * pair.vector).norm()), abs=1e-13
+    )
+    limited = subspace_pair(
+        apply, seed, krylov_dim=4, max_iterations=7, tolerance=1e-12, diagonal=diagonal
+    )
+    assert limited.iterations == 7 and not limited.converged
+
+
+def test_davidson_diagonal_fallback() -> None:
+    from flagquantum.simulation.numerics.matrix_free.subspace import subspace_pair
+
+    d = torch.arange(8, dtype=torch.float64)
+    p = subspace_pair(
+        d.mul, torch.ones_like(d), diagonal=d, max_iterations=40, tolerance=1e-11
+    )
+    assert p.converged and abs(p.value) < 1e-11
+
+
+def test_verified_restart_corrects_rounded_action() -> None:
+    from flagquantum.simulation.numerics.matrix_free.subspace import subspace_pair
+
+    d = torch.arange(1, 13, dtype=torch.float64)
+
+    # The low precision action has a perturbed ground vector.
+    def rounded(x: torch.Tensor) -> torch.Tensor:
+        return d.float() * x + 2e-6 * x.flip(0)
+
+    p = subspace_pair(
+        rounded,
+        torch.ones_like(d).float(),
+        verify=d.mul,
+        krylov_dim=6,
+        max_iterations=90,
+        tolerance=1e-7,
+    )
+    assert p.converged and p.residual <= 1e-7
+    assert p.vector.dtype == torch.float32
+    assert float((d * p.vector - p.value * p.vector).norm()) == pytest.approx(
+        p.residual, abs=1e-12
+    )
+
+
+@pytest.mark.parametrize("start", [0, 1, 2])
+@pytest.mark.parametrize("centered", [True, False])
+def test_two_site_diagonal_matches_matrix_columns(start: int, centered: bool) -> None:
+    from flagquantum.simulation.mps.effective import two_site_diagonal
+
+    g = torch.Generator().manual_seed(42)
+    bonds = [1, 2, 3, 2, 1]
+    sites = [
+        torch.randn(1, a, 2, b, generator=g, dtype=torch.complex128)
+        for a, b in zip(bonds[:-1], bonds[1:], strict=True)
+    ]
+    cores, _ = local_mpo(
+        [(0.3, ((0, "y"),)), (-0.7, ((1, "z"), (2, "z"))), (1.5, ((3, "x"),))],
+        4,
+        sites[0],
+    )
+    env = MPOEnvironment(sites, cores)
+    apply = (
+        centered_dmrg_actions(env, start)[1]
+        if centered
+        else effective_hamiltonian(env, start, 2)
+    )
+    diagonal = two_site_diagonal(env, start, centered=centered)
+    eye = torch.eye(diagonal.numel(), dtype=torch.complex128)
+    expected = torch.stack(
+        [apply(x.view_as(diagonal)).flatten()[k].real for k, x in enumerate(eye)]
+    )
+    torch.testing.assert_close(diagonal.flatten(), expected)
+
+
+def test_cached_readout_after_center_edit(monkeypatch: pytest.MonkeyPatch) -> None:
+    from flagquantum.simulation.mps import mpo
+
+    g = torch.Generator().manual_seed(24)
+    bonds = [1, 2, 3, 2, 1]
+    sites = [
+        torch.randn(1, a, 2, b, generator=g, dtype=torch.complex64)
+        for a, b in zip(bonds[:-1], bonds[1:], strict=True)
+    ]
+    cores, _ = local_mpo(
+        [(0.9, ((0, "x"), (1, "y"))), (-0.3, ((3, "z"),))], 4, sites[0].cdouble()
+    )
+    env = MPOEnvironment(sites, cores)
+    env.outside(0, 1)
+    sites[0] = sites[0] * 3
+    env.invalidate(0, 1)
+    expected = mpo.local_energy_and_norm(sites, cores)
+    calls = 0
+    advance = mpo._advance
+
+    def count(a: torch.Tensor, b: torch.Tensor, c: torch.Tensor) -> torch.Tensor:
+        nonlocal calls
+        calls += 1
+        return advance(a, b, c)
+
+    monkeypatch.setattr(mpo, "_advance", count)
+    assert env.local_energy_and_norm() == pytest.approx(expected, rel=1e-12)
+    assert calls == 2
+
+
+@pytest.mark.parametrize("solver", ["thick_restart", "davidson"])
+def test_new_window_benchmark_stages(solver: str) -> None:
+    from benchmarks.runners.tn.dmrg_window import measure
+
+    row = measure(4, 8, 4, "auto", "cpu", 143, solver, 1e-6)
+    assert row["solver"] == solver and row["local_tolerance"] == 1e-6
+    assert isinstance(row["stages"], dict) and solver in row["stages"]
+    assert row["requested_driver"] == "auto"
