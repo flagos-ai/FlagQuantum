@@ -159,6 +159,17 @@ class ParityLayout:
 Reduction = Callable[[torch.Tensor, torch.Tensor, torch.Tensor], torch.Tensor]
 
 
+def _compact_sources(
+    sources: torch.Tensor, owned: int
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Keep local indices and remap only this term's referenced halo rows."""
+    remote = sources >= owned
+    rows, inverse = torch.unique(sources[remote], sorted=True, return_inverse=True)
+    mapped = sources.clone()
+    mapped[remote] = owned + inverse
+    return mapped, rows - owned
+
+
 class ParityAction:
     """Store exactly the two allowed matrix sectors in every hierarchy block."""
 
@@ -173,6 +184,14 @@ class ParityAction:
             energy = -1j * (self.h - self.h.flip(0))
             self.free = self.free + layout.bits[:owned, None] * energy
         self.terms: list[tuple[bool, torch.Tensor, torch.Tensor, Reduction]] = []
+        self.halos: list[torch.Tensor] = []
+        split = (
+            self.fused
+            and owned < len(layout.bits)
+            and 2 < self.h.numel() <= 128
+            and len(layout.bits) * self.h.numel() < 2**30
+            and all(t.csr is not None for t in gen.graded)
+        )
         for term in gen.graded:
             op = term.operator
             assert isinstance(op, torch.Tensor)
@@ -190,6 +209,9 @@ class ParityAction:
                 from ...kernels.triton.numerics.dqme import accumulate
 
                 offsets, sources, weights, rows = term.csr
+                if split:
+                    sources, halo = _compact_sources(sources, owned)
+                    self.halos.append(halo)
                 reduce = partial(
                     accumulate,
                     offsets=offsets,
@@ -212,6 +234,9 @@ class ParityAction:
             out = torch.addcmul(-1j * (a - b), owned, self.free).unsqueeze(1)
         else:
             out = (owned * self.free).unsqueeze(1)
+        if self.halos:
+            assert finish is not None
+            return self._overlap(owned, out, finish)
         full = owned if finish is None else torch.cat((owned, finish()))
         flipped = full.flip(1) if self.h.numel() == 2 else None
         for odd, left, right, reduce in self.terms:
@@ -221,4 +246,38 @@ class ParityAction:
                 lhs = (flipped if odd else full) * left
                 rhs = full * right
             out = reduce(out, lhs.unsqueeze(1), rhs.unsqueeze(1))
+        return out.squeeze(1)
+
+    def _overlap(
+        self, owned: torch.Tensor, out: torch.Tensor, finish: Callable[[], torch.Tensor]
+    ) -> torch.Tensor:
+        """Project owned rows during exchange, then fill only required halo slots."""
+        from ...kernels.triton.numerics.dqme import write_sector_products
+
+        n, width = owned.shape
+        k = math.isqrt(width // 2)
+        halo = None
+        # Limit live product pairs even with many reservoirs. Only the first
+        # group can overlap communication. Later groups reuse its storage.
+        for start in range(0, len(self.terms), 4):
+            terms = self.terms[start : start + 4]
+            indices = self.halos[start : start + 4]
+            buffers = []
+            for (odd, op, _, _), rows in zip(terms, indices, strict=True):
+                left = owned.new_empty(n + len(rows), width)
+                right = torch.empty_like(left)
+                write_sector_products(
+                    owned, self.layout.bits, op, k, odd, left[:n], right[:n]
+                )
+                buffers.append((left, right))
+
+            if halo is None:
+                halo = finish()
+            for (odd, op, _, reduce), rows, (left, right) in zip(
+                terms, indices, buffers, strict=True
+            ):
+                write_sector_products(
+                    halo, self.layout.bits[n:], op, k, odd, left[n:], right[n:], rows
+                )
+                out = reduce(out, left.unsqueeze(1), right.unsqueeze(1))
         return out.squeeze(1)

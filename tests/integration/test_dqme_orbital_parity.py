@@ -125,6 +125,9 @@ def test_complex_orbital_action(dim):
 def test_sector_kernel(dim, dtype):
     pytest.importorskip("triton")
     from flagquantum.simulation.dynamics.dqme.parity import _products
+    from flagquantum.simulation.kernels.triton.numerics.dqme import (
+        write_sector_products,
+    )
 
     rng = torch.Generator(device="cuda").manual_seed(35)
     state = torch.randn(259, dim * dim // 2, device="cuda", dtype=dtype, generator=rng)
@@ -134,6 +137,18 @@ def test_sector_kernel(dim, dtype):
         expected = _products(state, bits, op, odd, False)
         actual = _products(state, bits, op, odd, True)
         torch.testing.assert_close(actual, expected)
+        # Non-aligned split and a sparse subset of the received rows.
+        n = 113
+        rows = torch.tensor([0, 3, 70, 118, 145], device=state.device)
+        left = state.new_empty(n + len(rows), state.size(1))
+        right = torch.empty_like(left)
+        write_sector_products(state[:n], bits, op, dim // 2, odd, left[:n], right[:n])
+        write_sector_products(
+            state[n:], bits[n:], op, dim // 2, odd, left[n:], right[n:], rows
+        )
+        for result, ref in zip((left, right), expected, strict=True):
+            torch.testing.assert_close(result[:n], ref[:n])
+            torch.testing.assert_close(result[n:], ref[n + rows])
 
 
 def test_sector_traffic_uses_half_blocks_without_two_level_work_floor():
@@ -158,3 +173,61 @@ def test_sector_traffic_uses_half_blocks_without_two_level_work_floor():
     assert compact["minimum_work_blocks"] == dense["minimum_work_blocks"]
     for key in ("halo_upper_bytes_per_stage", "ideal_saved_edge_bytes_per_rank"):
         assert compact[key] * 2 == dense[key]
+
+
+@pytest.mark.parametrize("indices", [[], [1, 2, 0], [8, 4, 6, 4], [2, 7, 3, 7, 0, 5]])
+def test_term_source_remapping_preserves_edge_order(indices):
+    from flagquantum.simulation.dynamics.dqme.parity import _compact_sources
+
+    owned = 3
+    original = torch.tensor(indices, dtype=torch.long)
+    mapped, rows = _compact_sources(original, owned)
+    assert rows.tolist() == sorted({i - owned for i in indices if i >= owned})
+    values = torch.cat((torch.arange(owned), rows + owned))
+    assert values[mapped].tolist() == indices
+    assert original.tolist() == indices
+
+
+@pytest.mark.gpu
+@pytest.mark.triton
+@pytest.mark.skipif(
+    not torch.cuda.is_available() or torch.version.cuda is None,
+    reason="requires NVIDIA CUDA",
+)
+@pytest.mark.parametrize("rank", range(4))
+def test_mixed_shard_projects_selected_halos_once(rank):
+    pytest.importorskip("triton")
+    from flagquantum.simulation.dynamics.dqme.generator import Generator
+    from flagquantum.simulation.dynamics.dqme.shard import partition
+
+    p = orbital_plan(False, True).problem
+    rng = torch.Generator(device="cuda").manual_seed(38)
+    part = partition(p, rank, 4)
+    layout = ParityLayout(ParityLayout.build(p, part).bits.cuda())
+    gen = Generator(
+        p.hamiltonian.cuda(),
+        tuple(op.cuda() for op in p.couplings),
+        p.mode_counts,
+        tuple(x.cuda() for x in p.coefficients),
+        p.max_tier,
+        domain=part.domain,
+        fermionic=p.fermionic,
+    )
+    state = torch.randn(
+        part.domain.total, 8, dtype=p.initial.dtype, device="cuda", generator=rng
+    )
+    expected = ParityAction(gen, layout).local_derivative(
+        state[: part.size], lambda: state[part.size :]
+    )
+    gen.graded = [term.fuse(part.size, p.initial.cuda()) for term in gen.graded]
+    action = ParityAction(gen, layout)
+    assert len(action.halos) == 5
+    calls = []
+
+    def finish():
+        calls.append(True)
+        return state[part.size :]
+
+    actual = action.local_derivative(state[: part.size], finish)
+    assert calls == [True]
+    torch.testing.assert_close(actual, expected, rtol=0, atol=1e-12)

@@ -376,6 +376,13 @@ tables, RK temporaries and expanded checkpoints. On sharded plans,
 `halo_block_bytes` counts one exchanged block and `halo_encoding`
 identifies the payload layout.
 
+For sharded parity evolution with Triton CSR and physical dimension 4, 8
+or 16, the solver starts local coupling products while the halo is in
+flight. It then computes remote products only for rows referenced by
+each coupling. The sender lists, payload size and CSR edge order stay
+unchanged. Up to four coupling pairs are prepared together, so temporary
+storage can increase when most sources are local.
+
 ## Fermionic reservoirs in the direct hierarchy
 
 Extend the DQME proposal with one Core record,

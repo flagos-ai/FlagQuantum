@@ -337,11 +337,14 @@ def _sector_products(
     size: tl.tensor,
     k: tl.constexpr,
     odd: tl.constexpr,
+    indices: tl.tensor,
     tile: tl.constexpr,
 ) -> None:
     idx = tl.program_id(0) * tile + tl.arange(0, tile)
     valid = idx < size
     block = idx // (2 * k * k)
+    if indices is not None:
+        block = tl.load(indices + block, valid, 0).to(tl.int32)
     row_sector = (idx // (k * k)) % 2
     col_sector = row_sector ^ tl.load(bits + block, valid, 0).to(tl.int32)
     i, j = (idx // k) % k, idx % k
@@ -376,18 +379,36 @@ def sector_products(
     state: torch.Tensor, bits: torch.Tensor, op: torch.Tensor, k: int, odd: bool
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """Apply both operator products directly to packed parity sectors."""
+    state = state.contiguous()
+    left, right = torch.empty_like(state), torch.empty_like(state)
+    write_sector_products(state, bits, op, k, odd, left, right)
+    return left, right
+
+
+def write_sector_products(
+    state: torch.Tensor,
+    bits: torch.Tensor,
+    op: torch.Tensor,
+    k: int,
+    odd: bool,
+    left: torch.Tensor,
+    right: torch.Tensor,
+    indices: torch.Tensor | None = None,
+) -> None:
+    """Write a contiguous product slice, optionally gathering only used rows."""
+    if not left.numel():
+        return
     data = state.contiguous()
-    left, right = torch.empty_like(data), torch.empty_like(data)
     tile = 256
-    _sector_products[(triton.cdiv(data.numel(), tile),)](
+    _sector_products[(triton.cdiv(left.numel(), tile),)](
         torch.view_as_real(data),
         torch.view_as_real(op),
         bits,
         torch.view_as_real(left),
         torch.view_as_real(right),
-        data.numel(),
+        left.numel(),
         k,
         int(odd),
+        indices,
         tile,
     )
-    return left, right
