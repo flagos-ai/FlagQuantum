@@ -28,6 +28,7 @@ class Checkpoint:
         self.settings = settings
         self.mesh = env.mesh
         self.step = 0
+        self.history: list[dict[str, float]] = []
         self.versions = [0] * env.state.n_qubits
         self.counts: dict[str, int] = {}
         self.iterations = [0]
@@ -81,6 +82,7 @@ class Checkpoint:
                 self._path(step, "state"),
                 dict(
                     step=step,
+                    history=self.history,
                     rank=self.mesh.rank,
                     settings=self.settings,
                     versions=versions,
@@ -129,14 +131,14 @@ class Checkpoint:
         self.versions = versions
         self.step = step
 
-    def restore(self) -> None:
+    def restore(self, total: int) -> None:
         env = self.env
 
         def read() -> None:
             manifest = json.loads((self.root / "latest.json").read_text())
             step = manifest["step"]
             n = env.state.n_qubits
-            if manifest["settings"] != self.settings or not 1 <= step <= 2 * (n - 1):
+            if manifest["settings"] != self.settings or not 1 <= step <= total:
                 raise ValueError("Incompatible sweep checkpoint")
             data = torch.load(
                 self._path(step, "state"), map_location="cpu", weights_only=True
@@ -147,6 +149,12 @@ class Checkpoint:
                 or data["settings"] != self.settings
             ):
                 raise ValueError("Incompatible rank checkpoint")
+            self.history = data.get("history", [])
+            completed = step // (2 * (n - 1))
+            if len(self.history) != completed and not (
+                "history" not in data and step == 2 * (n - 1)
+            ):
+                raise ValueError("Checkpoint sweep history does not match cursor")
             self.versions = data["versions"]
             env.state.bonds, env.owners, env.sites = (
                 data["bonds"],
@@ -196,6 +204,13 @@ class Checkpoint:
 
         self.collective_io(read)
         self.mesh.agree(
-            (self.step, self.versions, env.state.bonds, env.owners, env.sites)
+            (
+                self.step,
+                self.history,
+                self.versions,
+                env.state.bonds,
+                env.owners,
+                env.sites,
+            )
         )
         env._record()

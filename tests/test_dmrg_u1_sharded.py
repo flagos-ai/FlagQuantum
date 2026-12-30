@@ -163,6 +163,10 @@ def _check_streaming(group: dist.ProcessGroup, device: str) -> None:
                 packed = u1_stream.StreamAction(shard, storage, i)
             assert len(packed.batches) == 1 < len(action.batches)
             assert packed.batches[0] == [t for batch in action.batches for t in batch]
+            if i == 0:
+                assert (0, ("start", 0)) in action.identity
+            if i == 3:
+                assert (1, ("done", 3)) in action.identity
             reference = u1_mpo.Action(window, expected, i)
             traffic = []
             for _ in range(2):
@@ -180,7 +184,7 @@ def _check_streaming(group: dist.ProcessGroup, device: str) -> None:
                     torch.testing.assert_close(
                         shard.vector.view(y, key), window.view(full, key)
                     )
-            assert traffic[1] <= traffic[0]
+            assert traffic[1] == 0
             if i == 1:
                 assert (
                     mesh.sum(like.real.new_tensor(traffic[0] - traffic[1])).item() > 0
@@ -373,6 +377,8 @@ def _check_tiled(group: dist.ProcessGroup, device: str) -> None:
 def test_jacobi_pair_coverage(size: int) -> None:
     rounds = u1_jacobi.schedule(size)
     assert len(rounds) == 2 * size - 1
+    for prev, cur in zip(rounds[:-1], rounds[1:], strict=True):
+        assert all(len(set(a) & set(b)) == 1 for a, b in zip(prev, cur, strict=True))
     for pairs in rounds:
         assert sorted(i for pair in pairs for i in pair) == list(range(2 * size))
     assert len({pair for pairs in rounds for pair in pairs}) == math.comb(2 * size, 2)
@@ -394,6 +400,20 @@ def _check_jacobi(group: dist.ProcessGroup) -> None:
             values = solver.solve(local)
             torch.testing.assert_close(
                 values, torch.linalg.svdvals(x), atol=1e-11, rtol=1e-11
+            )
+            traffic = mesh.sum(torch.tensor(mesh.transfers["jacobi_sent_bytes"]))
+            # Two ranks keep one stripe per round, including wraparound.
+            moved = sum(
+                solver.heights[k]
+                for curr, nxt in zip(
+                    solver.rounds, solver.rounds[1:] + solver.rounds[:1], strict=True
+                )
+                for old, new in zip(curr, nxt, strict=True)
+                for k in set(old) - set(new)
+            )
+            assert (
+                traffic.item()
+                == moved * (rows + cols) * x.element_size() * solver.sweeps
             )
             assert solver.pivot < rows
             assert 0 <= solver.residual <= 1e-13

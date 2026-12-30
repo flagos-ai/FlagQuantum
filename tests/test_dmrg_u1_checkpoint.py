@@ -75,12 +75,28 @@ def _worker(rank: int, root: Path) -> None:
         assert [e["window"] for e in commits] == list(range(7)) + list(
             reversed(range(7))
         )
+        # Extend a legacy single-sweep checkpoint, then restart mid-sweep.
+        metadata = path / f"14-{rank}-state.pt"
+        legacy = torch.load(metadata, weights_only=True)
+        legacy.pop("history")
+        torch.save(legacy, metadata)
+        dist.barrier()
+        second = run(path, group, "cpu", 8, 2, 2, True, until=19, sweeps=2)
+        assert second["completed_steps"] == 19 and not second["converged"]
+        assert second["sweep_history"] == end["sweep_history"]
+        resumed = run(path, group, "cpu", 8, 2, 2, True, sweeps=2)
+        full = run(root / "double", group, "cpu", 8, 2, 2, sweeps=2)
+        assert resumed["completed_steps"] == 28 and resumed["sweep_complete"]
+        assert resumed["iterations"] == full["iterations"]
+        assert resumed["sweep_history"] == full["sweep_history"]
+        assert resumed["energy"] == full["energy"]
+        assert not resumed["converged"]
         dist.barrier()
         if rank == 1:
-            (path / "14-1-state.pt").write_bytes(b"incomplete")
+            (path / "28-1-state.pt").write_bytes(b"incomplete")
         dist.barrier()
         with pytest.raises(RuntimeError, match="Checkpoint I/O"):
-            run(path, group, "cpu", 8, 2, 2, True)
+            run(path, group, "cpu", 8, 2, 2, True, sweeps=2)
     finally:
         dist.destroy_process_group()
 

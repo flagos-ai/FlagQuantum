@@ -1,10 +1,11 @@
-"""Checkpoint one FP64 Heisenberg sweep, including both directions."""
+"""Checkpoint bidirectional FP64 Heisenberg sweeps."""
 
 from __future__ import annotations
 
 import argparse
 import fcntl
 import json
+import math
 import os
 import time
 from contextlib import ExitStack
@@ -35,6 +36,7 @@ def run(
     krylov_dim: int,
     resume: bool = False,
     until: int | None = None,
+    sweeps: int = 1,
 ) -> dict[str, object]:
     like = torch.empty((), device=device, dtype=torch.float64)
     settings: dict[str, object] = dict(
@@ -47,13 +49,14 @@ def run(
         krylov_dim=krylov_dim,
         torch=str(torch.__version__),
     )
-    mesh = Mesh(group, like, (settings, resume, until, str(root)))
-    if iterations < 1 or krylov_dim < 2:
+    mesh = Mesh(group, like, (settings, resume, until, sweeps, str(root)))
+    if iterations < 1 or krylov_dim < 2 or sweeps < 1:
         raise ValueError("Invalid local solver budget")
     state = _initial_state(bond, device, torch.float64)
     state.config = replace(state.config, svd_driver="gram_eigh_fp64")
     n = state.n_qubits
-    total = 2 * (n - 1)
+    stride = 2 * (n - 1)
+    total = sweeps * stride
     h = heisenberg_chain_hamiltonian(n)
     cores, offset = u1_mpo.compile_mpo(
         [(_coefficient(t.coefficient), t.ops) for t in h.terms], n
@@ -74,7 +77,7 @@ def run(
 
         cp.collective_io(acquire)
         if resume:
-            cp.restore()
+            cp.restore(total)
         start = cp.step
         if until is not None and not start < until <= total:
             raise ValueError("Expected a later absolute stop step within the sweep")
@@ -92,46 +95,83 @@ def run(
                 print(json.dumps(record), flush=True)
 
         cp.collective_io(lambda: log("resume" if resume else "start", total=total))
-        prior_loss = cp.loss
+
+        def measure() -> None:
+            energy, norm = env.local_energy_and_norm()
+            if (
+                not all(
+                    math.isfinite(v)
+                    for v in (energy + offset, norm, cp.residual, cp.loss)
+                )
+                or norm <= 0
+            ):
+                raise RuntimeError("Invalid sweep measurement")
+            cp.history.append(
+                dict(
+                    energy=energy + offset,
+                    norm_squared=norm,
+                    max_residual=cp.residual,
+                    discarded_weight=cp.loss,
+                )
+            )
+
+        # Older single-sweep snapshots predate the persisted energy history.
+        if start == stride and not cp.history:
+            measure()
 
         def commit(step: int, i: int, residual: float, loss: float, peak: int) -> bool:
             cp.residual = max(cp.residual, residual)
             cp.loss = prior_loss + loss
             cp.peak = max(cp.peak, peak)
-            cp.save(step, i)
+            if step == stride:
+                measure()
+            cp.save(base + step, i)
             cp.collective_io(
                 lambda: log(
                     "committed",
+                    sweep=base // stride + 1,
                     window=i,
                     direction="right" if step < n else "left",
                     iterations=cp.iterations[0],
+                    measurement=cp.history[-1] if step == stride else None,
                     peak_bytes=(
                         torch.cuda.max_memory_allocated() if like.is_cuda else None
                     ),
                 )
             )
-            return step == until
+            return cp.step == until
 
-        _sweep_blocks(
-            state,
-            env,
-            solver="lanczos",
-            max_iterations=iterations,
-            krylov_dim=krylov_dim,
-            perturb=rng,
-            local_tolerance=1e-9,
-            split_counts=cp.counts,
-            iterations=cp.iterations,
-            peaks=cp.peaks,
-            mesh=mesh,
-            start_step=start,
-            progress=commit,
-        )
-        measurement = env.local_energy_and_norm() if cp.step == total else None
+        while cp.step < total and cp.step != until:
+            base, cursor = divmod(cp.step, stride)
+            base *= stride
+            if cursor == 0:
+                cp.residual = cp.loss = 0.0
+            prior_loss = cp.loss
+            _sweep_blocks(
+                state,
+                env,
+                solver="lanczos",
+                max_iterations=iterations,
+                krylov_dim=krylov_dim,
+                perturb=rng if base == 0 else None,
+                local_tolerance=1e-9,
+                split_counts=cp.counts,
+                iterations=cp.iterations,
+                peaks=cp.peaks,
+                mesh=mesh,
+                start_step=cursor,
+                progress=commit,
+            )
         report = mesh.report()
-        if measurement is not None:
-            energy, norm = measurement
-            report.update(energy=energy + offset, norm_squared=norm)
+        if cp.step % stride == 0:
+            report.update(cp.history[-1])
+        report.update(
+            sweep_history=cp.history,
+            converged=cp.step % stride == 0
+            and len(cp.history) > 1
+            and abs(cp.history[-1]["energy"] - cp.history[-2]["energy"]) <= 1e-8
+            and cp.residual <= 1e-9,
+        )
         report.update(
             runner="dmrg_u1_resume",
             schema="flagquantum.dmrg_u1_resume.v1",
@@ -149,7 +189,7 @@ def run(
             distribution_semantics="sharded_across_ranks",
             scalability_claim_allowed=False,
             blockers=[
-                "Single sweep diagnostic without convergence or variance checks",
+                "Fixed sweep budget without a final variance check",
                 "Memory and communication cover this invocation only",
             ],
         )
@@ -169,6 +209,7 @@ def main() -> None:
     parser.add_argument("--iterations", type=int, default=2)
     parser.add_argument("--krylov-dim", type=int, default=2)
     parser.add_argument("--until", type=int)
+    parser.add_argument("--sweeps", type=int, default=1)
     parser.add_argument("--resume", action="store_true")
     args = parser.parse_args()
     cuda = args.device == "cuda"
@@ -187,6 +228,7 @@ def main() -> None:
             args.krylov_dim,
             args.resume,
             args.until,
+            args.sweeps,
         )
     finally:
         dist.destroy_process_group()

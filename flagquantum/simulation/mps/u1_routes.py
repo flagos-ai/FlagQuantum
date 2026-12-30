@@ -60,9 +60,19 @@ def route(
     if active:
         # QR columns can be strided views. Pack them directly instead of
         # materializing a contiguous copy of every message before concatenation.
-        outgoing = mesh.like.new_empty(sum(inputs) // units)
-        offset = 0
-        for pieces in send:
+        pieces = [piece for peer in send for piece in peer]
+        if (
+            len(pieces) == 1
+            and pieces[0].device == mesh.like.device
+            and pieces[0].is_contiguous()
+            and not pieces[0].is_conj()
+            and not pieces[0].is_neg()
+        ):
+            # Jacobi normally moves exactly one contiguous stripe per rank.
+            outgoing = pieces[0].view(-1)
+        else:
+            outgoing = mesh.like.new_empty(sum(inputs) // units)
+            offset = 0
             for piece in pieces:
                 end = offset + piece.numel()
                 outgoing[offset:end].view_as(piece).copy_(piece)

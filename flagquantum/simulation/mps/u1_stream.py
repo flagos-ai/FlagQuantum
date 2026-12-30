@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 import torch
 
 from .u1 import Pair
+from .u1_batch import _identity_ids
 from .u1_mpo import Channel, transitions
 from .u1_routes import Shape, balance, route
 
@@ -25,11 +26,20 @@ Term = tuple[Pair, Pair, Channel, Channel, complex]
 
 def _add(
     out: torch.Tensor,
-    left: torch.Tensor,
+    left: torch.Tensor | None,
     x: torch.Tensor,
-    right: torch.Tensor,
+    right: torch.Tensor | None,
     weight: complex,
 ) -> None:
+    if left is None:
+        if right is None:
+            out.add_(x, alpha=weight)
+        else:
+            out.addmm_(x, right.T, alpha=weight)
+        return
+    if right is None:
+        out.addmm_(left, x, alpha=weight)
+        return
     rows = max(1, _PRODUCT_BYTES // (x.size(1) * x.element_size()))
     for start in range(0, out.size(0), rows):
         part = slice(start, start + rows)
@@ -109,16 +119,43 @@ class StreamAction:
         mesh = shard.mesh
         width = mesh.like.element_size()
         owners = balance(self.a, mesh.size), balance(self.b, mesh.size)
+        # Only exact overlaps may bypass transfer. Each owner checks once,
+        # then all readers use the same mask for every Lanczos application.
+        overlaps = [
+            (side, key)
+            for side, layout in enumerate((self.a, self.b))
+            for key in layout
+            if key[0] == ("start", "done")[side]
+        ]
+        local = {
+            (side, k): (self.left, self.right)[side][k]
+            for side, k in overlaps
+            if owners[side][k] == mesh.rank
+        }
+        identities: set[int] = set()
+        for device in {x.device for x in local.values()}:
+            identities.update(
+                _identity_ids([x for x in local.values() if x.device == device])
+            )
+        flags = [int(key in local and id(local[key]) in identities) for key in overlaps]
+        self.identity: set[tuple[int, Channel]] = set()
+        if flags:
+            shared = mesh.sum(mesh.like.new_tensor(flags, dtype=torch.int64)).tolist()
+            self.identity = {
+                key for key, flag in zip(overlaps, shared, strict=True) if flag
+            }
         plan = list(transitions(shard.full, env, i, self.a, self.b))
         rounds: list[_Round] = []
         earliest: dict[Pair, int] = defaultdict(int)
         for term in plan:
             src, dst, lk, rk, _ = term
             blocks: list[tuple[int, Channel | Pair, int, int]] = [
-                (0, lk, owners[0][lk], _bytes(self.a[lk], width)),
-                (1, rk, owners[1][rk], _bytes(self.b[rk], width)),
                 (2, src, shard.placement[src], _bytes(self.shapes[src], width)),
             ]
+            if (0, lk) not in self.identity:
+                blocks.append((0, lk, owners[0][lk], _bytes(self.a[lk], width)))
+            if (1, rk) not in self.identity:
+                blocks.append((1, rk, owners[1][rk], _bytes(self.b[rk], width)))
             index = earliest[dst]
             while index < len(rounds) and not rounds[index].accept(
                 term, shard.placement[dst], blocks
@@ -138,9 +175,11 @@ class StreamAction:
             uses[rank, 1, rk] += 1
         self.keep: set[tuple[int, int, Channel]] = set()
         remaining = [_CACHE_BYTES] * mesh.size
-        for (rank, side, key), count in uses.most_common():
+        # A single use per application is still repeated across Lanczos
+        # iterations. Fill spare capacity after the highest reuse blocks.
+        for (rank, side, key), _ in uses.most_common():
             size = _bytes((self.a, self.b)[side][key], width)
-            if count > 1 and size <= remaining[rank]:
+            if (side, key) not in self.identity and size <= remaining[rank]:
                 self.keep.add((rank, side, key))
                 remaining[rank] -= size
         self.cached: tuple[dict[Channel, torch.Tensor], dict[Channel, torch.Tensor]] = (
@@ -162,9 +201,9 @@ class StreamAction:
         readers: dict[Pair, set[int]] = defaultdict(set)
         for src, dst, lk, rk, _ in batch:
             rank = shard.placement[dst]
-            if (rank, 0, lk) not in self.ready:
+            if (0, lk) not in self.identity and (rank, 0, lk) not in self.ready:
                 lhs[lk].add(rank)
-            if (rank, 1, rk) not in self.ready:
+            if (1, rk) not in self.identity and (rank, 1, rk) not in self.ready:
                 rhs[rk].add(rank)
             readers[src].add(rank)
         left = (
@@ -194,9 +233,9 @@ class StreamAction:
             if shard.placement[dst] == shard.mesh.rank:
                 _add(
                     shard.vector.view(out, dst),
-                    left[lk],
+                    None if (0, lk) in self.identity else left[lk],
                     blocks[src],
-                    right[rk],
+                    None if (1, rk) in self.identity else right[rk],
                     weight,
                 )
 

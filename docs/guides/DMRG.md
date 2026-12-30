@@ -245,11 +245,16 @@ basis and output require additional space. Products use row tiles with
 a 128 MiB intermediate target.
 
 Each rank reserves up to 5 GiB of logical block space for frequently
-used boundary matrices. The cache fills on demand and expires with the
-bound action. Vector inputs are exchanged afresh on every application.
+used boundary matrices. Any spare capacity goes to matrices used once
+per application, since later Lanczos iterations reuse them. The cache
+fills on demand and expires with the bound action.
+Vector inputs are exchanged afresh on every application.
 Read `memory.peak_local_action_cache_bytes` for the largest planned cache
 on that rank. Include both `action_sent_bytes` and `halo_sent_bytes`
-when measuring traffic. The first application can transfer more than
+when measuring traffic. Before scheduling, the owners check overlap
+matrices for exact identity and share a mask.
+Identity factors require no transfer or multiplication.
+Near-identity matrices still use the full contraction. The first application can transfer more than
 later applications in the same window.
 The default smaller-window path binds the boundary matrices once per solve.
 
@@ -301,9 +306,9 @@ Environment counts include cached host tensors. The separate
 `peak_local_host_environment_bytes` reports each rank's maximum
 offloaded cache size at the sampled sweep boundaries.
 
-### Restart one sharded Heisenberg sweep
+### Restart sharded Heisenberg sweeps
 
-The diagnostic below runs a single forward and reverse sweep in float64
+By default the diagnostic runs one forward and reverse sweep in float64
 with the Gram driver, two Lanczos iterations per window and a fixed seed.
 Use a fresh directory on a shared local POSIX filesystem. Set the same
 directory, PyTorch version, device type, rank count and solver settings
@@ -318,10 +323,13 @@ run_sweep() {
 run_sweep --until 4
 run_sweep --resume --until 10
 run_sweep --resume
+run_sweep --resume --sweeps 2
 ```
 
 Here `--until` is an absolute number of completed window updates. A bond
-cap of 8 gives eight sites and fourteen updates. For the 36-site case,
+cap of 8 gives eight sites and fourteen updates per sweep. The final
+command extends the completed first sweep to a total of two sweeps.
+Only the first forward pass perturbs the initial state. For the 36-site case,
 use `--bond 131072 --device cuda` with eight workers and allow space for
 all distributed site tensors plus both versions of the pair being updated.
 The checkpoint directory must survive the launcher and container.
@@ -336,9 +344,16 @@ does not require collecting the full MPS on one rank.
 
 Follow `rank-0.jsonl` for progress. Each invocation produces one report
 per rank. Memory, communication and timing apply to that invocation.
-Iteration totals and discarded weights span the sweep. A completed
-sweep reports energy and norm. This diagnostic does not check ground-state
-convergence or variance. It has no effect on the public solver defaults.
+Iteration totals and split counts cover all completed updates.
+Each entry in `sweep_history` records the energy, squared norm, maximum
+local residual and sum of discarded weights for one completed sweep.
+Older single-sweep checkpoints can be extended. On the first such restart
+the runner remeasures the energy and norm from the saved sites.
+
+The diagnostic runs the requested budget. At a sweep boundary it reports
+`converged` if the last two energies differ by at most 1e-8 and the latest
+maximum local residual is at most 1e-9. It does not compute a final
+variance or certify global optimality. Public solver defaults are unchanged.
 
 ### Choose precision and factorization for a sharded sweep
 
@@ -394,7 +409,11 @@ holds two stripes of the projected matrix and the corresponding rows of
 the accumulated basis adjoint. A local eigensolve diagonalizes the Gram
 matrix of a stripe pair. The rank applies the same unitary rotation to
 both arrays and sends the stripes to their next partners. Each pass
-covers every unordered pair once in 2P − 1 rounds. For 48620 rows on
+covers every unordered pair once in 2P − 1 rounds. Alternating the rank
+assignment of adjacent pairs keeps one stripe on each rank between
+successive rounds within a pass. The final exchange restores the home
+layout. A single contiguous device stripe can be sent directly.
+For 48620 rows on
 eight ranks a pivot has at most 6078 rows.
 
 The initial pass rotates every pair. Later passes skip a pair when the
@@ -403,7 +422,8 @@ Frobenius norm of the off-diagonal part of its Gram matrix is at most
 requires a complete pass without rotations. Near convergence, ranks can
 freeze rotations for one pass and measure the global off-diagonal norm.
 Every cross block is counted once in each orientation and each internal
-stripe once. This allows a pair to exceed its local share if the total
+stripe once. After the first frozen round only the cross block needs
+a matrix product. This allows a pair to exceed its local share if the total
 norm stays within 1e-13 times the squared Frobenius norm of A. A failed
 check resumes ordinary passes. The global field
 `max_jacobi_relative_offdiagonal` records the maximum accepted relative
