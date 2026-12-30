@@ -33,7 +33,7 @@ def partial_solver(device):
         args = (
             h,
             1,
-            1003,
+            1002,  # CUSOLVER_EIG_RANGE_I
             0,
             n,
             a.data_ptr(),
@@ -71,6 +71,7 @@ def compare(device):
             modes.insert(1, "partial")
     except Exception as e:
         print("SOLVER_SKIP", repr(e), flush=True)
+    complete = True
     for k in ((512, 1024, 2048) if gpu else (64, 128)):
         gen = torch.Generator(device=device).manual_seed(407 + k)
 
@@ -143,6 +144,7 @@ def compare(device):
                 if i:
                     times[m].append(1000 * (time.perf_counter() - t))
                 del result
+        complete &= not gpu or len(valid) == 4
         ref = None
         for m in valid:
             if gpu:
@@ -187,6 +189,7 @@ def compare(device):
     if "partial" in modes:
         close()
     dist.barrier()
+    assert complete, "Missing solver data"
 
 
 if __name__ == "__main__":
