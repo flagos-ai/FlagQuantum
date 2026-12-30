@@ -14,7 +14,7 @@ from ..numerics.matrix_free.lanczos import RitzPair, lowest_ritz_pair
 
 if TYPE_CHECKING:
     from .u1_storage import SweepStorage
-from . import u1_tiles
+from . import u1_panels, u1_tiles
 from .u1 import Bond, Pair, Site, Window
 from .u1_batch import FactoredAction
 from .u1_factorization import select_ranks
@@ -37,6 +37,10 @@ class Mesh:
         self.tiles: list[list[int]] = []
         self.tiled_windows = 0
         self.factor_peak = 0
+        self.halo_saved = 0
+        self.whole_peak = 0
+        self.panel_charges = 0
+        self.panel_retries = 0
         self.local_size = int(os.getenv("LOCAL_WORLD_SIZE", str(self.size)))
         if self.size < 2 or self.local_size != self.size:
             raise ValueError("Expected a single node with at least two ranks.")
@@ -71,8 +75,13 @@ class Mesh:
             rank_ownership=self.ownership,
             krylov_ownership=self.tiles,
             tiled_windows=self.tiled_windows,
+            panel_charges=self.panel_charges,
+            panel_retries=self.panel_retries,
+            estimated_halo_avoided_bytes=self.halo_saved * self.like.element_size(),
             peak_window_elements_by_rank=self.loads,
             memory={
+                "peak_local_whole_charge_bytes": self.whole_peak
+                * self.like.element_size(),
                 "peak_local_factor_input_bytes": self.factor_peak
                 * self.like.element_size(),
                 "peak_local_vector_bytes": self.peak * self.like.element_size(),
@@ -87,7 +96,7 @@ class Mesh:
             },
             blockers=[
                 "Replicated input and returned MPS",
-                "Each charge factorization stays on one rank",
+                "Each Gram eigensolve or standard SVD stays on one rank",
                 "Single-node double-precision Lanczos only",
             ],
         )
@@ -112,7 +121,9 @@ def _pack(full: Window, keys: list[Pair]) -> Window:
 class Shard:
     """Use separate layouts for repeated matvecs and whole-charge splits."""
 
-    def __init__(self, mesh: Mesh, full: Window):
+    def __init__(
+        self, mesh: Mesh, full: Window, env: SweepStorage | None = None, i: int = 0
+    ):
         self.mesh = mesh
         self.full = full
         costs: dict[int, int] = defaultdict(int)
@@ -124,10 +135,15 @@ class Shard:
             rank = loads.index(min(loads))
             self.owner[m] = rank
             loads[rank] += costs[m]
-        mesh.factor_peak = max(mesh.factor_peak, loads[mesh.rank])
+        mesh.whole_peak = max(mesh.whole_peak, loads[mesh.rank])
+        self.saved = 0
         self.placement, vector_loads = u1_tiles.plan(full, self.owner, loads)
         self.tiled = vector_loads != loads
         mesh.tiled_windows += int(self.tiled)
+        if self.tiled and env is not None:
+            self.saved = u1_tiles.improve_halo(
+                full, self.placement, vector_loads, env.links(i, full)
+            )
         loads = vector_loads
         mesh.peak = max(mesh.peak, loads[mesh.rank])
         if full.size > sum(mesh.loads):
@@ -152,6 +168,8 @@ class Shard:
         ]
         self.full_rank = sum(self.widths)
         self.bond: Bond = {}
+        self.panel_spectra: dict[int, torch.Tensor] = {}
+        self.retained_norm = 0.0
 
     def norm(self, matrices: list[torch.Tensor]) -> torch.Tensor:
         self.bond = dict(zip(self.charges, self.widths, strict=True))
@@ -167,10 +185,13 @@ class Shard:
         source = iter(spectra)
         for m, part in zip(self.charges, torch.split(packed, self.widths), strict=True):
             if self.owner[m] == self.mesh.rank:
-                part.copy_(next(source))
+                part.copy_(
+                    self.panel_spectra[m] if m in self.panel_spectra else next(source)
+                )
         norm, loss, ranks = select_ranks(
             list(torch.split(self.mesh.sum(packed), self.widths)), cap, cutoff
         )
+        self.retained_norm = norm**0.5
         self.bond = {m: k for m, k in zip(self.charges, ranks, strict=True) if k}
         return (
             norm,
@@ -178,7 +199,7 @@ class Shard:
             [
                 k
                 for m, k in zip(self.charges, ranks, strict=True)
-                if self.owner[m] == self.mesh.rank
+                if self.owner[m] == self.mesh.rank and m not in self.panel_spectra
             ],
         )
 
@@ -192,9 +213,51 @@ class Shard:
         *,
         driver: str = "gesvd",
     ) -> tuple[Site, Site, Bond, float]:
-        first, second, _, loss = self.local.split(
-            x, cap, cutoff, move_left, counts=counts, group=self, driver=driver
+        panels = None
+        if (
+            self.tiled
+            and driver == "gram_eigh_fp64"
+            and x.is_cuda
+            and (cutoff or cap < self.full_rank)
+        ):
+            helpers = u1_panels.plan(self, move_left)
+            if helpers:
+                panels = u1_panels.Panels(self, helpers, move_left)
+                if not panels.project(x):
+                    self.mesh.panel_retries += 1
+                    panels = None
+                else:
+                    self.mesh.panel_charges += len(helpers)
+        local = self.local
+        if self.tiled:
+            full = self.full
+            if panels is not None:
+                self.panel_spectra = panels.spectra
+                full = _pack(
+                    full, [k for k in full.parts if _middle(k) not in panels.helpers]
+                )
+                local = _pack(
+                    full,
+                    [k for k in full.parts if self.owner[_middle(k)] == self.mesh.rank],
+                )
+            x = u1_tiles.regroup(
+                self.mesh, full, self.vector, local, self.placement, self.owner, x
+            )
+        elements = local.size
+        if panels is not None:
+            elements += sum(v.numel() for v in panels.projected.values())
+        self.mesh.factor_peak = max(self.mesh.factor_peak, elements)
+        partial: dict[str, int] = {}
+        first, second, _, loss = local.split(
+            x, cap, cutoff, move_left, counts=partial, group=self, driver=driver
         )
+        method = next(iter(partial))
+        if panels is not None and (panels.basis or panels.projected):
+            method = "u1_gram_eigh_fp64"
+        counts[method] = counts.get(method, 0) + 1
+        if panels is not None:
+            panels.finish(self.bond, self.retained_norm, first, second)
+            self.panel_spectra = {}
         return first, second, self.bond, loss
 
     def solve(
@@ -213,7 +276,7 @@ class Shard:
             theta.add_(noise, alpha=0.01)
             del noise
         action = Exchange(self, env, i)
-        pair = lowest_ritz_pair(
+        return lowest_ritz_pair(
             action,
             theta,
             max_iterations=iterations,
@@ -221,21 +284,6 @@ class Shard:
             tolerance=tolerance,
             global_size=self.full.size,
             reduce_sum=self.mesh.sum,
-        )
-        if not self.tiled:
-            return pair
-        del action, theta
-        vector = u1_tiles.regroup(
-            self.mesh,
-            self.full,
-            self.vector,
-            self.local,
-            self.placement,
-            self.owner,
-            pair.vector,
-        )
-        return RitzPair(
-            pair.value, vector, pair.residual, pair.iterations, pair.converged
         )
 
 
@@ -246,6 +294,7 @@ class Exchange:
         self.mesh = mesh = shard.mesh
         left, right, targets, routes = env.bind(i, shard.full, shard.placement)
         self.exchange = bool(routes)
+        self.saved = shard.saved
         self.units = 2 if mesh.like.is_complex() else 1
         self.send: list[slice] = []
         ghosts: list[Pair] = []
@@ -272,6 +321,7 @@ class Exchange:
         )
 
     def __call__(self, x: torch.Tensor) -> torch.Tensor:
+        self.mesh.halo_saved += self.saved
         if not self.exchange:
             return self.apply(x)
         send = torch.cat([x[s] for s in self.send]) if self.send else x.new_empty(0)

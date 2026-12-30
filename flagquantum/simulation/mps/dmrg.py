@@ -320,7 +320,7 @@ def _sweep_blocks(
                 from .u1_storage import SweepStorage
 
                 assert isinstance(env, SweepStorage)
-                shard = Shard(mesh, window)
+                shard = Shard(mesh, window, env, i)
                 pair = shard.solve(
                     env,
                     i,
@@ -575,7 +575,13 @@ def run_dmrg(
                 for core in block_cores
             ]
         if isinstance(initial_state, u1.U1State):
-            state = initial_state.copy_for_sweep(n_qubits, n_particles, like, config)
+            # The distributed warm route copies tensors at their destinations.
+            prepare = (
+                initial_state._validated_layout
+                if mesh is not None
+                else initial_state.copy_for_sweep
+            )
+            state = prepare(n_qubits, n_particles, like, config)
         elif isinstance(initial_state, str) and initial_state == "random":
             state = u1.random_state(n_qubits, n_particles, like, config, generator)
         else:

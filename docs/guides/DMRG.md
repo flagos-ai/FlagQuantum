@@ -180,11 +180,21 @@ charge by the first or second physical bit. This cuts the charge matrix
 into block rows or block columns. It adopts a layout only if it lowers
 the largest vector length. A single physical block stays intact.
 
+For a tiled window the solver enumerates actual MPO transitions before
+binding the operator. It tries moving tiles closer to their readers, then
+allows swaps with tiles on a destination rank. A change must lower the
+sum of remote payloads per application without raising the maximum local
+vector length. Multiple paths reading one source on the same rank count
+once. The global `estimated_halo_avoided_bytes` accumulates that reduction
+over the actual operator calls, relative to the initial layout of each
+window. Read it on one rank. It does not include factorization transfers
+or predict the traffic of a separate run.
+
 Each rank requests the site factors and exterior matrices needed for its
 local outputs. A missing physical transition contributes zero. The action
 exchanges remote source blocks on each application. Lanczos reduces inner
 products, projections and norms. After the solve, only the optimized
-vector moves back to the factorization layout. All ranks use one global
+vector moves to the factorization ranks and any participating helpers. All ranks use one global
 singular-value budget. Each retained pair of site factors stays on the
 rank that performed its split.
 
@@ -232,8 +242,12 @@ layout across all sweeps.
 
 The independent maxima `memory.peak_local_vector_bytes` and
 `memory.peak_local_factor_input_bytes` cover one local Krylov vector and
-the local input to factorization respectively. They may occur at different
-windows and exclude communication and decomposition workspaces.
+the local input to factorization respectively. A rank participating in a
+two-rank projection counts its own panel plus any ordinary charge blocks.
+The field `memory.peak_local_whole_charge_bytes` describes the input size
+if every charge stayed on its original factorization rank. These maxima
+may occur at different windows. They exclude communication and
+decomposition workspaces.
 For each of `mps` and `environment`, compare three byte counts under
 `memory` during the sweeps. For example, `peak_global_mps_bytes` measures
 the largest logical MPS. Summing `local_mps_bytes_at_global_peak` across
@@ -254,13 +268,32 @@ precision changes the random perturbations.
 On CUDA, `svd_driver="gram_eigh_fp64"` uses a projected split for distributed
 charge blocks with both dimensions between 128 and 24576 inclusive.
 The tall case uses an additional QR to construct an orthonormal basis.
-Each owner computes projected row norms. Ranks apply one global truncation
+Ranks compute projected row norms and apply one global truncation
 budget before gathering retained columns and rows from the local factors.
 Other shapes and numerical eigensolver failures use the standard SVD.
 Zero-cutoff splits that fit without truncation still use the exact path.
 Gram matrices square the condition number, so very small singular directions
 can change. Check variance and neighboring bond sizes against the default.
 The `auto` policy remains limited to single-device solves.
+
+For a tiled CUDA window requiring truncation, the explicit Gram driver
+can divide a wide or square matrix into two column panels. Both physical
+columns must exist in the sweep direction. The largest eligible charges
+choose partners first. Each rank participates in at most one pair per
+update. The owner keeps the first panel and a helper with a light
+whole-charge workload receives the second. Both form partial Gram matrices.
+The owner sums them, computes the eigenbasis and sends it to the helper.
+Each rank projects its own panel. Summing squared row norms gives the
+weights for the same global budget as the other charges. Only retained
+rows of the helper projection return to the owner.
+
+The global field `panel_charges` counts successful two-rank charge
+projections across all updates. If a panel eigensolve raises a numerical
+linear algebra error, all ranks retry that update using the original
+whole-charge dispatch. The field `panel_retries` counts these updates.
+An allocation failure is not a numerical fallback. The Gram matrix and
+eigensolver workspace still have to fit on the owner. Tall matrices,
+unsplit windows and the standard SVD retain the whole-charge path.
 
 Use identical problem sizes and iteration limits when comparing modes.
 
@@ -276,8 +309,10 @@ torchrun --standalone --nproc-per-node=2 -m benchmarks.runners.tn.dmrg_u1_sharde
 The real benchmark represents the same initial state with read-only
 overlapping views of short impulse vectors. Alternating the reversed bond
 index cancels each permutation with its neighbor. This saves memory for the
-caller-owned initial state only. The solver validates the input and copies
-its blocks before updates. The returned state still occupies its full size.
+caller-owned initial state only. Each rank validates the input. During
+distribution, rank zero sends the original blocks and each destination
+copies only its local blocks before updates. This also applies to blocks
+kept on rank zero. The solver never mutates caller tensors. The returned state still occupies its full size.
 
 ### Interpret distributed communication
 
@@ -294,6 +329,10 @@ overhead and any internal copies made by the transport.
 | `action` | Exterior matrices used by the local operator |
 | `halo` | Remote Krylov blocks exchanged on each operator application |
 | `regroup` | Optimized Krylov blocks sent back to the factorization ranks |
+| `panel_input` | Krylov blocks routed into oriented column panels |
+| `panel_gram` | Partial Gram matrices sent to owners |
+| `panel_basis` | Eigenbases returned to helpers |
+| `panel_factor` | Retained projection rows returned to owners |
 | `measure` | Reconstructed boundaries for energy measurements |
 | `residual` | Residual propagation and charge-resolved QR |
 | `restore` | Complete sites for measurements and the returned state |
