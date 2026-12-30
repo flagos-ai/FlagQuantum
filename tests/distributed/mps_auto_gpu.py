@@ -1,7 +1,7 @@
 """Compare the prior dense split with the default on two GPUs."""
 
 import json
-from itertools import pairwise
+
 import random
 import statistics
 import time
@@ -36,29 +36,23 @@ def compare(device):
 
     gpu = device.type == "cuda"
     batch = 1
-    current = forward._balance_sweep_storage
-    for n, depth, cap, parity in [
-        (18, 12, 128, False),
-        (20, 12, 128, False),
-        (20, 12, 256, False),
-        (22, 12, 256, False),
-    ]:
+    current = forward._independent_sweep_order
+    for n, depth, cap in [(32, 10, 64), (64, 10, 64), (128, 10, 64)]:
         circuit = Circuit(n, device=device, dtype=torch.complex64)
         rng = random.Random(407)
-        for layer in range(depth):
+        for layer in range(depth + 1):
             for q in range(n):
-                if parity:
-                    circuit.rz(q, torch.tensor(rng.uniform(-3, 3), device=device))
-                else:
-                    circuit.rx(q, torch.tensor(rng.uniform(-1.5, 1.5), device=device))
-                    circuit.ry(q, torch.tensor(rng.uniform(-3, 3), device=device))
-            for q in range(n - 1):
-                gate = (
-                    circuit.rzz
-                    if depth == 12
-                    else (circuit.rxx, circuit.ryy, circuit.rzz)[(q + layer) % 3]
+                circuit.rx(q, torch.tensor(rng.uniform(-1.5, 1.5), device=device))
+                circuit.ry(q, torch.tensor(rng.uniform(-3, 3), device=device))
+            cuts = (
+                [i for q in range(15) for i in range(q, n - 1, 16)]
+                if layer < depth
+                else range(n - 1)
+            )
+            for q in cuts:
+                circuit.rzz(
+                    q, q + 1, torch.tensor(rng.uniform(1.1, 2.0), device=device)
                 )
-                gate(q, q + 1, torch.tensor(rng.uniform(1.1, 2.0), device=device))
         ir = circuit.to_ir()
         modes = ("direct", "default")
         samples = {m: [] for m in modes}
@@ -69,7 +63,7 @@ def compare(device):
         for i in range(5):
             for m in (modes if i % 2 == 0 else modes[::-1]):
                 dist.barrier()
-                forward._balance_sweep_storage = base if m == "direct" else current
+                forward._independent_sweep_order = base if m == "direct" else current
                 reset_mps_gram_eigh_stats()
                 if gpu:
                     torch.cuda.synchronize(device)
@@ -164,11 +158,12 @@ def compare(device):
 
             assert all(max(loss(modes[0], m)) < 1e-7 for m in modes[1:])
             assert stats["default"]["residual"] < 1e-4
-            assert max(stats["default"]["rank_tensor_bytes"]) <= max(
-                stats["direct"]["rank_tensor_bytes"]
+            assert stats["default"]["policy"] == "independent_canonical_sweeps"
+            assert (
+                abs(stats["default"]["discarded"] - stats["direct"]["discarded"]) < 1e-4
             )
             print(
-                "MPS_MULTICUT "
+                "MPS_SCAN "
                 + json.dumps(
                     dict(
                         device=torch.cuda.get_device_name(device) if gpu else "cpu",
@@ -176,7 +171,6 @@ def compare(device):
                         n=n,
                         depth=depth,
                         cap=cap,
-                        parity=parity,
                         stats=stats,
                         infidelity={m: loss(modes[0], m) for m in modes[1:]},
                     ),
@@ -185,43 +179,8 @@ def compare(device):
                 flush=True,
             )
         dist.barrier()
-    forward._balance_sweep_storage = current
+    forward._independent_sweep_order = current
 
 
-def base(
-    ownership: tuple[tuple[int, ...], ...], cap: int
-) -> tuple[tuple[int, ...], ...]:
-    """Balance final tensor storage without moving cuts across tapered ends."""
-    world = len(ownership)
-    sites = ownership[-1][-1] + 1
-    edge = (cap - 1).bit_length()
-    if world <= 2 or edge == 0 or sites <= 2 * edge + 1:
-        return ownership
-
-    # Each complete sweep doubles interior bonds until the cap. The
-    # physical ends bound bond i by 2**min(i, sites-i). A site weighs
-    # the product of its two bonds up to a common physical dimension.
-    prefix = [0]
-    prev = 1
-    for i in range(1, sites + 1):
-        bond = min(cap, 1 << min(i, sites - i, edge))
-        prefix.append(prefix[-1] + prev * bond)
-        prev = bond
-
-    cuts = [part[0] for part in ownership] + [sites]
-    candidate = cuts.copy()
-    # Only move cuts with saturated bonds on both sides, so each
-    # crossing exchanges the same shapes throughout the sweeps.
-    for rank, cut in enumerate(cuts[1:-1], 1):
-        if edge < cut < sites - edge:
-            target = (prefix[-1] * rank / world - prefix[edge]) / (cap * cap)
-            candidate[rank] = min(sites - edge - 1, edge + max(1, round(target)))
-
-    def largest(bounds: list[int]) -> int:
-        return max(prefix[b] - prefix[a] for a, b in pairwise(bounds))
-
-    if any(a >= b for a, b in pairwise(candidate)):
-        return ownership
-    if largest(candidate) >= largest(cuts):
-        return ownership
-    return tuple(tuple(range(a, b)) for a, b in pairwise(candidate))
+def base(*args):
+    return None

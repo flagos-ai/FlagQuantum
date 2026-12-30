@@ -508,11 +508,11 @@ def check_exact_tail_gauges(device: torch.device) -> None:
 
 
 @torch.no_grad()
-def check_independent_sweeps(device: torch.device) -> None:
+def check_independent_sweeps(device: torch.device, *, join: bool = False) -> None:
     """Interleave projections on disjoint shards and check global diagnostics."""
     import random
 
-    if dist.get_world_size() != 2:
+    if dist.get_world_size() not in (2, 4):
         return
     rng = random.Random(407)
     circuit = Circuit(12, device=device, dtype=torch.complex128)
@@ -523,6 +523,12 @@ def check_independent_sweeps(device: torch.device) -> None:
         for cut in range(5):
             for left in (cut, cut + 6):
                 circuit.rzz(left, left + 1, rng.uniform(1.1, 2))
+    if join:
+        # The first crossing can itself truncate. Follow with a full
+        # reverse sweep to exercise both sides of the restored center.
+        circuit.rxx(6, 5, 1.1)
+        for left in reversed(range(11)):
+            circuit.ryy(left, left + 1, rng.uniform(1.1, 2))
     opts = dict(
         device=device,
         dtype=torch.complex128,
@@ -535,8 +541,10 @@ def check_independent_sweeps(device: torch.device) -> None:
         circuit, rebalance_threshold=1e9, **opts
     )
     assert actual.instruction_schedule_policy == "independent_canonical_sweeps"
-    assert actual.alignment_messages == actual.rebalance_count == 0
-    assert baseline.alignment_messages > 0
+    assert actual.rebalance_count == 0
+    if not join and dist.get_world_size() == 2:
+        assert actual.alignment_messages == 0
+    assert actual.alignment_messages < baseline.alignment_messages
     assert actual.canonicalization.residual < 1e-9
     assert sum(r["discarded_weight"] for r in actual.truncation_records) > 1e-4
     for a, b in zip(
@@ -812,6 +820,7 @@ def main() -> None:
         check_shared_projection(device)
         check_parity_projection(device)
         check_independent_sweeps(device)
+        check_independent_sweeps(device, join=True)
         check_tiled_boundary_statistics(device)
         check_ordered_prefetch(device)
         check_scalar_report(device)

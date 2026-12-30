@@ -182,8 +182,17 @@ class _TruncationSweep:
         self.current: int | None = None
         self.messages = self.bytes = self.steps = 0
 
-    def select_shard(self, owner: int, state: RankOwnedMPSState) -> None:
-        """A unit bond isolates both environments from all other shards."""
+    def select_shard(
+        self, order: Sequence[tuple[int, int]], index: int, state: RankOwnedMPSState
+    ) -> None:
+        """Track separate centers until the first gate outside the prefix."""
+        if index >= len(order):
+            if index == len(order):
+                # The first global projection must see every component's
+                # accumulated norm, even those away from the joining gate.
+                self.first, self.last = 0, state.n_qubits - 1
+            return
+        owner, _ = order[index]
         if owner == self.current:
             return
         if self.current is not None:

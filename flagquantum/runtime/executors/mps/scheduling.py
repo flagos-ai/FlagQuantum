@@ -363,24 +363,39 @@ def _independent_sweep_order(
     cuts: list[tuple[int, int]] | None,
     ownership: tuple[tuple[int, ...], ...],
     cap: int | None,
-) -> list[int] | None:
-    """Require multiple truncating shards and no two-site gate between owners."""
+) -> list[tuple[int, int]] | None:
+    """Pair each independent prefix gate's component root with its reporter.
+
+    A boundary stays at bond one until its first gate. Freeze the groups
+    before a new crossing can join previously active shards. A group can
+    span several adjacent ranks if it already exchanged boundary gates.
+    """
     if not cuts or len(ownership) < 2 or cap is None:
         return None
     owners = [rank for rank, sites in enumerate(ownership) for _ in sites]
     dims = [1] * (len(owners) + 1)
+    joined: set[int] = set()
     active: set[int] = set()
-    order = []
+    reporters = []
     for _, left in cuts:
         owner = owners[left]
-        if owner != owners[left + 1]:
-            return None
+        if owner != owners[left + 1] and owner not in joined:
+            if len(active) >= 2:
+                break
+            joined.add(owner)
+            if len(joined) == len(ownership) - 1:
+                return None
         width = 2 * min(dims[left], dims[left + 2])
         dims[left + 1] = min(width, cap)
         if width > cap:
             active.add(owner)
-        order.append(owner)
-    return order if len(active) > 1 else None
+        reporters.append(owner)
+    roots = [0]
+    for rank in range(1, len(ownership)):
+        roots.append(roots[-1] if rank - 1 in joined else rank)
+    if len({roots[rank] for rank in active}) < 2:
+        return None
+    return [(roots[rank], rank) for rank in reporters]
 
 
 def plan_mps_forward_schedule(

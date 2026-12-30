@@ -137,8 +137,7 @@ def _ordered_plan(
         and len(instructions) <= 4096
         and n_qubits <= 8192
     ):
-        # At zero cutoff the capped planner uses only the ordered cuts and
-        # the cap. It never selects product splits or migration batches.
+        # At zero cutoff only the ordered cuts and cap affect this plan.
         # Plain integers keep device storage and autograd graphs out of the plan.
         topology = [
             (index, min(int(site) for site in gate.wires))
@@ -540,10 +539,11 @@ def execute_torch_distributed_mps_forward(
             if capped_transport is not None and 0 < two_site_count <= 8192 // 6
             else None
         )
-        # Bound the extra live site even when the caller has no workspace cap.
+        # Joining components may need alignment before the next receive.
         prefetch_transport = (
             capped_transport
             if capped_transport is not None
+            and not shard_order
             and (backend, resolved_device.type) in {("nccl", "cuda"), ("gloo", "cpu")}
             and factorization_workspace_policy.memory_budget_bytes is None
             and bsz * capped_transport.cap**2 * 2 * resolved_dtype.itemsize
@@ -799,7 +799,7 @@ def execute_torch_distributed_mps_forward(
             product = instruction_index in product_splits
             if sweep is not None and len(wires) == 2:
                 if shard_order:
-                    sweep.select_shard(shard_order[two_site_gate_index], state)
+                    sweep.select_shard(shard_order, two_site_gate_index, state)
                 sweep.prepare(
                     state,
                     min(wires),
@@ -1082,7 +1082,7 @@ def execute_torch_distributed_mps_forward(
             and rotation_bonds is not None
         )
         options: dict[str, Any] = {}
-        if sweep is not None and not shard_order:
+        if sweep is not None and (not shard_order or len(shard_order) < two_site_count):
             options["truncation_sweep"] = sweep
         if independent:
             options["independent_components"] = True
