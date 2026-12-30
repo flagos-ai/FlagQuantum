@@ -255,8 +255,10 @@ def test_split_replay_only_prefetches_independent_tail(
 
 @pytest.mark.triton
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
-@pytest.mark.parametrize("bridge", [False, True])
-def test_controlled_product_matches_dense_tile(bridge: bool) -> None:
+@pytest.mark.parametrize(
+    "bridge,mask", [(False, None), (True, None), *((True, i) for i in range(16))]
+)
+def test_controlled_product_matches_dense_tile(bridge: bool, mask: int | None) -> None:
     from flagquantum.simulation.kernels.triton.statevector.aot.catalog import (
         artifact_kind,
     )
@@ -272,6 +274,8 @@ def test_controlled_product_matches_dense_tile(bridge: bool) -> None:
     kind = artifact_kind(
         "shard-bridge-controlled" if bridge else "shard-tile8-controlled"
     )
+    if mask is not None:
+        kind = artifact_kind(f"shard-bridge-oriented{mask}")
     if aot.function(device, kind) is None:
         pytest.skip("requires controlled shard artifacts")
     bits = (9, 1, 4, 2, 7, 10, 6, 3)
@@ -283,9 +287,18 @@ def test_controlled_product_matches_dense_tile(bridge: bool) -> None:
         )
 
     factors = tuple(
-        matrix(4) if bridge and i < 4 else torch.block_diag(matrix(2), matrix(2))
+        matrix(4)
+        if bridge and i < 4 and mask is None
+        else torch.block_diag(matrix(2), matrix(2))
         for i in range(6 if bridge else 4)
     )
+    if mask is not None:
+        factors = tuple(
+            m.view(2, 2, 2, 2).permute(1, 0, 3, 2).reshape(4, 4).contiguous()
+            if mask & (1 << i)
+            else m
+            for i, m in enumerate(factors)
+        )
     expected = state.clone()
     launch_tile(expected, bits, factors)
     args = (state, *factors, state) if bridge else (state, *factors)
@@ -335,3 +348,45 @@ def test_split_receive_matches_unpacked_pairs(width: int) -> None:
         (inverse, *positions, 0, 0, *_rotation(0.25), *_rotation(-0.5), log),
     )
     torch.testing.assert_close(state, expected, atol=3e-6, rtol=3e-6)
+
+
+@pytest.mark.parametrize("mask", range(16))
+def test_bridge_parent_orientation(mask: int, monkeypatch: pytest.MonkeyPatch) -> None:
+    from unittest.mock import Mock
+
+    from flagquantum.runtime.executors.statevector.sharding.planning.partition import (
+        _mark_controlled,
+        _tile,
+    )
+
+    group = tuple(range(6))
+    bits: list[tuple[int, ...]] = [(0, 1), (2, 3), (4, 5), (6, 7), (1, 2), (5, 6)]
+    for i in range(4):
+        if mask & (1 << i):
+            bits[i] = bits[i][::-1]
+    state = torch.empty((1, 1 << 29), device="meta", dtype=torch.complex64)
+    factors = [torch.eye(4, device=state.device, dtype=state.dtype) for _ in group]
+    tile = _tile(group, bits, factors)
+    marked = _mark_controlled(tile, group, bits, set(group))
+    assert marked.controlled and marked.parent_mask == mask
+    dense = _mark_controlled(tile, group, bits, set(group) - {0})
+    assert dense.controlled and dense.parent_mask is None
+    assert not _mark_controlled(tile, group, bits, set(group) - {5}).controlled
+
+    launch = Mock(return_value=True)
+    monkeypatch.setattr(aot, "launch", launch)
+    monkeypatch.setattr(runtime_tile_aot, "_device_arch", lambda _: 80)
+    monkeypatch.setattr(aot, "function", lambda *_: ctypes.c_void_p(1))
+    launch_tile(state, tile.bits, tile.matrices, controlled=True, parent_mask=mask)
+    # The low address bits force a swap of the two four-qubit groups.
+    swapped = (mask >> 2) | ((mask & 3) << 2)
+    assert launch.call_args.args[0] == f"shard-bridge-oriented{swapped}"
+
+    def older_bundle(
+        device: torch.device, kind: str, cache: object
+    ) -> ctypes.c_void_p | None:
+        return None if "oriented" in kind else ctypes.c_void_p(1)
+
+    monkeypatch.setattr(aot, "function", older_bundle)
+    launch_tile(state, tile.bits, tile.matrices, controlled=True, parent_mask=mask)
+    assert launch.call_args.args[0] == "shard-bridge-controlled"

@@ -27,6 +27,7 @@ class Tile:
     matrices: tuple[torch.Tensor, ...]
     omitted: int = 0
     controlled: bool = False
+    parent_mask: int | None = None
 
 
 @dataclass(frozen=True)
@@ -297,6 +298,29 @@ def _controlled_factor(
     )
 
 
+def _mark_controlled(
+    tile: Tile,
+    group: tuple[int, ...],
+    bits: list[tuple[int, ...]],
+    controlled: set[int],
+) -> Tile:
+    """Preserve the control position after aligning parents with connectors."""
+    if len(tile.bits) != 8:
+        return tile
+    if len(group) == 4 and controlled.issuperset(group):
+        return replace(tile, controlled=True)
+    if len(group) != 6 or not controlled.issuperset(group[4:]):
+        return tile
+    # Padded identities and dense parents lack a structural proof. In that
+    # case only the connectors can use the block-diagonal implementation.
+    mask = None
+    if controlled.issuperset(group[:4]):
+        mask = sum(
+            1 << i for i, j in enumerate(group[:4]) if tile.bits[2 * i] != bits[j][0]
+        )
+    return replace(tile, controlled=True, parent_mask=mask)
+
+
 def _compile(sweep: _ShardedForwardSweep, index: int) -> Partition:
     instructions = sweep.ir.instructions
     local = sweep.ir.n_wires - len(sweep.plan.sharded_qubits)
@@ -402,15 +426,8 @@ def _compile(sweep: _ShardedForwardSweep, index: int) -> Partition:
             for j, indices in enumerate(groups)
             if _controlled_factor(bits[j], indices, word, gates)
         }
-        # A bridge reorients its parents, but never its two connectors.
         tiles = tuple(
-            (
-                replace(tile, controlled=True)
-                if len(tile.bits) == 8
-                and len(group) in (4, 6)
-                and controlled.issuperset(group[4:] if len(group) == 6 else group)
-                else tile
-            )
+            _mark_controlled(tile, group, bits, controlled)
             for tile, group in zip(tiles, order, strict=True)
         )
     previous = getattr(sweep, "last_exchange", None)
@@ -517,6 +534,7 @@ def try_partition(sweep: _ShardedForwardSweep, index: int) -> int | None:
                 tile_tail=tile.matrices[1:],
                 tile_omitted=tile.omitted,
                 tile_controlled=tile.controlled,
+                tile_parent_mask=tile.parent_mask,
                 output=state,
             )
         feature = (

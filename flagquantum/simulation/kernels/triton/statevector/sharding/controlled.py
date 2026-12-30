@@ -34,10 +34,14 @@ def _controlled_row(
     row: tl.constexpr,
     real: tl.tensor,
     imag: tl.tensor,
+    flipped: tl.constexpr = False,
 ) -> tuple[tl.tensor, tl.tensor]:
     out_real = tl.full(real[0].shape, 0, tl.float32)
     out_imag = tl.full(imag[0].shape, 0, tl.float32)
-    for col in tl.static_range(2 * (row // 2), 2 * (row // 2) + 2):
+    # The control is the low bit when the planner reverses a parent.
+    start: tl.constexpr = row % 2 if flipped else 2 * (row // 2)
+    stride: tl.constexpr = 2 if flipped else 1
+    for col in tl.static_range(start, start + 2 * stride, stride):
         offset = 2 * (row * 4 + col)
         mr = tl.load(matrix + offset)
         mi = tl.load(matrix + offset + 1)
@@ -53,13 +57,14 @@ def _controlled_factor(
     matrix: tl.tensor,
     shift: tl.constexpr,
     block: tl.constexpr,
+    flipped: tl.constexpr = False,
 ) -> tuple[tl.tensor, tl.tensor]:
     real = _factor_columns(real, shift, block)
     imag = _factor_columns(imag, shift, block)
-    real_0, imag_0 = _controlled_row(matrix, 0, real, imag)
-    real_1, imag_1 = _controlled_row(matrix, 1, real, imag)
-    real_2, imag_2 = _controlled_row(matrix, 2, real, imag)
-    real_3, imag_3 = _controlled_row(matrix, 3, real, imag)
+    real_0, imag_0 = _controlled_row(matrix, 0, real, imag, flipped)
+    real_1, imag_1 = _controlled_row(matrix, 1, real, imag, flipped)
+    real_2, imag_2 = _controlled_row(matrix, 2, real, imag, flipped)
+    real_3, imag_3 = _controlled_row(matrix, 3, real, imag, flipped)
     return (
         _restore_factor(real_0, real_1, real_2, real_3, shift, block),
         _restore_factor(imag_0, imag_1, imag_2, imag_3, shift, block),
@@ -81,6 +86,7 @@ def controlled_bridge(
     order_low: tl.tensor,
     order_high: tl.tensor,
     block: tl.constexpr,
+    orientation: tl.constexpr,
 ) -> None:
     # Outer pairs AB and CD precede BC in each four-qubit group.
     base = tl.program_id(0) * block + tl.arange(0, block)
@@ -98,13 +104,25 @@ def controlled_bridge(
         lane_offset |= ((lane >> (7 - position)) & 1) << bit
     address = lane_offset[:, None] | base[None, :]
     real, imag = _unpack_complex(tl.load(state + address))
-    real, imag = _mix_quad_factor(real, imag, fourth, 0, block, True)
-    real, imag = _mix_quad_factor(real, imag, third, 2, block, True)
+    if orientation < 0:
+        real, imag = _mix_quad_factor(real, imag, fourth, 0, block, True)
+    else:
+        real, imag = _controlled_factor(real, imag, fourth, 0, block, orientation & 8)
+    if orientation < 0:
+        real, imag = _mix_quad_factor(real, imag, third, 2, block, True)
+    else:
+        real, imag = _controlled_factor(real, imag, third, 2, block, orientation & 4)
     real, imag = _controlled_factor(real, imag, sixth, 1, block)
     real = _swap_nibbles(real, block)
     imag = _swap_nibbles(imag, block)
-    real, imag = _mix_quad_factor(real, imag, second, 0, block, True)
-    real, imag = _mix_quad_factor(real, imag, first, 2, block, True)
+    if orientation < 0:
+        real, imag = _mix_quad_factor(real, imag, second, 0, block, True)
+    else:
+        real, imag = _controlled_factor(real, imag, second, 0, block, orientation & 2)
+    if orientation < 0:
+        real, imag = _mix_quad_factor(real, imag, first, 2, block, True)
+    else:
+        real, imag = _controlled_factor(real, imag, first, 2, block, orientation & 1)
     real, imag = _controlled_factor(real, imag, fifth, 1, block)
     real = _swap_nibbles(real, block)
     imag = _swap_nibbles(imag, block)

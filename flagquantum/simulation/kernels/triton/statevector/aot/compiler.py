@@ -25,6 +25,7 @@ from .catalog import (
     EXPANSION_BLOCK,
     FACTOR_QUAD_BLOCK,
     FACTOR_TRIPLE_BLOCK,
+    ORIENTED_BRIDGES,
     PRODUCT_BLOCK,
     SHARD_ABI,
     TRITON_VERSION,
@@ -141,6 +142,7 @@ def _shard_kernel(
             3,
             3,
             block,
+            ORIENTED_BRIDGES.index(kind) if kind in ORIENTED_BRIDGES else -1,
         )
     if symbol == "_split_receive":
         from ..sharding.split import _split_receive

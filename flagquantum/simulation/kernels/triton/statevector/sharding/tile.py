@@ -6,7 +6,13 @@ from functools import lru_cache
 
 import torch
 
-from ..aot.catalog import BRIDGE_MASKS, LOW_BRIDGE_MASKS, SHARD_ABI, artifact_kind
+from ..aot.catalog import (
+    BRIDGE_MASKS,
+    LOW_BRIDGE_MASKS,
+    ORIENTED_BRIDGES,
+    SHARD_ABI,
+    artifact_kind,
+)
 from ..aot.launch import pack_quad_bits
 from .aot import Functions
 
@@ -41,6 +47,7 @@ def launch_tile(
     *,
     omitted: int = 0,
     controlled: bool = False,
+    parent_mask: int | None = None,
 ) -> object:
     """Launch on whole tiles. Each program owns every lane it writes."""
     width = len(bits)
@@ -55,7 +62,8 @@ def launch_tile(
         block = 1 << max(3, 10 - width)
     bridge = width == 8 and len(matrices) == 6
     if (
-        len(set(bits)) != width
+        (parent_mask is not None and not 0 <= parent_mask < len(ORIENTED_BRIDGES))
+        or len(set(bits)) != width
         or min(bits) < 0
         or max(bits) >= count.bit_length() - 1
         or state.shape[0] != 1
@@ -77,7 +85,11 @@ def launch_tile(
 
     # Partial bridges have a positional omission mask. Keep their ABI intact.
     if width == 8 and not omitted and count >= 1 << 23:
+        original = bits
         bits, matrices = _order_wide_factors(bits, matrices)
+        if bridge and parent_mask is not None and bits != original:
+            # Both parent pairs move with their connector.
+            parent_mask = ((parent_mask & 3) << 2) | (parent_mask >> 2)
     if width == 6 and count >= 1 << 23 and min(bits[:2]) < 2 and min(bits[4:]) >= 2:
         # Keep the first two pairs in order when low bits span both.
         bits = bits[4:] + bits[:4]
@@ -112,7 +124,13 @@ def launch_tile(
         candidate = artifact_kind(
             "shard-bridge-controlled" if bridge else "shard-tile8-controlled"
         )
-        if function(state.device, candidate, cache) is not None:
+        if (
+            bridge
+            and parent_mask is not None
+            and function(state.device, ORIENTED_BRIDGES[parent_mask], cache) is not None
+        ):
+            kind = ORIENTED_BRIDGES[parent_mask]
+        elif function(state.device, candidate, cache) is not None:
             kind = candidate
     if kind == "factor-bridge" and omitted:
         # Resolve before launch so the zero-state grid is consumed once.
