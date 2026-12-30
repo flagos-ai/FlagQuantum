@@ -1847,7 +1847,7 @@ def test_sparse_grid_cuts_bound_work_and_tape(
 def test_grid_search_never_executes_oversized_seed(
     inputs: int, max_bits: int, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from flagquantum.runtime.executors.tensor_network import training_cuts as cuts
+    from flagquantum.runtime.executors.tensor_network import training_cut_search as cuts
     from flagquantum.simulation.tensor_network.models import PairContractionStep
 
     step = PairContractionStep(0, "a", "b", (), (), (), (), 1, 1)
@@ -1876,7 +1876,7 @@ def test_grid_search_never_executes_oversized_seed(
 def test_streamed_grid_requires_space_for_a_complete_chunk(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from flagquantum.runtime.executors.tensor_network import training_cuts as cuts
+    from flagquantum.runtime.executors.tensor_network import training_cut_search as cuts
     from flagquantum.simulation.tensor_network.models import PairContractionStep
 
     step = PairContractionStep(0, "a", "b", (), (), (), (), 1, 1)
@@ -1900,7 +1900,7 @@ def test_streamed_grid_requires_space_for_a_complete_chunk(
 def test_streamed_grid_bounds_writes_after_search(
     monkeypatch: pytest.MonkeyPatch, writes: int
 ) -> None:
-    from flagquantum.runtime.executors.tensor_network import training_cuts as cuts
+    from flagquantum.runtime.executors.tensor_network import training_cut_search as cuts
     from flagquantum.simulation.tensor_network.models import PairContractionStep
 
     step = PairContractionStep(0, "a", "b", (), (), (), (), 100000, 1000)
@@ -1929,7 +1929,7 @@ def test_streamed_grid_bounds_writes_after_search(
 def test_failed_bond_restoration_reuses_the_first_streamed_projection(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from flagquantum.runtime.executors.tensor_network import training_cuts as cuts
+    from flagquantum.runtime.executors.tensor_network import training_cut_search as cuts
     from flagquantum.simulation.tensor_network.models import PairContractionStep
 
     step = PairContractionStep(0, "a", "b", (), (), (), (), 1, 1)

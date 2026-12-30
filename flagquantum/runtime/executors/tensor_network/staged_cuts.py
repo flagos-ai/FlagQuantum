@@ -13,7 +13,8 @@ from flagquantum.simulation.tensor_network.path_search import _path_score
 
 from .slice_replay import _EIGHT_RANK_LIMIT, _PACKED_REPLAY_LIMIT, _PREPARED_GRID_LIMIT
 from .stage_projection import _project_path, _Projection
-from .training_cuts import _WIDE_GRID_BITS, _grid_cuts
+from .training_cut_search import _WIDE_GRID_BITS
+from .training_cuts import _grid_cuts
 from .training_rotations import _restore_bonds
 
 _Operands = tuple[tuple[str, tuple[int, ...], tuple[int, ...]], ...]

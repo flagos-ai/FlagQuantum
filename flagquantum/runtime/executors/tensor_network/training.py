@@ -62,8 +62,8 @@ from .staged_replay import (
 )
 from .state import _claim_evidence_type, _communication_tiers
 from .training_cone import training_cone
+from .training_cut_search import _WIDE_GRID_BITS
 from .training_cuts import (
-    _WIDE_GRID_BITS,
     _training_layout,
     automatic_training_cuts,
     training_batch_width,
