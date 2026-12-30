@@ -326,6 +326,15 @@ class _TruncationSweep:
             self.last = max(self.last, right)
 
 
+def _alignment_chunk(length: int, limit: int) -> int:
+    """Leave a full final batch when the next few sites would require QR."""
+    if length <= limit:
+        return length
+    if max(limit + 1, 2 * MIN_ALIGNMENT_SITES) <= length < limit + MIN_ALIGNMENT_SITES:
+        return length - MIN_ALIGNMENT_SITES
+    return limit
+
+
 def _local_steps(
     state: RankOwnedMPSState,
     qubits: range,
@@ -346,6 +355,7 @@ def _local_steps(
     width = segment or 64
     limit = ALIGNMENT_LIMIT[width] if segment else 8
     factor = try_alignment_segment if segment else try_canonical_chain
+    scan = limit + MIN_ALIGNMENT_SITES if segment else limit
     while offset < len(selected):
         first = selected[offset]
         if first not in local:
@@ -353,11 +363,13 @@ def _local_steps(
             offset += 1
             continue
         run = []
-        for wire in selected[offset : offset + limit]:
+        for wire in selected[offset : offset + scan]:
             tensor = local.get(wire)
             if tensor is None or tensor.shape != (1, width, 2, width):
                 break
             run.append(wire)
+        if segment and len(run) > limit:
+            del run[_alignment_chunk(len(run), limit) :]
         result = (
             factor([local[wire] for wire in run], right=right)
             if len(run) >= 2

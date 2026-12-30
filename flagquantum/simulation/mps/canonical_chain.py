@@ -14,8 +14,8 @@ from .training_policy import _auto_enabled, cuda_stream_is_capturing
 _CHAIN_SHAPE = (1, 64, 2, 64)
 _MAX_CHAIN_LENGTH = 8
 MIN_ALIGNMENT_SITES = 6
-# Bound the stored inputs to 2 MiB at width 64 and 4 MiB at width 128.
-ALIGNMENT_LIMIT = {64: 32, 128: 16}
+# At most 8 MiB of complex64 input per batched factorization.
+ALIGNMENT_LIMIT = {32: 32, 64: 32, 96: 24, 128: 16, 160: 12, 192: 10, 256: 8}
 
 
 class ChainFactorization(NamedTuple):
