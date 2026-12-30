@@ -237,3 +237,39 @@ def test_last_gate_exchanges_and_small_ranks(backend: str) -> None:
     assert got.p2p_counts == {"coefficient_vectors": 2}
     assert got.term_count == expected.term_count
     assert got.expectation == pytest.approx(expected.expectation, abs=1e-13)
+
+
+@pytest.mark.unit
+def test_autotune_rejects_invalid_devices() -> None:
+    ir = fq.Circuit(1).to_ir()
+    for devices in ((), (0, 0), (-1,), (True,)):
+        with pytest.raises(ValidationError):
+            ShardedPauliPlan.autotune(ir, "X", devices=devices)
+
+
+@pytest.mark.gpu
+@pytest.mark.distributed_accel
+def test_autotune_compact_peer_read() -> None:
+    cp = pytest.importorskip("cupy")
+    if cp.cuda.runtime.getDeviceCount() < 2 or not all(
+        cp.cuda.runtime.deviceCanAccessPeer(i, 1 - i) for i in (0, 1)
+    ):
+        pytest.skip("Peer-connected CUDA devices required")
+    ir = _maxcut_star(7, 3).to_ir()
+    label = "ZZIIIII"
+    best, samples = ShardedPauliPlan.autotune(ir, label, devices=(1, 0))
+    assert set(samples) == {1, 2}
+    assert best.devices == (1, 0)[: min(samples, key=samples.__getitem__)]
+    reference = SparsePauliPlan(ir).readout(label)
+    for devices in ((1,), (1, 0)):
+        plan = ShardedPauliPlan(ir, label, devices=devices)
+        result = plan.readout()
+        assert result.expectation == pytest.approx(reference.expectation, abs=1e-12)
+        assert result.term_count == reference.term_count
+        stride = 8 * len(devices)
+        assert result.rank_placement[0].workspace_bytes == (
+            stride * plan.local + 16 * (plan.local // 256 + 1)
+        )
+        if len(devices) == 2:
+            assert result.network_backend == "cuda_peer_read"
+    assert best.readout().term_count == reference.term_count

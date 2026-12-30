@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import math
 import re
+import statistics
+import time
 from dataclasses import dataclass
 from typing import Any
 
@@ -133,6 +135,44 @@ def _compile(
     )
 
 
+def _compact_stages(
+    split: list[int], peer: list[int], local: int
+) -> tuple[tuple[int, int, int, int], ...]:
+    """Fuse independent splits, single-bit butterflies and a Clifford tail."""
+    n = sum(bool(s) for s in split)
+    end = n + sum(bool(m) for m in peer)
+    if (
+        local < 256
+        or not all(split[:n])
+        or not all(m and not m & (m - 1) for m in peer[n:end])
+    ):
+        return ()
+    stages = []
+    begin = partner = 0
+    shift = 3
+    for i in range(n, end):
+        m = peer[i]
+        if m >= local or (m >= 8 and not (1 << shift <= m < 32 << shift)):
+            stages.append((begin, i, shift, partner))
+            begin = i
+            partner = m // local
+            shift = 3 if partner else min(m.bit_length() - 1, local.bit_length() - 6)
+    stages.append((begin, len(peer), shift, partner))
+    return tuple(stages)
+
+
+def _key_table(gates: list[Rule], split: list[int]) -> list[int]:
+    """Tabulate the XOR of generators for each byte of a coordinate."""
+    table = [0] * 1024
+    for gate, bit in zip(gates, split, strict=True):
+        if bit:
+            byte, offset = divmod(bit.bit_length() - 1, 8)
+            for i in range(256):
+                if i & (1 << offset):
+                    table[256 * byte + i] ^= gate.generator
+    return table
+
+
 class ShardedPauliPlan:
     """Prepare one exact Pauli readout. CPU mode mirrors the CUDA rank slices."""
 
@@ -193,12 +233,14 @@ class ShardedPauliPlan:
         self._split = split
         self._peer = peer
         self._cuda: list[tuple[Any, tuple[Any, ...]]] = []
+        self._stages = _compact_stages(split, peer, self.local) if self._cuts else ()
         if backend == "cuda":
             try:
                 import cupy as cp
             except ImportError as exc:
                 raise CapabilityError("CUDA sharding requires CuPy") from exc
             from flagquantum.simulation.kernels.pauli_sharded import (
+                compact_kernel,
                 staged_kernel,
                 tile_kernel,
             )
@@ -213,9 +255,19 @@ class ShardedPauliPlan:
                         raise CapabilityError(
                             "CUDA peer access is required between XOR partners"
                         )
+                    if self._stages:
+                        with cp.cuda.Device(d):
+                            try:
+                                cp.cuda.runtime.deviceEnablePeerAccess(
+                                    devices[rank ^ partner]
+                                )
+                            except cp.cuda.runtime.CUDARuntimeError as exc:
+                                if exc.status != 704:
+                                    raise
+            lookup = _key_table(gates, split) if self._stages else []
             for d in devices:
                 with cp.cuda.Device(d):
-                    args = (
+                    args: tuple[Any, ...] = (
                         cp.asarray([(g.a, g.b) for g in gates], dtype=cp.int32),
                         cp.asarray([g.delta for g in gates], dtype=cp.uint8),
                         cp.asarray([g.factor for g in gates], dtype=cp.float64),
@@ -224,10 +276,69 @@ class ShardedPauliPlan:
                         cp.asarray(split, dtype=cp.uint32),
                         cp.asarray(peer, dtype=cp.uint32),
                     )
-                    self._cuda.append(
-                        (staged_kernel() if self._cuts else tile_kernel(), args)
-                    )
+                    if self._stages:
+                        args += (cp.asarray(lookup, dtype=cp.uint64),)
+                        kernel = compact_kernel()
+                    else:
+                        kernel = staged_kernel() if self._cuts else tile_kernel()
+                    self._cuda.append((kernel, args))
                     cp.cuda.get_current_stream().synchronize()
+
+    @classmethod
+    def autotune(
+        cls,
+        program: CircuitIR,
+        label: str,
+        *,
+        devices: tuple[int, ...],
+    ) -> tuple[ShardedPauliPlan, dict[int, float]]:
+        """Time feasible power-of-two prefixes once for repeated CUDA readouts.
+
+        Return the fastest prepared plan and median seconds by device count.
+        Explicit construction always honors the requested device tuple.
+        """
+        if (
+            not devices
+            or any(type(d) is not int or d < 0 for d in devices)
+            or len(set(devices)) != len(devices)
+        ):
+            raise ValidationError("Expected distinct nonnegative device indices")
+        try:
+            import cupy as cp
+        except ImportError as exc:
+            raise CapabilityError("CUDA sharding requires CuPy") from exc
+        if max(devices) >= cp.cuda.runtime.getDeviceCount():
+            raise CapabilityError("A requested CUDA device is unavailable")
+        timings: dict[int, float] = {}
+        best = None
+        error: Exception | None = None
+        for exponent in range(len(devices).bit_length()):
+            ranks = 1 << exponent
+            pool = cp.cuda.MemoryPool()
+            try:
+                # Keep plan tables on the caller's allocator. Only temporary
+                # readout storage belongs to the per-trial pool.
+                candidate = cls(program, label, devices=devices[:ranks])
+                with cp.cuda.using_allocator(pool.malloc):
+                    candidate.readout()
+                    candidate.readout()
+                    samples = []
+                    for _ in range(5):
+                        start = time.perf_counter()
+                        candidate.readout()
+                        samples.append(time.perf_counter() - start)
+                timings[ranks] = statistics.median(samples)
+                if best is None or timings[ranks] < timings[len(best.devices)]:
+                    best = candidate
+            except (CapabilityError, cp.cuda.memory.OutOfMemoryError) as exc:
+                error = exc.with_traceback(None)
+            finally:
+                for d in devices[:ranks]:
+                    with cp.cuda.Device(d):
+                        pool.free_all_blocks()
+        if best is None:
+            raise CapabilityError("No feasible CUDA device prefix") from error
+        return best, timings
 
     def _mirror(self) -> list[tuple[float, int]]:
         """Keep separate rows for each simulated rank and exchange XOR slices."""
@@ -277,7 +388,13 @@ class ShardedPauliPlan:
         blocks = (self.local + 255) // 256
         if self.backend == "cuda":
             import cupy as cp
-        if self.backend == "cuda" and self._cuts:
+        if self.backend == "cuda" and self._stages:
+            from flagquantum.simulation.kernels.pauli_sharded import run_compact
+
+            pending = run_compact(
+                self.devices, self._cuda, self.initial, self.local, self._stages
+            )
+        elif self.backend == "cuda" and self._cuts:
             from flagquantum.simulation.kernels.pauli_sharded import run_segments
 
             pending = run_segments(
@@ -312,7 +429,10 @@ class ShardedPauliPlan:
                 with cp.cuda.Device(d):
                     val, num = pending[rank].get()
                 total, count = float(val), int(num)
-                workspace = blocks * 16 + 16 + (32 * self.local if self._cuts else 0)
+                stride = 32 if self._cuts else 0
+                if self._stages:
+                    stride = 16 if self._transfers else 8
+                workspace = blocks * 16 + 16 + stride * self.local
             else:
                 total, count = mirror[rank]
                 workspace = self._chunk * 24
@@ -339,7 +459,11 @@ class ShardedPauliPlan:
                 else {}
             ),
             network_backend=(
-                ("cuda_peer_copy" if self._transfers else "cuda_host_readback")
+                (
+                    ("cuda_peer_read" if self._stages else "cuda_peer_copy")
+                    if self._transfers
+                    else "cuda_host_readback"
+                )
                 if self.backend == "cuda"
                 else "cpu_mirror"
             ),

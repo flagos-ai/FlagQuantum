@@ -239,7 +239,28 @@ boundaries ends a kernel segment. The next segment reads the incoming
 coefficient at the XOR offset. If a partner is on another device, the high
 mask bits identify the peer rank. CUDA events order the two directions of
 the exchange and protect the outgoing buffer until its consumer finishes.
-Only branch coefficients move between devices. Keys remain on the owner.
+The general segmented path transfers only branch coefficients.
+
+A compact kernel handles a prefix of independent splits followed by
+single-bit partner rotations and an optional Clifford tail, with at least
+256 slots per rank. It remaps five partner bits into a block, reconstructs
+keys from four byte-indexed tables, and skips all-zero local tiles. These
+skips apply to one stage only. A later rotation can repopulate the tile.
+At a rank boundary the kernel reads the partner's coefficient directly
+while processing the local tile. Commuting terms need no remote load.
+This requires peer-accessible device allocations (the standard CuPy pool).
+The workspace still reserves space for the full coordinate interval.
+
+For repeated CUDA calls, optionally time each power-of-two prefix of an
+ordered device list. The tuner returns the fastest feasible plan and a
+dictionary of median seconds keyed by rank count. It runs two warmups
+and five timed readouts per candidate, so reuse the returned plan.
+Explicit construction continues to use exactly the requested devices.
+
+```python
+best, seconds = ShardedPauliPlan.autotune(c.to_ir(), "X" * 24, devices=(0, 1))
+assert len(best.devices) == min(seconds, key=seconds.__getitem__)
+```
 
 This is one process with one logical rank per selected device. Choose a
 power of two distinct visible CUDA ordinals, at most the number of
@@ -248,10 +269,14 @@ coordinates. Off-device pairs require CUDA peer access. For small tests,
 rank emits a count and expectation for host reduction. The communication
 fields count logical sends, including 8 bytes per slot for each cross-rank
 rotation across the full plan and 16 bytes per CUDA rank for final readback.
+Direct reads retain the same logical vector accounting even when lanes
+skip loads. These counts do not measure physical link traffic.
 CPU transfer counts model the exchanges. They exclude setup, kernel launch
 parameters and runtime overhead.
 
-The segmented path needs 32 bytes per local slot for keys, coefficients
+The compact kernel needs 8 bytes per local slot for block-only merges
+or 16 bytes with peer reads, plus output reduction storage.
+The general segmented path needs 32 bytes per local slot for keys, coefficients
 and two alternating branch buffers, in addition to output reduction storage.
 The CPU mirror may also need large chunks to cover the local XOR span.
 The workspace field excludes plan data, temporaries and allocator overhead.
@@ -277,3 +302,7 @@ counts and expectations across device counts. It uses two warmups and
 seven timed calls per configuration. Inspect `p2p_counts` to distinguish
 block-only merges from actual peer exchanges. More devices can increase
 latency when transfers and launches dominate computation.
+
+Pass `--autotune` to the multilayer script to measure device selection.
+Pass `--large` to include 15 qubits at depth three, which requires over
+4 GiB of available memory for the single-GPU run.

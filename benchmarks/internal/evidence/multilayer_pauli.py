@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import json
 import math
 import statistics
@@ -15,7 +16,7 @@ import flagquantum as fq
 from flagquantum.simulation.pauli_propagation.sharded import ShardedPauliPlan
 
 
-def measure(n: int, depth: int) -> None:
+def measure(n: int, depth: int, *, tune: bool = False) -> None:
     circuit = fq.Circuit(n)
     for i in range(n):
         circuit.h(i)
@@ -29,6 +30,30 @@ def measure(n: int, depth: int) -> None:
     expected = (probs * z[:, None] * z[None, :]).sum().item()
     label = "ZZ" + "I" * (n - 2)
     ir = circuit.to_ir()
+    if tune:
+        devices = tuple(range(min(8, cp.cuda.runtime.getDeviceCount())))
+        start = time.perf_counter()
+        best, times_by_count = ShardedPauliPlan.autotune(ir, label, devices=devices)
+        elapsed = time.perf_counter() - start
+        result = best.readout()
+        assert math.isclose(result.expectation, expected, abs_tol=1e-6, rel_tol=0)
+        print(
+            json.dumps(
+                dict(
+                    case="weighted_star_autotune",
+                    qubits=n,
+                    depth=depth,
+                    tuning_seconds=elapsed,
+                    median_seconds=times_by_count,
+                    selected_devices=best.devices,
+                    expectation=result.expectation,
+                    term_count=result.term_count,
+                )
+            ),
+            flush=True,
+        )
+        return
+
     prior = None
     for ranks in (1, 2, 4, 8):
         if ranks > cp.cuda.runtime.getDeviceCount():
@@ -72,5 +97,14 @@ def measure(n: int, depth: int) -> None:
 
 
 if __name__ == "__main__":
-    for width, layers in ((12, 2), (12, 3), (13, 3), (14, 3)):
-        measure(width, layers)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--autotune", action="store_true")
+    parser.add_argument(
+        "--large", action="store_true", help="Include 15 qubits and three layers."
+    )
+    args = parser.parse_args()
+    cases = [(12, 2), (12, 3), (13, 3), (14, 3)]
+    if args.large:
+        cases.append((15, 3))
+    for width, layers in cases:
+        measure(width, layers, tune=args.autotune)
