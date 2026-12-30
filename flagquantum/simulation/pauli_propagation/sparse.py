@@ -1,0 +1,251 @@
+"""Sparse Heisenberg propagation of a Pauli observable on CPU or CUDA."""
+
+from __future__ import annotations
+
+import math
+from contextlib import nullcontext
+from dataclasses import dataclass
+from numbers import Real
+from types import ModuleType
+from typing import Any
+
+from flagquantum.core.ir import CircuitIR, ensure_circuit_ir
+from flagquantum.errors import CapabilityError, ValidationError
+
+from ._packed import _ALPHABET
+from ._sparse_rules import Rule, rules
+
+
+@dataclass(frozen=True)
+class SparseReadout:
+    """Zero-state expectation and accumulated absolute truncation error bound.
+
+    The bound excludes floating-point roundoff. The optional expansion stores
+    signed real coefficients in wire-zero-first order.
+    """
+
+    expectation: float
+    term_count: int
+    discarded_l1: float
+    terms: dict[str, float] | None
+
+
+def _merge(
+    xp: ModuleType, keys: Any, values: Any, extra: Any, generator: int, overlap: bool
+) -> tuple[Any, Any]:
+    """Merge before pruning. A rotation pairs Q with the unique P xor Q."""
+
+    split = extra != 0
+    keys = xp.concatenate((keys, keys[split] ^ xp.uint64(generator)))
+    values = xp.concatenate((values, extra[split]))
+    if not overlap:
+        keep = values != 0
+        return keys[keep], values[keep]
+    order = xp.argsort(keys)
+    keys, values = keys[order], values[order]
+    # Each of the two input lists is injective, so runs have length one or two.
+    pairs = keys[:-1] == keys[1:]
+    values[:-1] += xp.where(pairs, values[1:], 0.0)
+    keep = values != 0
+    keep[1:] &= ~pairs
+    return keys[keep], values[keep]
+
+
+def _possible_overlap(steps: tuple[Rule, ...]) -> frozenset[int]:
+    """Skip sorting when a rotation flips a bit common to every live term."""
+
+    varying = 0
+    overlap = set()
+    for stop, rule in enumerate(steps, 1):
+        if rule.generator:
+            if rule.generator & ~varying == 0:
+                overlap.add(stop)
+            varying |= rule.generator
+        else:
+            support = (3 << rule.a) | (3 << rule.b)
+            if varying & support:
+                varying |= support
+    return frozenset(overlap)
+
+
+def _prune(
+    xp: ModuleType,
+    keys: Any,
+    values: Any,
+    cutoff: float,
+    max_terms: int | None,
+    allowance: float,
+) -> tuple[Any, Any, float]:
+    """Bound optional pruning by a per-rotation share of the remaining budget."""
+
+    magnitude = xp.abs(values)
+    keep = magnitude >= cutoff
+    if max_terms is not None and len(keys) > max_terms:
+        order = xp.argsort(-magnitude, kind="stable")
+        keep[order[max_terms:]] = False
+    if allowance > 0:
+        order = xp.argsort(magnitude, kind="stable")
+        keep[order] = xp.cumsum(magnitude[order]) > allowance
+    loss = float(magnitude[~keep].sum())
+    return keys[keep], values[keep], loss
+
+
+def _check_options(
+    cutoff: float, max_terms: int | None, error_budget: float | None
+) -> None:
+    for name, value in (("cutoff", cutoff), ("error_budget", error_budget)):
+        if name == "error_budget" and value is None:
+            continue
+        if (
+            not isinstance(value, Real)
+            or isinstance(value, bool)
+            or not math.isfinite(value)
+            or value < 0
+        ):
+            raise ValidationError(f"{name} must be finite and non-negative")
+    if max_terms is not None and (type(max_terms) is not int or max_terms < 1):
+        raise ValidationError("max_terms must be a positive integer")
+
+
+class SparsePauliPlan:
+    """Snapshot a bound Clifford and rotation circuit of up to 32 wires.
+
+    Prepare once per circuit. Untruncated calls retain all nonzero float64
+    coefficients. CUDA requires CuPy and uses the current device at preparation.
+    """
+
+    def __init__(self, program: CircuitIR, *, device: str = "cpu") -> None:
+        ir = ensure_circuit_ir(program)
+        if ir.n_wires > 32:
+            raise CapabilityError(
+                "Packed sparse Pauli propagation supports up to 32 wires"
+            )
+        if device not in ("cpu", "cuda"):
+            raise ValidationError("device must be 'cpu' or 'cuda'")
+        try:
+            import numpy as np
+        except ImportError as exc:
+            raise CapabilityError("Sparse Pauli propagation requires NumPy") from exc
+        self._width = ir.n_wires
+        self._rules = tuple(reversed(tuple(rules(ir))))
+        self._overlap = _possible_overlap(self._rules)
+        self._rotations = sum(bool(r.generator) for r in self._rules)
+        self._xp = np
+        self._kernel = None
+        self._device = None
+        if device == "cuda":
+            try:
+                import cupy as cp
+            except ImportError as exc:
+                raise CapabilityError("CUDA sparse propagation requires CuPy") from exc
+            from flagquantum.simulation.kernels.pauli_sparse import sparse_kernel
+
+            self._xp = cp
+            self._device = cp.cuda.runtime.getDevice()
+            self._kernel = sparse_kernel()
+        xp = self._xp
+        self._shifts = xp.asarray([(r.a, r.b) for r in self._rules], dtype=xp.int32)
+        self._delta = xp.asarray([r.delta for r in self._rules], dtype=xp.uint64)
+        self._factor = xp.asarray([r.factor for r in self._rules], dtype=xp.float64)
+        self._branch = xp.asarray([r.branch for r in self._rules], dtype=xp.float64)
+        if self._device is not None:
+            xp.cuda.get_current_stream().synchronize()
+
+    def _apply(
+        self, keys: Any, values: Any, start: int, stop: int
+    ) -> tuple[Any, Any, Any]:
+        xp = self._xp
+        if self._kernel is not None:
+            return self._kernel(
+                keys,
+                values,
+                self._shifts,
+                self._delta,
+                self._factor,
+                self._branch,
+                xp.int32(start),
+                xp.int32(stop),
+            )
+        extra = None
+        for i in range(start, stop):
+            rule = self._rules[i]
+            idx = ((keys >> rule.a) & 3) | (((keys >> rule.b) & 3) << 2)
+            if rule.generator:
+                extra = values * self._branch[i, idx]
+            values *= self._factor[i, idx]
+            keys ^= self._delta[i, idx]
+        return keys, values, extra
+
+    def readout(
+        self,
+        label: str,
+        *,
+        cutoff: float = 0.0,
+        max_terms: int | None = None,
+        error_budget: float | None = None,
+        return_terms: bool = False,
+    ) -> SparseReadout:
+        """Propagate one Pauli and optionally return the expansion.
+
+        Drop magnitudes strictly below cutoff, then retain at most max_terms
+        after each rotation. Raise if the cumulative discarded L1 norm exceeds
+        error_budget. With only a budget, distribute the remaining allowance
+        over the remaining rotations and drop the smallest terms first.
+        """
+        _check_options(cutoff, max_terms, error_budget)
+        if (
+            not isinstance(label, str)
+            or len(label) != self._width
+            or any(c not in _ALPHABET for c in label)
+        ):
+            raise ValidationError(f"Expected {self._width} uppercase Pauli letters")
+        key = sum(_ALPHABET.index(c) << (2 * i) for i, c in enumerate(label))
+        xp = self._xp
+        with (
+            xp.cuda.Device(self._device) if self._device is not None else nullcontext()
+        ):
+            keys = xp.asarray([key], dtype=xp.uint64)
+            values = xp.ones(1, dtype=xp.float64)
+            discarded = 0.0
+            remaining = self._rotations
+            start = 0
+            for stop, rule in enumerate(self._rules, 1):
+                if not rule.generator and stop != len(self._rules):
+                    continue
+                keys, values, extra = self._apply(keys, values, start, stop)
+                start = stop
+                if not rule.generator:
+                    break
+                keys, values = _merge(
+                    xp, keys, values, extra, rule.generator, stop in self._overlap
+                )
+                allowance = 0.0
+                if error_budget is not None and not cutoff and max_terms is None:
+                    allowance = (error_budget - discarded) / remaining
+                remaining -= 1
+                if (
+                    cutoff
+                    or allowance
+                    or (max_terms is not None and len(keys) > max_terms)
+                ):
+                    keys, values, loss = _prune(
+                        xp, keys, values, cutoff, max_terms, allowance
+                    )
+                    discarded += loss
+                    if error_budget is not None and discarded > error_budget:
+                        raise CapabilityError(
+                            "Pauli truncation exceeds the requested error budget"
+                        )
+                if not len(keys):
+                    break
+            diagonal = (keys & xp.uint64(0x5555555555555555)) == 0
+            expectation = float(xp.where(diagonal, values, 0.0).sum())
+            terms = None
+            if return_terms:
+                terms = {
+                    "".join(
+                        _ALPHABET[(k >> (2 * i)) & 3] for i in range(self._width)
+                    ): v
+                    for k, v in zip(keys.tolist(), values.tolist(), strict=True)
+                }
+            return SparseReadout(expectation, len(keys), discarded, terms)
