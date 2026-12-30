@@ -161,9 +161,10 @@ ownership, active CUDA backend identity, dispatch provenance, and all current
 shared Triton kernel families under FlagTree.
 
 `FQKI-FLAGTREE-SV-001-A` is the first provider-owned FlagTree record. It reuses
-the `statevector.apply.matrix_1q.local` semantic but requires FlagTree 0.7.0's
-TLE `load` primitive. Vector state loads use TLE async annotations; the eight
-matrix scalars deliberately use ordinary `tl.load`, because FlagTree 0.7.0's
+the `statevector.apply.matrix_1q.local` semantic and requires the FlagTree TLE
+`load` primitive. The 0.8.0 CUDA lane checks the active compiler target before
+calling `require_tle("load")`. Vector state loads use TLE async annotations.
+The eight matrix scalars use ordinary `tl.load` because FlagTree 0.7.0's
 NVIDIA lowering crashes when a scalar load is marked async. The wrapper verifies
 that the installed `flagtree` distribution owns the `triton` namespace and maps
 the CUDA runtime target to FlagTree's `nvidia` TLE whitelist before importing or

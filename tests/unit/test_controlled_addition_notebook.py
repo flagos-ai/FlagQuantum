@@ -25,6 +25,7 @@ from tests.unit.test_controlled_addition_resource_width import source_key
 pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
 
 
+@pytest.mark.graphviz_render
 def test_complete_source_and_native_notebook(monkeypatch: pytest.MonkeyPatch) -> None:
     import IPython.display
     from qualtran import QUInt
