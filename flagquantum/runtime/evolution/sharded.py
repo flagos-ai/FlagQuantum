@@ -11,12 +11,12 @@ import torch
 import torch.distributed as dist
 
 from flagquantum.errors import CapabilityError, PlanningError
-from flagquantum.simulation.dynamics.dqme.evolution import Problem
+from flagquantum.simulation.dynamics.dqme.evolution import PreparedRK4, Problem
 from flagquantum.simulation.dynamics.dqme.generator import Domain, can_fuse
 from flagquantum.simulation.dynamics.dqme.shard import (
     Partition,
     evolve_local,
-    partition,
+    shared_partition,
 )
 from flagquantum.simulation.dynamics.integrators import SUBSTEPS_PER_INTERVAL
 from flagquantum.simulation.dynamics.integrators.adaptive import RK4Interval
@@ -242,6 +242,7 @@ class Shard:
                 backward_reductions=2 if self.differentiable else 0,
                 exchanges=calls,
                 warmup_exchanges=warmup,
+                exchanges_on_graph_reuse=calls - warmup if cuda_graph else None,
                 send_bytes=calls * sum(p.outgoing) * self.block_bytes,
                 receive_bytes=calls * sum(p.incoming) * self.block_bytes,
                 physical_broadcast_bytes=self.samples * self.block_bytes,
@@ -298,10 +299,10 @@ def prepare(
         local = Partition(n, n, (), (), (), Domain(0, 0, []), False)
     elif p.workspace:
         if p.workspace.partition is None:
-            p.workspace.partition = partition(p, ctx.rank, width)
+            p.workspace.partition = shared_partition(p, ctx.rank, width)
         local = p.workspace.partition
     else:
-        local = partition(p, ctx.rank, width)
+        local = shared_partition(p, ctx.rank, width)
     live = has_live_inputs(p)
     intervals = len(p.times) - 1
     boundary = local.size * block_bytes
@@ -393,7 +394,8 @@ def _verify(
     training: bool,
     probing: bool,
     workers: int | None = None,
-) -> None:
+    replay: bool = False,
+) -> bool:
     """Check identical physical inputs before variable-size collectives."""
     digest = hashlib.sha256(
         str(
@@ -437,11 +439,16 @@ def _verify(
                 digest.update(bytes(raw[offset : offset + 65536].tolist()))
         else:
             digest.update(repr(value.terms).encode())
-    token = torch.tensor(list(digest.digest()), device=c.device, dtype=torch.uint8)
+    token = torch.tensor(
+        [*digest.digest(), int(replay)], device=c.device, dtype=torch.uint8
+    )
     tokens = [torch.empty_like(token) for _ in range(c.world_size)]
     dist.all_gather(tokens, token, group=c.process_group)
-    if any(not torch.equal(token, other) for other in tokens):
+    if any(not torch.equal(token[:-1], other[:-1]) for other in tokens):
         raise ValueError("all ranks must supply identical DQME inputs")
+    # NCCL warmup and capture issue collectives too. A cache miss on one
+    # rank must invalidate graph replay on every participant.
+    return cuda_graph and all(bool(other[-1]) for other in tokens)
 
 
 def verify_search(p: Problem, ctx: TorchDistributedContext, policy: TierSearch) -> None:
@@ -458,6 +465,7 @@ def run_shard(
     shard: Shard,
     *,
     cuda_graph: bool,
+    prepared: PreparedRK4 | None = None,
     rk_steps: list[RK4Interval] | None = None,
 ) -> torch.Tensor:
     ctx = scope()
@@ -467,7 +475,7 @@ def run_shard(
         )
     from .graph import capture_interval
 
-    _verify(
+    reuse = _verify(
         p,
         ctx,
         cuda_graph,
@@ -476,7 +484,10 @@ def run_shard(
         shard.differentiable,
         shard.probing,
         shard.workers,
+        prepared is not None and prepared.replay is not None,
     )
+    if prepared is not None and not reuse:
+        prepared.replay = None
     differentiable = has_live_inputs(p)
     if differentiable:
         if cuda_graph:
@@ -526,6 +537,7 @@ def run_shard(
             part,
             exchange,
             capture=capture_interval if cuda_graph else None,
+            prepared=prepared,
             checkpoint_intervals=shard.checkpoint_intervals if differentiable else 0,
             error_norm=global_error,
             rk_steps=rk_steps,

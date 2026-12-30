@@ -5,12 +5,13 @@ from __future__ import annotations
 import math
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
+from weakref import WeakValueDictionary
 
 import torch
 
 from ..integrators import advance_interval
 from ..integrators.adaptive import RK4Interval, adaptive_interval
-from .evolution import Capture, Problem
+from .evolution import Capture, PreparedRK4, Problem, Step
 from .generator import Domain, Generator
 from .graded import block_count
 
@@ -170,6 +171,22 @@ def _graded_neighbors(rows: torch.Tensor, p: Problem) -> Iterator[
             yield i, count, parent, child, spare, one, one
 
 
+# Reuse only structural CPU data while at least one plan owns the partition.
+# Never keep device buffers, model inputs or process groups alive here.
+_partitions: WeakValueDictionary[
+    tuple[tuple[int, ...], tuple[bool, ...], int, int, int], Partition
+] = WeakValueDictionary()
+
+
+def shared_partition(p: Problem, rank: int, world: int) -> Partition:
+    key = p.mode_counts, p.fermionic, p.max_tier, rank, world
+    result = _partitions.get(key)
+    if result is None:
+        result = partition(p, rank, world)
+        _partitions[key] = result
+    return result
+
+
 def partition(p: Problem, rank: int, world: int) -> Partition:
     """Build local edges and deduplicated peer lists from owned rows only."""
     n = p.auxiliary_count
@@ -251,33 +268,41 @@ def evolve_local(
     exchange: Callable[[torch.Tensor], Callable[[], torch.Tensor]],
     *,
     capture: Capture | None = None,
+    prepared: PreparedRK4 | None = None,
     checkpoint_intervals: int = 0,
     error_norm: Callable[[torch.Tensor], torch.Tensor] | None = None,
     rk_steps: list[RK4Interval] | None = None,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """Integrate owned rows only. Boundary data are refreshed at every RK stage."""
-    gen = Generator(
-        p.hamiltonian,
-        p.couplings,
-        p.mode_counts,
-        p.coefficients,
-        p.max_tier,
-        p.collapse,
-        part.domain,
-        fermionic=p.fermionic,
-    )
-    if p.workspace:
-        if p.workspace.domain is not part.domain:
-            p.workspace.csr.clear()
-            p.workspace.domain = part.domain
-    gen.prepare_local(p.initial, workspace=p.workspace)
-    # The packed projection amortizes its extra copies in the adjoint.
-    # Keep the lower-traffic path for probes and forward CUDA graphs.
-    if torch.is_grad_enabled() and p.initial.requires_grad:
-        gen.prepare_overlap(p.initial)
-    elif capture is None:
-        gen.eager_shard = True
-    indices = torch.tensor(part.indices, device=p.initial.device, dtype=torch.long)
+    if prepared is not None and prepared.generator is not None:
+        gen = prepared.generator
+        assert prepared.indices is not None
+        indices = prepared.indices
+    else:
+        gen = Generator(
+            p.hamiltonian,
+            p.couplings,
+            p.mode_counts,
+            p.coefficients,
+            p.max_tier,
+            p.collapse,
+            part.domain,
+            fermionic=p.fermionic,
+        )
+        if p.workspace:
+            if p.workspace.domain is not part.domain:
+                p.workspace.csr.clear()
+                p.workspace.domain = part.domain
+        gen.prepare_local(p.initial, workspace=p.workspace)
+        # The packed projection amortizes its extra copies in the adjoint.
+        # Keep the lower-traffic path for probes and forward CUDA graphs.
+        if torch.is_grad_enabled() and p.initial.requires_grad:
+            gen.prepare_overlap(p.initial)
+        elif capture is None:
+            gen.eager_shard = True
+        indices = torch.tensor(part.indices, device=p.initial.device, dtype=torch.long)
+        if prepared is not None:
+            prepared.generator, prepared.indices = gen, indices
     state = p.initial.new_zeros(part.size, *p.initial.shape)
     if part.start == 0:
         state[0] = p.initial
@@ -330,11 +355,14 @@ def evolve_local(
         return step(x, dt, first=True)
 
     intervals = p.times.diff()
-    advance = (
-        capture(step, state, intervals[0])
-        if capture is not None and intervals.numel()
-        else step
-    )
+    advance: Step = step
+    if capture is not None and intervals.numel():
+        if prepared is not None and prepared.replay is not None:
+            advance = prepared.replay
+        else:
+            advance = capture(step, state, intervals[0])
+            if prepared is not None:
+                prepared.replay = advance
     physical = [state[0].clone()]
     for index, dt in enumerate(intervals):
         use_vacuum = (

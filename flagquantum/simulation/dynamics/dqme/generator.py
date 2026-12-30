@@ -404,10 +404,22 @@ class Generator:
         else:
             free = self._free(owned.reshape(-1, d, d)).reshape_as(local)
         out = torch.addcmul(free, self.decay[: len(owned), None, None], local, value=-1)
-        inputs = owned if finish is None else torch.cat((owned, finish()))
+        if self.graded and finish is not None and self.graded[0].projection is not None:
+            # Start the first coupling before the halo wait. Retain just one
+            # extra pair of local products regardless of the reservoir count.
+            interior = owned.reshape(-1, d * d) @ self.graded[0].projection
+            halo = finish()
+            out = self.graded[0].add(
+                out, halo.reshape(-1, d, d), rows=len(self.decay), interior=interior
+            )
+            inputs = torch.cat((owned, halo))
+            remaining = self.graded[1:]
+        else:
+            inputs = owned if finish is None else torch.cat((owned, finish()))
+            remaining = self.graded
         flat = inputs.reshape(-1, d, d)
         if self.graded:
-            for transfer in self.graded:
+            for transfer in remaining:
                 out = transfer.add(out, flat, rows=len(self.decay))
             return out.reshape_as(owned)
         blocks = flat.reshape(len(self.decay), -1, d * d)

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any
 
 import torch
@@ -60,6 +60,8 @@ from flagquantum.simulation.dynamics.problem import (
 
 from . import _execution_settings, _infer_n_qubits, _observables
 from .accuracy import AccuracyPolicy, mode_limits, refine
+from .graph import capture_interval
+from .prepared import PlanCache, direct_storage
 from .tiers import TierConvergence, TierSearch, search
 
 if TYPE_CHECKING:
@@ -69,15 +71,6 @@ if TYPE_CHECKING:
     from .sharded import Shard
 
 __all__ = ("BosonicBath", "plan", "run", "DQMEPlan", "DQMEResult")
-
-
-def _direct_storage(
-    blocks: int, edges: int, size: int, block: int, copies: int, graded: bool = False
-) -> int:
-    """Lower bound shared by the runtime selector and each direct candidate."""
-    return blocks * (block * copies + size) + edges * (
-        (32 + 4 * size) if graded else (16 + 3 * size)
-    )
 
 
 @dataclass(frozen=True)
@@ -101,6 +94,10 @@ class DQMEPlan:
     dense_cap_bytes: int | None = None
     distribution_estimate: dict[str, int] | None = None
     adaptive_group: TorchDistributedContext | None = None
+
+    _cache: PlanCache = field(
+        default_factory=PlanCache, init=False, repr=False, compare=False
+    )
 
     @property
     def comparison_group(self) -> TorchDistributedContext | None:
@@ -182,7 +179,7 @@ class DQMEPlan:
                 self.state_bytes
                 + 3 * size * (1 << (self.auxiliary_count - 1).bit_length()) ** 2
             )
-        return _direct_storage(
+        return direct_storage(
             self.auxiliary_count,
             self.edge_count,
             size,
@@ -845,7 +842,7 @@ def plan_model(
         blocks = block_count(high_b, high_f, cap)
         edges = graded_edges(high_b, high_f, cap)
         block_bytes = rho.numel() * rho.element_size()
-        dense_bytes = _direct_storage(
+        dense_bytes = direct_storage(
             blocks,
             edges,
             rho.element_size(),
@@ -1047,7 +1044,7 @@ def place_candidate(
     blocks = problem.auxiliary_count
     edges = problem.edge_count
     block_bytes = problem.initial.numel() * problem.initial.element_size()
-    dense = _direct_storage(
+    dense = direct_storage(
         blocks,
         edges,
         problem.initial.element_size(),
@@ -1165,13 +1162,18 @@ def _execute(plan: DQMEPlan) -> DQMEResult:
     if plan.tier_search is not None:
         return search(plan, plan.tier_search)
     steps: list[RK4Interval] = []
+    prepared = plan._cache.prepare(plan)
     if plan.max_bond is not None or plan.shard:
         stats = None
         if plan.shard:
             from .sharded import run_shard
 
             states = run_shard(
-                plan.problem, plan.shard, cuda_graph=plan.cuda_graph, rk_steps=steps
+                plan.problem,
+                plan.shard,
+                cuda_graph=plan.cuda_graph,
+                rk_steps=steps,
+                prepared=prepared,
             )
         else:
             from flagquantum.simulation.dynamics.dqme.tensor_train import evolve_mps
@@ -1214,8 +1216,6 @@ def _execute(plan: DQMEPlan) -> DQMEResult:
             count,
             encoded,
         )
-    from .graph import capture_interval
-
     reduce_max = None
     if plan.adaptive_group is not None:
         from functools import partial
@@ -1231,6 +1231,7 @@ def _execute(plan: DQMEPlan) -> DQMEResult:
         plan.problem,
         capture=capture_interval if plan.cuda_graph else None,
         local_kernel=plan.local_kernel,
+        prepared=prepared,
         reduce_max=reduce_max,
         rk_steps=steps,
     )

@@ -76,12 +76,29 @@ class Transfer:
         )
 
     def add(
-        self, out: torch.Tensor, flat: torch.Tensor, *, rows: int | None = None
+        self,
+        out: torch.Tensor,
+        flat: torch.Tensor,
+        *,
+        rows: int | None = None,
+        interior: torch.Tensor | None = None,
     ) -> torch.Tensor:
         shape = (len(out) if rows is None else rows, *out.shape[1:])
         if self.projection is not None:
             products = flat.flatten(1) @ self.projection
-            left, right = (x.reshape(shape) for x in products.chunk(2, dim=-1))
+            if interior is None:
+                left, right = (x.reshape(shape) for x in products.chunk(2, dim=-1))
+            else:
+                # Join left and right separately. The two contiguous outputs
+                # feed CSR directly without a second pair of layout copies.
+                left, right = (
+                    torch.cat((a, b)).reshape(shape)
+                    for a, b in zip(
+                        interior.chunk(2, dim=-1),
+                        products.chunk(2, dim=-1),
+                        strict=True,
+                    )
+                )
         else:
             left = (self.operator @ flat).reshape(shape)
             right = (flat @ self.operator).reshape(shape)

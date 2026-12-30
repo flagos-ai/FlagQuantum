@@ -378,3 +378,38 @@ Use `result.plan.to_dict()["distributed"]` to inspect the selected path.
 The explicit path requires at least one block per rank. For pure fermionic
 systems increasing the tier beyond the number of binary modes cannot add
 more blocks.
+
+### Reusing fixed RK4 plans
+
+Keep the plan alive to reuse the prepared generator across inference runs.
+For NCCL, create and execute the plan inside the same distributed scope.
+
+```python
+with fq.distributed(device="cuda", backend="nccl") as ctx:
+    plan = fq.plan(
+        system,
+        solver=fq.dynamics.DQME(max_tier=5, shard_hierarchy=True, cuda_graph=True),
+        initial_state={dot: 0},
+        times=times,
+        outputs=fq.expectation(fq.fermion.number(dot)),
+        options=fq.ExecutionOptions(device=str(ctx.device)),
+    )
+    first = fq.run(plan)
+    second = fq.run(plan)
+    torch.testing.assert_close(first.expectation(), second.expectation())
+```
+
+Each call starts from the specified initial state and returns a fresh
+trajectory. Fixed static inference plans retain one prepared generator
+and, if requested, a captured interval. Keep the same thread and CUDA
+stream for reuse. Ranks agree on graph reuse before entering collectives.
+A miss on any rank triggers a fresh warmup and capture on all ranks.
+The communication estimate includes warmup for the first execution.
+`exchanges_on_graph_reuse` excludes this warmup.
+
+Prepared resources stay resident while the plan is retained, including
+through a result that references it. Rebuild the plan after changing model
+parameters. Training, explicit memory limits, drives, compression, adaptive
+search and tensors without version counters bypass the numerical cache.
+Separate plans can share the CPU partition while a matching plan exists,
+even when amplitudes differ. They do not share weighted operators.

@@ -111,10 +111,20 @@ Step = Callable[[torch.Tensor, torch.Tensor], torch.Tensor]
 Capture = Callable[[Step, torch.Tensor, torch.Tensor], Step]
 
 
+@dataclass
+class PreparedRK4:
+    """Reusable numerical data only. The state and trajectory are fresh per call."""
+
+    generator: Generator | None = None
+    indices: torch.Tensor | None = None
+    replay: Step | None = None
+
+
 def propagate(
     problem: Problem,
     *,
     capture: Capture | None = None,
+    prepared: PreparedRK4 | None = None,
     local_kernel: str | None = None,
     reduce_max: Callable[[torch.Tensor], torch.Tensor] | None = None,
     rk_steps: list[RK4Interval] | None = None,
@@ -123,6 +133,7 @@ def propagate(
     physical, defect, snapshots, finite = propagate_tensors(
         problem,
         capture=capture,
+        prepared=prepared,
         rk_steps=rk_steps,
         local_kernel=local_kernel,
         reduce_max=reduce_max,
@@ -144,6 +155,7 @@ def propagate_tensors(
     problem: Problem,
     *,
     capture: Capture | None = None,
+    prepared: PreparedRK4 | None = None,
     local_kernel: str | None = None,
     reduce_max: Callable[[torch.Tensor], torch.Tensor] | None = None,
     rk_steps: list[RK4Interval] | None = None,
@@ -160,7 +172,13 @@ def propagate_tensors(
         ).derivative
         state = blocks[0]
     else:
-        generator = problem.generator(local_kernel=local_kernel)
+        if prepared is not None and prepared.generator is not None:
+            generator = prepared.generator
+        else:
+            gen = problem.generator(local_kernel=local_kernel)
+            if prepared is not None:
+                prepared.generator = gen
+            generator = gen
         state = blocks
     packing = None
     if problem.compression:
@@ -193,7 +211,11 @@ def propagate_tensors(
                 ),
             )[0]
 
-        replay = capture(step, state, intervals[0])
+        replay = prepared.replay if prepared is not None else None
+        if replay is None:
+            replay = capture(step, state, intervals[0])
+            if prepared is not None:
+                prepared.replay = replay
     adaptive_rhs = (
         stage_derivative(generator, problem.drives)
         if problem.rk_tolerance is not None
