@@ -39,6 +39,7 @@ class _GridPacking:
     constants: torch.Tensor
     indices: tuple[torch.Tensor, ...]
     selectors: torch.Tensor | None = None
+    rotations: tuple[torch.Tensor, torch.Tensor] | None = None
 
     @classmethod
     def build(
@@ -54,8 +55,22 @@ class _GridPacking:
         tail = 2 * count + 1 + len(grid.observables)
         fixed = (*nodes[:initial], *nodes[2 * count : tail])
         constants = torch.cat([n.tensor.flatten() for n in fixed])
+        rotations = None
+        if len(grid.rotations) > 1:
+            # Keep -i times each Pauli matrix in producer order. This
+            # avoids gathering and scattering angle families on every step.
+            generators = {
+                "rx": ((0, -1j), (-1j, 0)),
+                "ry": ((0, -1), (1, 0)),
+                "rz": ((-1j, 0), (0, 1j)),
+            }
+            ordered = [generators[grid.key[1][i][0]] for i in grid.order]
+            rotations = (
+                torch.eye(2, dtype=torch.complex128, device=constants.device),
+                torch.tensor(ordered, dtype=torch.complex128, device=constants.device),
+            )
         if indices is not None:
-            return cls(constants, indices)
+            return cls(constants, indices, rotations=rotations)
         # Invert the slot permutation to follow the producer batches, then
         # read the resulting offsets in the contraction's original leaf order.
         order = [0] * count
@@ -93,12 +108,14 @@ class _GridPacking:
                         view = view.select(axis, selection[label])
                 row.extend(view.flatten().tolist())
         table = torch.tensor(rows, dtype=torch.long, device=constants.device)
-        return cls(constants, table.unbind())
+        return cls(constants, table.unbind(), rotations=rotations)
 
     def pack(
         self, grid: _GridLayout, cone: TrainingCone, angles: torch.Tensor
     ) -> torch.Tensor:
-        blocks, targets = grid.blocks(cone.program, cone.device, angles, packing=True)
+        blocks, targets = grid.blocks(
+            cone.program, cone.device, angles, packing=True, rotations=self.rotations
+        )
         ket = torch.cat([t.flatten() for t in blocks])
         bra = ket.conj_physical() if ket.is_complex() else ket
         flat = torch.cat((self.constants, ket, bra, targets.flatten()))

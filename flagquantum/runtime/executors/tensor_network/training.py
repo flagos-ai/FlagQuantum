@@ -677,7 +677,7 @@ def train_distributed_tensor_network(
     stages = replay.stages if replay is not None else None
     if stages is not None:
         tasks_by_rank = dict.fromkeys(range(world_size), stages.cuts.local_rows)
-    if updates is not None and (chain is not None or stages is not None):
+    if updates is not None and (chain is not None or replay is not None):
         updates.replay_parameters = parameters
     try:
         for step in range(start_step, step_count):
@@ -688,7 +688,7 @@ def train_distributed_tensor_network(
                 if batch is not None and cone is not None:
                     angles: torch.Tensor | None
                     values = None if updates is None else updates.values
-                    if values is not None and (chain is not None or stages is not None):
+                    if values is not None and (chain is not None or replay is not None):
                         # The replay only sees packed inputs. The
                         # first step checked the leaves and no caller hooks
                         # run between owner gathers.
@@ -740,6 +740,8 @@ def train_distributed_tensor_network(
                 replay = _GridReplay.prepare(
                     cone, batch.grid, expectation, slicing, assignments
                 )
+                if replay is not None and updates is not None:
+                    updates.replay_parameters = parameters
             # The objective is the expectation value the reverse already produced;
             # no separate forward pass is taken, so the value and the gradients it
             # seeded describe the same contraction.

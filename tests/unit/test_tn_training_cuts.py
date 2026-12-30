@@ -899,7 +899,7 @@ def test_grid_angle_pullback_restores_optimizer_order(
     assert all(not g.item() for g in actual.parameter_gradients[: len(cone.omitted)])
 
 
-@pytest.mark.parametrize("family", ["rx", "ry", "rz", "mixed"])
+@pytest.mark.parametrize("family", ["rx", "ry", "rz", "mixed", "xyz"])
 @pytest.mark.parametrize("mode", ["traced", "crossing", "prepared"])
 def test_grid_packing_preserves_cut_values_and_angle_gradients(
     monkeypatch: pytest.MonkeyPatch, family: str, mode: str
@@ -917,7 +917,12 @@ def test_grid_packing_preserves_cut_values_and_angle_gradients(
         monkeypatch.setattr(binder, "_PACKED_REPLAY_LIMIT", 300)
     cone = binder.training_cone(_dense_grid(6), ((), (), tuple(range(36))), 4)
     assert cone is not None
-    if family == "mixed":
+    if family == "xyz":
+        ops = tuple(
+            replace(op, name=("rx", "ry", "rz")[i % 3]) if op.name == "ry" else op
+            for i, op in enumerate(cone.program.instructions)
+        )
+    elif family == "mixed":
         # One RX surrounded by RY rotations must retain complex storage
         # even if the first producer is real.
         ops = tuple(
@@ -967,6 +972,7 @@ def test_grid_packing_preserves_cut_values_and_angle_gradients(
     assert all(t.dtype == dtype for t in blocks)
     assert traces.dtype == torch.complex128
     assert all(n.tensor.dtype == torch.complex128 for n in fresh.nodes)
+    assert (packing.rotations is not None) == (family in ("mixed", "xyz"))
     actual = packing.pack(grid, cone, angles)
     assert actual.dtype == torch.complex128
     expected = _pack_expectation_slices(fresh.nodes, rows, k)
