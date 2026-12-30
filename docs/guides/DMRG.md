@@ -208,7 +208,23 @@ has one owner. That owner requests the source channels and site blocks
 it needs, then contracts its assigned matrices. The action uses the same
 approach to read only the boundary matrices required by local outputs.
 A block used by several paths on a remote rank travels once per exchange.
-Local reads reuse storage. The two scalar identity boundaries remain local.
+Device-local reads reuse storage. The two scalar identity boundaries remain local.
+
+For a large layer, ranks walk the same ordered list of transitions in
+batches. Each batch budgets 4 GiB across ranks for source, bra and ket
+inputs, counting repeated inputs before deduplication. One transition
+can exceed that budget. A block may travel again in a later batch.
+Multi-batch updates tile the first matrix product by rows (128 MiB
+target) and accumulate the second product into the owned output.
+The layer outputs, a single transition and backend workspaces must
+still fit on the device.
+
+On CUDA, a completed boundary layer larger than 8 GiB globally moves
+to host memory, retaining its distributed ownership. Reads stage only
+the requested blocks back to the device. Allow enough host RAM for
+the sum of these cached layers. This trades additional copies for
+lower GPU residency. Binding the two-site action and exchanging
+Krylov vectors still require separate GPU buffers.
 
 After the last sweep, the solver releases the environment caches. It
 contracts the shifted Hamiltonian and MPS inward from both ends. Each
@@ -254,6 +270,9 @@ the largest logical MPS. Summing `local_mps_bytes_at_global_peak` across
 ranks recovers that total. The independent `peak_local_mps_bytes` maxima
 can occur at different windows. These counts exclude staging buffers,
 scalar boundaries, caller inputs and the final result.
+Environment counts include cached host tensors. The separate
+`peak_local_host_environment_bytes` reports each rank's maximum
+offloaded cache size at the sampled sweep boundaries.
 
 ### Choose precision and factorization for a sharded sweep
 

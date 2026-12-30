@@ -15,7 +15,7 @@ import torch.multiprocessing as mp
 
 from flagquantum.algorithms.many_body.spin import heisenberg_chain_hamiltonian
 from flagquantum.algorithms.primitives.hamiltonian import Hamiltonian, pauli_term
-from flagquantum.simulation.mps import u1, u1_jacobi, u1_mpo, u1_tiles
+from flagquantum.simulation.mps import u1, u1_jacobi, u1_mpo, u1_storage, u1_tiles
 from flagquantum.simulation.mps.dmrg import _coefficient, run_dmrg
 from flagquantum.simulation.mps.models import MPSConfig
 from flagquantum.simulation.mps.u1_residual import residual_norm_squared
@@ -82,6 +82,51 @@ def _check_routing(group: dist.ProcessGroup) -> None:
     calls = mesh.calls
     route(mesh, local, shapes, owners, {k: {v} for k, v in owners.items()}, "probe")
     assert mesh.calls == calls
+
+
+def _check_streaming(group: dist.ProcessGroup, device: str) -> None:
+    # Rectangular matrices force multiple row tiles and repeated output updates.
+    like = torch.empty((), device=device, dtype=torch.complex128)
+    mesh = Mesh(group, like, "stream")
+    bonds = [
+        {0: 1},
+        {0: 1, 1: 1},
+        {0: 1, 1: 2, 2: 1},
+        {1: 2, 2: 3},
+        {2: 1, 3: 1},
+        {3: 1},
+    ]
+    gen = torch.Generator(device=device).manual_seed(25)
+    blocks = [
+        {
+            (q, p): like.new_empty(n, right[q + p]).normal_(generator=gen)
+            for q, n in left.items()
+            for p in (0, 1)
+            if q + p in right
+        }
+        for left, right in zip(bonds[:-1], bonds[1:], strict=True)
+    ]
+    config = MPSConfig(max_bond=8)
+    h = heisenberg_chain_hamiltonian(5)
+    cores, _ = u1_mpo.compile_mpo(
+        [(_coefficient(t.coefficient), t.ops) for t in h.terms], 5
+    )
+    expected = u1_mpo.Environments(u1.U1State(blocks, bonds, 3, config), cores)
+    storage = SweepStorage(u1.U1State(blocks.copy(), bonds, 3, config), cores, mesh)
+    with (
+        patch.object(u1_storage, "_BATCH_BYTES", 1),
+        patch.object(u1_storage, "_PRODUCT_BYTES", 1),
+        patch.object(u1_storage, "_CACHE_BYTES", 1),
+    ):
+        for i in (0, 3, 1, 0):
+            torch.testing.assert_close(storage.outside(i), expected.outside(i))
+            for layer in storage.left[1:] + storage.right[1:]:
+                assert all(x.device.type == "cpu" for x in layer.values())
+            storage.invalidate(i)
+            expected.invalidate(i)
+    assert (mesh.storage["peak_local_host_environment_bytes"] > 0) == like.is_cuda
+    storage.release()
+    assert not storage.left and not storage.right
 
 
 def _check_storage(group: dist.ProcessGroup) -> None:
@@ -323,6 +368,7 @@ def _worker(rank: int, url: str) -> None:
         _check_routing(group)
         _check_split(group)
         _check_storage(group)
+        _check_streaming(group, "cpu")
         _check_odd_cut(group)
         h = heisenberg_chain_hamiltonian(6)
         for k in (0, 3, 6):
@@ -586,6 +632,7 @@ def _cuda_split_worker(rank: int, url: str) -> None:
     try:
         group = dist.group.WORLD
         assert group is not None
+        _check_streaming(group, "cuda")
         _check_tiled(group, "cuda")
         _check_panels(group)
         _check_jacobi_split(group)
