@@ -467,9 +467,15 @@ def _search(
         if not beam or not beam[0].remaining:
             return beam[0] if beam else None
         single_choices = {}
+        # Distinct rank sets can block the same suffix. Only its dependency
+        # cones are shared: candidate ranks and parent links remain distinct.
+        heads_by_mask: dict[int, list[int]] = {}
         for state in beam:
             todo = state.remaining
-            heads = [blocked(w, todo) for w in range(n)]
+            heads = heads_by_mask.get(todo)
+            if heads is None:
+                heads = [blocked(w, todo) for w in range(n)]
+                heads_by_mask[todo] = heads
             # Each minimal blocked gate can be released by bringing its
             # missing operands back. A two-rank-bit CX may need two swaps
             # before a single gate becomes ready.

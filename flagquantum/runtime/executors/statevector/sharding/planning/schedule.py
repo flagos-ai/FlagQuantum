@@ -292,7 +292,7 @@ def _connectors(
             x, y = bits[child]
             a, b = owners.get(x), owners.get(y)
             # The edge from i already accounts for one ready parent.
-            # The other wire may be idle or blocked by an intervening gate.
+            # The other qubit may be idle or blocked by an intervening gate.
             other = b if a == i else a
             if other is None:
                 if degree[child] != 1:

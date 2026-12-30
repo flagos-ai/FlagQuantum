@@ -1015,3 +1015,28 @@ def test_long_sweep_uses_fewer_joint_boundaries(
     assert _check(ir, 8, local_world_size=8) == after
     monkeypatch.setenv("FQ_STATEVECTOR_FUSION_CUTS", "0")
     assert _check(ir, 8, local_world_size=8) == before
+
+
+def test_serial_beam_shares_heads_for_identical_pending_gates(monkeypatch):
+    from flagquantum.runtime.executors.statevector.sharding.planning import multirank
+
+    circuit = fq.Circuit(4)
+    circuit.cx(0, 1)
+    ir = circuit.to_ir()
+    graph = multirank._dependencies(ir, 2)
+    # Both rank sets block the same gate. Only the second can immediately
+    # release it by evicting the other idle qubit.
+    first = multirank._State((0, 1), 1)
+    second = multirank._State((0, 2), 1)
+    graph = replace(graph, serial=[first, second])
+    calls = []
+    blocked = multirank._Dependencies.blocked
+
+    def track(self, wire, remaining):
+        calls.append((wire, remaining))
+        return blocked(self, wire, remaining)
+
+    monkeypatch.setattr(multirank._Dependencies, "blocked", track)
+    result = multirank._search(ir, graph)
+    assert result == multirank._State((2, 3), 0, second)
+    assert calls == [(w, 1) for w in range(4)]
