@@ -62,6 +62,26 @@ def _inspect_forward_gates(
     return rotation_bonds, names, two_site_count
 
 
+def _brickwork_sweeps(cuts: list[tuple[int, int]] | None, sites: int) -> bool:
+    """Match complete alternating parity layers in either traversal direction."""
+    if not cuts or sites < 8 or len(cuts) < 2 * (sites - 1):
+        return False
+    offset = 0
+    parity = cuts[0][1] % 2
+    while offset < len(cuts):
+        layer = range(parity, sites - 1, 2)
+        if offset + len(layer) > len(cuts):
+            return False
+        if cuts[offset][1] != parity:
+            layer = layer[::-1]
+        for left in layer:
+            if cuts[offset][1] != left:
+                return False
+            offset += 1
+        parity ^= 1
+    return True
+
+
 def _full_rotation_sweeps(cuts: list[tuple[int, int]] | None, sites: int) -> bool:
     """Recognize full adjacent sweeps, ignoring intervening one-site gates."""
     span = sites - 1

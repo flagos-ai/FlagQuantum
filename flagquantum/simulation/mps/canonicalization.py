@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 import torch
@@ -34,33 +34,6 @@ def square_site_gauge(
         return None
     eye = torch.eye(rows, dtype=tensor.dtype, device=tensor.device)
     return eye.reshape_as(tensor), tensor.reshape(1, rows, cols)
-
-
-def deferred_isometries(
-    sites: Sequence[torch.Tensor], *, right: bool, send: Callable[[torch.Tensor], None]
-) -> list[torch.Tensor]:
-    """Send the exact triangular transfer before materializing local Q factors."""
-    reflectors: list[tuple[torch.Tensor, torch.Tensor]] = []
-    transfer = None
-    for site in sites:
-        if transfer is not None:
-            site = (
-                absorb_right_canonical_transfer(site, transfer)
-                if right
-                else absorb_left_canonical_transfer(transfer, site)
-            )
-        matrix = site.flatten(2).mT if right else site.flatten(1, 2)
-        qr, tau = torch.geqrf(matrix)
-        reflectors.append((qr, tau))
-        upper = qr[:, : matrix.shape[-1], :].triu()
-        transfer = upper.mT if right else upper
-    assert transfer is not None
-    send(transfer)
-    outputs = []
-    for (qr, tau), site in zip(reflectors, sites, strict=True):
-        q = torch.linalg.householder_product(qr, tau)
-        outputs.append((q.mT if right else q).reshape_as(site))
-    return outputs
 
 
 def factor_left_canonical_site(
@@ -172,7 +145,6 @@ __all__ = (
     "absorb_left_canonical_transfer",
     "absorb_right_canonical_transfer",
     "deterministic_mps_qr",
-    "deferred_isometries",
     "factor_left_canonical_site",
     "factor_right_canonical_site",
     "local_mixed_canonical_residual",

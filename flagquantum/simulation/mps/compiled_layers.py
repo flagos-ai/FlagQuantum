@@ -199,6 +199,7 @@ def _apply_mixed_rotation_shapes(
     sequences: dict[int, list[Instruction]],
     sites: dict[int, torch.Tensor],
     max_bytes: int,
+    packed_singles: set[int],
 ) -> bool:
     """Build one column across equal gate sequences with unequal bonds."""
     sample = sites[next(iter(sequences))]
@@ -224,7 +225,7 @@ def _apply_mixed_rotation_shapes(
     blocks = [
         (
             torch.stack([sites[q] for q in indices])
-            if len(indices) > 1
+            if len(indices) > 1 or indices[0] in packed_singles
             else sites[indices[0]].transpose(1, 2).flatten(2)
         )
         for indices in groups.values()
@@ -242,7 +243,7 @@ def _apply_mixed_rotation_shapes(
                 offset = end
         del matrices, block
     for indices, result in zip(groups.values(), blocks, strict=True):
-        if len(indices) == 1:
+        if result.ndim == 3:
             q = indices[0]
             batch, left, physical, right = sites[q].shape
             sites[q] = result.reshape(batch, physical, left, right).transpose(1, 2)
@@ -256,6 +257,7 @@ def apply_local_rotation_run(
     local_tensors: dict[int, torch.Tensor],
     *,
     max_bytes: int,
+    dimensions: Sequence[int] | None = None,
 ) -> tuple[int, bool]:
     """Execute independent local rotation sequences in bounded shape buckets."""
     by_wire: dict[int, list[Instruction]] = {}
@@ -269,8 +271,22 @@ def apply_local_rotation_run(
     for wire, gates in by_wire.items():
         signature = (tuple(local_tensors[wire].shape), tuple(g.name for g in gates))
         groups.setdefault(signature, []).append(wire)
+    # A group split across ranks can leave a single local site. Match the
+    # unsharded contraction layout to avoid amplifying roundoff at later SVDs.
+    packed_singles: set[int] = set()
+    if dimensions is not None and any(len(g) == 1 for g in groups.values()):
+        remote: dict[int, list[str]] = {}
+        for gate in instructions:
+            q = gate.wires[0]
+            if q not in local_tensors:
+                remote.setdefault(q, []).append(gate.name)
+        for q, names in remote.items():
+            shape = (1, dimensions[q], 2, dimensions[q + 1])
+            peers = groups.get((shape, tuple(names)))
+            if peers and len(peers) == 1:
+                packed_singles.add(peers[0])
     if len(groups) > 1 and _apply_mixed_rotation_shapes(
-        groups, by_wire, local_tensors, max_bytes
+        groups, by_wire, local_tensors, max_bytes, packed_singles
     ):
         return count, True
     batched = False
@@ -283,7 +299,7 @@ def apply_local_rotation_run(
         )
         for start in range(0, len(wires), capacity):
             chunk = wires[start : start + capacity]
-            if len(chunk) == 1:
+            if len(chunk) == 1 and (chunk[0] not in packed_singles or capacity == 1):
                 wire = chunk[0]
                 tensor = local_tensors[wire]
                 for gate in by_wire[wire]:

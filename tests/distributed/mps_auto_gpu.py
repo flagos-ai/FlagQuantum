@@ -29,13 +29,14 @@ def compare(device):
     rank, world = dist.get_rank(), dist.get_world_size()
     single = dist.new_group([0])
     gpu = device.type == "cuda"
-    original = fw._advance_disjoint_layer
+    original = fw._brickwork_sweeps
     modes = ("one", "old", "new")
     for n, depth, cap, order in [
         (32, 16, 32, "ascending"),
         (64, 16, 64, "ascending"),
         (64, 16, 64, "descending"),
         (32, 18, 128, "ascending"),
+        (32, 16, 64, "alternate"),
     ]:
         circuit = Circuit(n, device=device, dtype=torch.complex64)
         rng = random.Random(407)
@@ -58,18 +59,7 @@ def compare(device):
         for i in range(6):
             for m in (modes if i % 2 == 0 else modes[::-1]):
                 w = 1 if m == "one" else world
-                hits = [0]
-
-                def track(*args):
-                    k = len(args[-1])
-                    original(*args)
-                    hits[0] += len(args[-1]) - k
-
-                fw._advance_disjoint_layer = (
-                    (lambda *args: None)
-                    if m == "old"
-                    else track if i == 5 else original
-                )
+                fw._brickwork_sweeps = (lambda *args: False) if m == "old" else original
                 dist.barrier()
                 if rank >= w:
                     continue
@@ -83,6 +73,7 @@ def compare(device):
                     device=device,
                     dtype=torch.complex64,
                     max_bond=cap,
+                    canonical_truncation=True,
                     process_group=group,
                 )
                 if gpu:
@@ -97,7 +88,13 @@ def compare(device):
                     s = r.summary()
                     row = torch.tensor(
                         [
-                            hits[0],
+                            r.alignment_steps,
+                            r.alignment_messages,
+                            r.canonicalization.residual,
+                            sum(
+                                float(x["discarded_weight"])
+                                for x in r.truncation_records
+                            ),
                             peak,
                             s["communication_messages"],
                             s["communication_bytes"],
@@ -128,7 +125,7 @@ def compare(device):
                 )
 
             print(
-                "MPS_TEBD "
+                "MPS_BRICK "
                 + json.dumps(
                     dict(
                         n=n,
@@ -146,7 +143,7 @@ def compare(device):
                 flush=True,
             )
         dist.barrier()
-    fw._advance_disjoint_layer = original
+    fw._brickwork_sweeps = original
     if not rank:
         dist.destroy_process_group(single)
 
