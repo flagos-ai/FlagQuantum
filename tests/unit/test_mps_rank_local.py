@@ -131,3 +131,48 @@ def test_replay_projected_pair_uses_forward_subspace(
         rtol=0,
         atol=0,
     )
+
+
+@pytest.mark.parametrize(
+    ("outer", "method"),
+    [
+        ((2, 3), "identity_left_gauge"),
+        ((3, 2), "identity_right_gauge"),
+        ((2, 2), "identity_left_gauge"),
+    ],
+)
+@torch.no_grad()
+def test_exact_gauges_preserve_reversed_gate(
+    outer: tuple[int, int], method: str
+) -> None:
+    gen = torch.Generator().manual_seed(62)
+    tensors = (
+        torch.randn(1, outer[0], 2, 3, generator=gen, dtype=torch.complex128),
+        torch.randn(1, 3, 2, outer[1], generator=gen, dtype=torch.complex128),
+    )
+    args = Instruction("cx", (1, 0)), tensors, MPSConfig(max_bond=4)
+    (q, r), _ = apply_rank_local_mps_instruction(
+        *args, bsz=1, device="cpu", dtype=torch.complex128
+    )
+    (a, b), info = apply_rank_local_mps_instruction(
+        *args, bsz=1, device="cpu", dtype=torch.complex128, identity=True
+    )
+    assert info == dict(method=method, rank=4, original_rank=4, discarded_weight=0.0)
+    torch.testing.assert_close(
+        a.flatten(1, 2) @ b.flatten(2), q.flatten(1, 2) @ r.flatten(2)
+    )
+    basis = a if outer[0] <= outer[1] else b
+    torch.testing.assert_close(basis.reshape(4, 4), torch.eye(4, dtype=basis.dtype))
+
+
+def test_identity_gauge_rejects_truncation() -> None:
+    with pytest.raises(ValueError, match="single exact"):
+        apply_rank_local_mps_instruction(
+            Instruction("cx", (0, 1)),
+            (_site(0), _site(1)),
+            MPSConfig(max_bond=1),
+            bsz=1,
+            device="cpu",
+            dtype=torch.complex128,
+            identity=True,
+        )

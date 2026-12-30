@@ -102,6 +102,13 @@ def _contract_pair_matrix(
         )
     else:
         theta = torch.einsum("blsm,bmtr->blstr", left, right)
+    if matrix.shape == (1, 4, 1):
+        # Packed ZZ phases commute with operand exchange. The physical
+        # pair is contiguous in the contraction output, including batch one.
+        batch, outer, _, _, last = theta.shape
+        return (theta.reshape(batch, outer, 4, last) * matrix).reshape(
+            batch, 2 * outer, 2 * last
+        )
     if reverse:
         theta = theta.transpose(2, 3)
     theta = theta.reshape(left.shape[0], left.shape[1], 4, right.shape[3])
@@ -149,10 +156,32 @@ def apply_two_mps_tensors_with_info(
     config: MPSConfig,
     *,
     reverse: bool = False,
+    weights_left: bool = False,
 ) -> tuple[torch.Tensor, torch.Tensor, MpsSplitInfo]:
     with record_function("flagquantum::mps::two_site_split"):
         pair_matrix = _contract_pair_matrix(left, right, matrix, reverse=reverse)
         left_dim, right_dim = left.shape[1], right.shape[3]
+        if weights_left:
+            # Factor M.T = Q R so M = R.T Q.T has orthonormal rows
+            # on the right, including for complex-valued sites.
+            basis, weighted, info = _split_pair_matrix(
+                pair_matrix.transpose(1, 2),
+                left_dim=right_dim,
+                right_dim=left_dim,
+                config=config,
+            )
+            batch = pair_matrix.shape[0]
+            return (
+                weighted.flatten(2)
+                .transpose(1, 2)
+                .contiguous()
+                .reshape(batch, left_dim, 2, -1),
+                basis.flatten(1, 2)
+                .transpose(1, 2)
+                .contiguous()
+                .reshape(batch, -1, 2, right_dim),
+                info,
+            )
         return _split_pair_matrix(
             pair_matrix,
             left_dim=left_dim,
@@ -179,6 +208,36 @@ def tensor_nbytes(tensor: torch.Tensor) -> int:
     return int(tensor.numel() * tensor.element_size())
 
 
+def identity_gauge_site(reference: torch.Tensor, *, left: bool) -> torch.Tensor:
+    """Reconstruct the gauge of a complete untruncated axis."""
+    outer = reference.shape[1 if left else -1]
+    rank = 2 * outer
+    shape = (1, outer, 2, rank) if left else (1, rank, 2, outer)
+    return torch.eye(rank, device=reference.device, dtype=reference.dtype).reshape(
+        shape
+    )
+
+
+def identity_gauge_weight(
+    instruction: Instruction,
+    left: torch.Tensor,
+    right: torch.Tensor,
+    matrix: torch.Tensor | None,
+) -> torch.Tensor:
+    """Return only the weighted site when the peer constructs the identity."""
+    if matrix is None:
+        matrix = instruction_matrix_for_mps(
+            instruction, bsz=1, device=left.device, dtype=left.dtype
+        )
+    pair = _contract_pair_matrix(
+        left, right, matrix, reverse=instruction.wires[0] > instruction.wires[1]
+    )
+    _, rows, cols = pair.shape
+    if rows <= cols:
+        return pair.reshape(1, rows, 2, cols // 2)
+    return pair.reshape(1, rows // 2, 2, cols)
+
+
 def apply_rank_local_mps_instruction(
     instruction: Instruction,
     tensors: Sequence[torch.Tensor],
@@ -187,6 +246,9 @@ def apply_rank_local_mps_instruction(
     bsz: int,
     device: torch.device | str,
     dtype: torch.dtype,
+    matrix: torch.Tensor | None = None,
+    identity: bool = False,
+    weights_left: bool = False,
 ) -> tuple[tuple[torch.Tensor, ...], MpsSplitInfo | None]:
     """Apply one already-routed instruction to its rank-local site tensors."""
 
@@ -194,20 +256,48 @@ def apply_rank_local_mps_instruction(
         raise ValueError(
             "instruction wires and rank-local tensors must have equal arity"
         )
-    matrix = instruction_matrix_for_mps(
-        instruction,
-        bsz=bsz,
-        device=device,
-        dtype=dtype,
-    )
+    if matrix is None:
+        matrix = instruction_matrix_for_mps(
+            instruction,
+            bsz=bsz,
+            device=device,
+            dtype=dtype,
+        )
     if len(tensors) == 1:
         return (apply_one_mps_tensor(tensors[0], matrix),), None
+    if identity and len(tensors) == 2:
+        pair = _contract_pair_matrix(
+            tensors[0],
+            tensors[1],
+            matrix,
+            reverse=instruction.wires[0] > instruction.wires[1],
+        )
+        batch, rows, cols = pair.shape
+        rank = min(rows, cols)
+        if (
+            batch != 1
+            or pair.requires_grad
+            or config.cutoff
+            or (config.max_bond is not None and rank > config.max_bond)
+        ):
+            raise ValueError("identity gauges require a single exact inference split")
+        # The smaller axis spans the whole thin bond. Its identity and
+        # the contracted pair give an exact split without a basis change.
+        eye = torch.eye(rank, dtype=pair.dtype, device=pair.device)
+        a, b = (eye, pair) if rows <= cols else (pair, eye)
+        return (a.reshape(1, rows // 2, 2, rank), b.reshape(1, rank, 2, cols // 2)), {
+            "method": "identity_left_gauge" if rows <= cols else "identity_right_gauge",
+            "rank": rank,
+            "original_rank": rank,
+            "discarded_weight": 0.0,
+        }
     if len(tensors) == 2:
         left, right, split_info = apply_two_mps_tensors_with_info(
             tensors[0],
             tensors[1],
             matrix,
             config,
+            weights_left=weights_left,
             reverse=int(instruction.wires[0]) > int(instruction.wires[1]),
         )
         return (left, right), split_info
@@ -220,5 +310,7 @@ __all__ = (
     "apply_two_mps_tensors",
     "apply_two_mps_tensors_with_info",
     "instruction_matrix_for_mps",
+    "identity_gauge_site",
+    "identity_gauge_weight",
     "tensor_nbytes",
 )

@@ -170,16 +170,77 @@ def _cuda_svd(
         )
 
 
+def _check_cpu_svd_norm(
+    matrix: torch.Tensor, u: torch.Tensor, singular: torch.Tensor, vh: torch.Tensor
+) -> None:
+    """Retry large complex CPU splits whose finite spectrum lost norm.
+
+    A reduced SVD still contains the entire spectrum. Check before any
+    truncation or reporting. The usual finite checks handle nonfinite output.
+    """
+    expected = torch.linalg.vector_norm(
+        torch.view_as_real(matrix.resolve_conj()), dim=(-3, -2, -1), dtype=torch.float64
+    )
+    actual = torch.linalg.vector_norm(singular, dim=-1, dtype=torch.float64)
+    bad = (
+        torch.isfinite(expected)
+        & torch.isfinite(actual)
+        & ~torch.isclose(expected, actual, rtol=1e-4, atol=0.0)
+    )
+    if not bool(bad.any()):
+        return
+    failed = matrix[bad].to(torch.complex128)
+    if matrix.dtype == torch.complex128:
+        # Already at full precision. Change the reduction order instead.
+        v, values, uh = torch.linalg.svd(failed.mH.contiguous(), full_matrices=False)
+        left, right = uh.mH, v.mH
+    else:
+        left, values, right = torch.linalg.svd(failed, full_matrices=False)
+    residual = (left * values.unsqueeze(-2)) @ right - failed
+    error = torch.linalg.vector_norm(residual, dim=(-2, -1))
+    scale = torch.linalg.vector_norm(failed, dim=(-2, -1))
+    if not bool((error <= 1e-10 * scale).all()):
+        raise RuntimeError("MPS CPU SVD failed reconstruction after complex128 retry")
+    u[bad] = left.to(u.dtype)
+    singular[bad] = values.to(singular.dtype)
+    vh[bad] = right.to(vh.dtype)
+
+
 def _checked_svd(
     matrix: torch.Tensor,
     *,
     driver: str | None,
     validate: Callable[[torch.Tensor, torch.Tensor, torch.Tensor], bool] | None = None,
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-    factors = _streamed_svd(matrix, driver)
+    factors: tuple[torch.Tensor, torch.Tensor, torch.Tensor] | None = _streamed_svd(
+        matrix, driver
+    )
     if factors is None:
-        factors = torch.linalg.svd(matrix, full_matrices=False, driver=driver)
+        try:
+            factors = torch.linalg.svd(matrix, full_matrices=False, driver=driver)
+        except RuntimeError as error:
+            if (
+                matrix.device.type != "cpu"
+                or driver is not None
+                or not _is_linalg_error(error)
+                or not bool(torch.isfinite(matrix).all())
+            ):
+                raise
+            # CPU LAPACK can fail to converge on a nearly degenerate bond.
+            # Factor the adjoint once and restore the original thin shapes.
+            v, singular, uh = torch.linalg.svd(
+                matrix.mH.contiguous(), full_matrices=False
+            )
+            factors = (uh.mH, singular, v.mH)
     u, singular, vh = factors
+    if (
+        matrix.device.type == "cpu"
+        and driver is None
+        and matrix.dtype in (torch.complex64, torch.complex128)
+        and not torch.is_grad_enabled()
+        and singular.shape[-1] >= 128
+    ):
+        _check_cpu_svd_norm(matrix, u, singular, vh)
     result = (u, singular, vh)
     if validate is not None:
         finite = validate(u, singular, vh)
@@ -321,10 +382,15 @@ def _checked_gram_statistics(
     # real and imaginary components directly to avoid magnitude overflow.
     bounds: list[torch.Tensor] = []
     for value in factors:
-        components = (
-            torch.view_as_real(value.resolve_conj()) if value.is_complex() else value
-        )
-        bounds.extend(torch.aminmax(components))
+        # Thin SVD outputs are usually column-major. The extrema used
+        # here test only finiteness, independent of order and conjugation.
+        if value.is_complex():
+            if value.is_conj():
+                value = value.conj()
+            if value.stride(-2) == 1:
+                value = value.transpose(-2, -1)
+            value = torch.view_as_real(value)
+        bounds.extend(torch.aminmax(value))
     gap_value, error_value, *limits = torch.stack((gap, error, *bounds)).tolist()
     if not all(math.isfinite(limit) for limit in limits):
         return False
@@ -338,6 +404,7 @@ def _gram_eigh_projected_svd(
     use_fp64: bool = False,
     rank_limit: int | None = None,
     statistics: list[tuple[int, float | None, float]] | None = None,
+    paired_eigh: bool = False,
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
     """Return an orthonormal left basis, spectrum, and projected right factor.
 
@@ -346,6 +413,32 @@ def _gram_eigh_projected_svd(
     than a general thin SVD: the right factor is not orthonormal and its rows
     equal the retained singular values times a right singular basis.
     """
+    # Wide, nearly rank-deficient complex CUDA batches can return finite
+    # but non-orthogonal bases for later samples. Isolate each projection
+    # before promotion to bound workspace. The caller reduces the complete
+    # spectra across samples, so no single-sample statistics are appended.
+    if (
+        use_fp64
+        and matrix.is_complex()
+        and matrix.ndim >= 3
+        and min(matrix.shape[-2:]) >= 256
+        and math.prod(matrix.shape[:-2]) > 1
+        and _is_cuda_tensor(matrix)
+    ):
+        batch = matrix.shape[:-2]
+        parts = [
+            _gram_eigh_projected_svd(
+                item.unsqueeze(0), use_fp64=True, rank_limit=rank_limit
+            )
+            for item in matrix.flatten(0, -3).unbind()
+        ]
+
+        def restore(index: int) -> torch.Tensor:
+            values = torch.cat([part[index] for part in parts])
+            return values.reshape(*batch, *values.shape[1:])
+
+        return restore(0), restore(1), restore(2)
+
     output_dtype = matrix.dtype
     work = matrix
     if use_fp64 and output_dtype in (torch.complex64, torch.float32):
@@ -365,8 +458,19 @@ def _gram_eigh_projected_svd(
 
     if rows <= columns:
         gram = torch.matmul(work, work.conj().transpose(-2, -1))
+        # Recast after the solver to keep its workspace disjoint from
+        # the 64 MiB promoted center matrix.
+        recast = work is not matrix and work.shape == (1, 2048, 2048)
+        if recast:
+            work = matrix
         try:
-            eigenvalues, vectors = torch.linalg.eigh(gram)
+            if paired_eigh and use_fp64 and gram.shape in ((1, 64, 64), (1, 128, 128)):
+                # A broadcast view selects the measured batched solver without
+                # copying the input. Only the first eigensystem is consumed.
+                values, bases = torch.linalg.eigh(gram.expand(2, -1, -1))
+                eigenvalues, vectors = values[:1], bases[:1]
+            else:
+                eigenvalues, vectors = torch.linalg.eigh(gram)
         except RuntimeError as error:
             if (
                 not use_fp64
@@ -384,6 +488,8 @@ def _gram_eigh_projected_svd(
         eigenvalues = torch.flip(eigenvalues, dims=(-1,)).real
         left = torch.flip(vectors[..., -factor_rank:], dims=(-1,))
         del vectors
+        if recast:
+            work = matrix.to(left.dtype)
         singular = torch.sqrt(torch.clamp(eigenvalues, min=0.0))
     else:
         gram = torch.matmul(work.conj().transpose(-2, -1), work)
@@ -448,6 +554,34 @@ def _gram_eigh_projected_svd(
     if not isinstance(error_type, type) or not issubclass(error_type, RuntimeError):
         raise TypeError("torch.linalg.LinAlgError must be a RuntimeError subclass")
     raise error_type("MPS Gram-eigh factorization returned non-finite factors")
+
+
+def _single_split_validator(
+    matrix: torch.Tensor,
+    config: MPSConfig,
+    statistics: list[tuple[int, float | None, float]],
+) -> Callable[[torch.Tensor, torch.Tensor, torch.Tensor], bool] | None:
+    """Read factor validity, the gap and discarded weight in one transfer."""
+    custom = _svd_validator(matrix, config, statistics)
+    if custom is not None:
+        return custom
+    if (
+        matrix.ndim != 3
+        or matrix.shape[0] != 1
+        or matrix.device.type not in ("cpu", "cuda")
+        or matrix.dtype
+        not in (torch.complex64, torch.complex128, torch.float32, torch.float64)
+        or config.cutoff != 0
+    ):
+        return None
+    rank = _projected_rank_limit(min(matrix.shape[-2:]), config=config)
+    if rank is None:
+        return None
+
+    def validate(u: torch.Tensor, singular: torch.Tensor, vh: torch.Tensor) -> bool:
+        return _checked_gram_statistics((u, singular, vh), rank, statistics)
+
+    return validate
 
 
 def _projected_rank_limit(full_rank: int, *, config: MPSConfig) -> int | None:
@@ -645,6 +779,7 @@ def _split_pair_matrix(
                     rank_limit=_projected_rank_limit(full_rank, config=config),
                     # A positive cutoff can reduce the rank below the cap.
                     statistics=statistics if config.cutoff == 0 else None,
+                    paired_eigh=config.paired_eigh,
                 )
                 _GRAM_EIGH_STATS["selected"] += 1
                 if resolved_driver == "gram_eigh_fp64":
@@ -654,10 +789,12 @@ def _split_pair_matrix(
                 resolved_driver = "gesvd"
                 use_gram = False
         if not use_gram:
+            # Gradients flow through the projection below, never through
+            # this choice of singular vectors.
             batched_u, batched_s, batched_vh = _cuda_svd(
-                matrix,
+                matrix.detach() if matrix.requires_grad else matrix,
                 driver=resolved_driver,
-                validate=_svd_validator(matrix, config, statistics),
+                validate=_single_split_validator(matrix, config, statistics),
             )
     original_rank = int(batched_s.shape[-1])
     if statistics:

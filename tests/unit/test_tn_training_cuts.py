@@ -2008,11 +2008,18 @@ def test_single_grid_row_rejects_higher_peak_work_or_writes(
     ],
 )
 def test_retuned_grid_preserves_partition_and_bounds_replay_storage(
-    side: int, depth: int, slices: int, max_work: int, max_mib: int
+    monkeypatch: pytest.MonkeyPatch,
+    side: int,
+    depth: int,
+    slices: int,
+    max_work: int,
+    max_mib: int,
 ) -> None:
     from flagquantum.runtime.executors.tensor_network.training_cone import training_cone
     from flagquantum.runtime.executors.tensor_network.training_cuts import _grid_cuts
 
+    # The optimized training cone is unavailable in deterministic mode.
+    monkeypatch.setattr(torch, "are_deterministic_algorithms_enabled", lambda: False)
     axes = ((), (), tuple(range(side**2)))
     cone = training_cone(_dense_grid(side, depth, mixed=True), axes, 4)
     assert cone is not None

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass
 from threading import Lock
@@ -15,7 +16,81 @@ from ....simulation.mps.factorization import (
     mps_qr_forward as _simulation_mps_qr_forward,
 )
 from ....simulation.mps.models import MPS_SVD_DRIVERS
+from ....simulation.mps.training_policy import cuda_stream_is_capturing, mps_svd_driver
 from .records import MPSReverseContractError
+
+
+def _forward_svd_policy(
+    device: torch.device,
+    *,
+    dtype: torch.dtype,
+    batch_size: int,
+    max_bond: int | None,
+    cutoff: float,
+    global_error_budget: float | None,
+    truncation_gradient_policy: str,
+    canonical_sweeps: bool = False,
+    parity_sectors: bool = False,
+    dense_center: bool = False,
+    sweep_layout: tuple[str, int, int] | None = None,
+) -> tuple[str, bool]:
+    """Limit automatic FP64 Gram routing to measured no-grad forwards."""
+    # The local matrix is bounded by 2 * max_bond on either side,
+    # independent of chain length. Keep the ordinary inter-cut gauges.
+    multi_cut = False
+    if sweep_layout is not None:
+        backend, ranks, sites = sweep_layout
+        # A cut can exceed the cap only with at least bit_length(cap)
+        # physical sites on each side. One more site admits a second cut.
+        multi_cut = backend == "nccl" and (
+            (ranks in (2, 4, 8) and sites >= 24)
+            # Match the distributed driver on measured singleton sweeps.
+            or (ranks == 1 and sites >= 24 and max_bond in (96, 160, 192))
+            or (
+                ranks == 2
+                and type(max_bond) is int
+                and sites > 2 * max_bond.bit_length()
+            )
+        )
+    measured = canonical_sweeps and (
+        max_bond in (8, 16, 32, 64, 128, 256, 512)
+        or ((parity_sectors or dense_center) and max_bond == 1024)
+        or (
+            multi_cut
+            and type(max_bond) is int
+            and 96 <= max_bond <= 1024
+            and max_bond % 32 == 0
+        )
+    )
+    batch_projection = batch_size in (2, 4) and max_bond in (128, 256, 512)
+    if (
+        device.type == "cuda"
+        and dtype == torch.complex64
+        and (batch_size == 1 or (canonical_sweeps and batch_projection))
+        and type(max_bond) is int
+        and (max_bond == 64 or measured)
+        and cutoff == 0
+        and global_error_budget is None
+        and truncation_gradient_policy == "unsupported"
+        and not torch.is_grad_enabled()
+        and not torch.is_inference_mode_enabled()
+        and "FQ_MPS_SVD_DRIVER" not in os.environ
+        and "FQ_MPS_AUTO" not in os.environ
+        and not torch.compiler.is_compiling()
+        and not cuda_stream_is_capturing(device)
+    ):
+        name = str(torch.get_device_module(device).get_device_name(device))
+        if max_bond == 64 and name.startswith("NVIDIA A800"):
+            return "auto", False
+        if measured and name == "NVIDIA A100-SXM4-40GB":
+            if max_bond > 512 and not parity_sectors:
+                return "gram_eigh_fp64", False
+            driver = "gram_eigh_fp64" if max_bond in (8, 16) else "auto"
+            return (
+                driver,
+                max_bond in (32, 64) and str(torch.__version__) == "2.13.0+cu126",
+            )
+    return mps_svd_driver(device), False
 
 
 class MPSFactorizationMemoryError(RuntimeError):

@@ -419,6 +419,7 @@ def _synthetic_artifact(
     manifest: dict[str, Any],
     *,
     world_size: int,
+    switch_profile: str = "pinned",
     transport_mode: str = "nccl",
     local_world_size: int | None = None,
     iteration_seconds: float = 0.2,
@@ -433,8 +434,11 @@ def _synthetic_artifact(
         iteration_seconds=iteration_seconds,
         fallback_ranks=fallback_ranks,
     )
+    if switch_profile == "clean":
+        for row in records:
+            row["runtime"].update(switch_profile="clean", mps_environment={})
     payload = runner._build_payload(
-        args=SimpleNamespace(transport=transport_mode),
+        args=SimpleNamespace(transport=transport_mode, mps_switches=switch_profile),
         manifest_path=MANIFEST_PATH,
         manifest=manifest,
         manifest_digest=manifest_digest,
@@ -2132,3 +2136,86 @@ def test_cpu_candidate_unbatches_rank_zero_and_rejects_unexpected_materializatio
     bad_result = _FakeResult(execution, bad_shape)
     with pytest.raises(RuntimeError, match=r"shape \[1, left, 2, right\]"):
         runner._cpu_candidate(bad_result, rank=0)
+
+
+def test_clean_mps_switches(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("FQ_MPS_AUTO", "1")
+    monkeypatch.setenv("FQ_MPS_SVD_DRIVER", "gesvd")
+    monkeypatch.setenv("FQ_TRITON_MPS_QR_RECOVERY", "1")
+    monkeypatch.setenv("UNRELATED_ENVIRONMENT", "preserved")
+    assert runner.parse_args([]).mps_switches == "pinned"
+    args = runner.parse_args(["--mps-switches", "clean"])
+    assert runner.configure_measured_environment(args.mps_switches) == {}
+    assert os.environ["UNRELATED_ENVIRONMENT"] == "preserved"
+
+
+def test_clean_requires_explicit_uniform_rank_evidence() -> None:
+    manifest = _manifest()
+    payload = _synthetic_artifact(manifest, world_size=2, switch_profile="clean")
+    assert payload["validation_blockers"] == []
+    assert "switch_profile_mismatch" in _blockers(payload, manifest)
+    runtime = payload["rank_records"][1]["runtime"]
+    del runtime["switch_profile"]
+    assert "rank_switch_profile_mismatch" in runner.validate_payload(
+        payload, manifest, switch_profile="clean"
+    )
+    runtime["switch_profile"] = "clean"
+    runtime["mps_environment"]["FQ_TRITON_MPS_QR_RECOVERY"] = "1"
+    assert "invalid_rank_mps_environment" in runner.validate_payload(
+        payload, manifest, switch_profile="clean"
+    )
+
+
+def test_scaling_report_rejects_mixed_switch_profiles(tmp_path: Path) -> None:
+    manifest = _manifest()
+    paths = [
+        _write_artifact(
+            tmp_path,
+            f"{world}.json",
+            _synthetic_artifact(manifest, world_size=world, switch_profile="clean"),
+        )
+        for world in (1, 2)
+    ]
+    result = report.build_report(
+        manifest_path=MANIFEST_PATH,
+        artifact_paths=paths,
+        source_commit=SOURCE_COMMIT,
+        switch_profile="clean",
+    )
+    assert result["switch_profile"] == "clean"
+    assert result["mps_switches"] == {}
+    legacy = _synthetic_artifact(manifest, world_size=1)
+    del legacy["environment"]["switch_profile"]
+    assert not _blockers(legacy, manifest)
+    paths[0] = _write_artifact(tmp_path, "legacy.json", legacy)
+    for profile in ("clean", "pinned"):
+        with pytest.raises(ValueError, match="switch_profile_mismatch"):
+            report.build_report(
+                manifest_path=MANIFEST_PATH,
+                artifact_paths=paths,
+                source_commit=SOURCE_COMMIT,
+                switch_profile=profile,
+            )
+
+
+@pytest.mark.parametrize("mixed_ranks", [True, False])
+def test_report_requires_uniform_primary_driver(
+    tmp_path: Path, mixed_ranks: bool
+) -> None:
+    manifest = _manifest()
+    one = _synthetic_artifact(manifest, world_size=1)
+    two = _synthetic_artifact(manifest, world_size=2)
+    two["rank_records"][0]["runtime"]["svd_driver"] = "gesvd"
+    if not mixed_ranks:
+        two["rank_records"][1]["runtime"]["svd_driver"] = "gesvd"
+    two["environment"]["svd_drivers"] = ["auto", "gesvd"] if mixed_ranks else ["gesvd"]
+    paths = [
+        _write_artifact(tmp_path, "one.json", one),
+        _write_artifact(tmp_path, "two.json", two),
+    ]
+    with pytest.raises(ValueError, match="primary SVD driver"):
+        report.build_report(
+            manifest_path=MANIFEST_PATH,
+            artifact_paths=paths,
+            source_commit=SOURCE_COMMIT,
+        )

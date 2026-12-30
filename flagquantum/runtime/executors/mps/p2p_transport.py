@@ -2,11 +2,18 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Protocol
 
 import torch
 
-from .transport import _known_shape_p2p, _recv_tensor_p2p, _send_tensor_p2p
+from .transport import (
+    _known_shape_p2p,
+    _overlap_known_receive,
+    _recv_tensor_p2p,
+    _send_tensor_p2p,
+)
 
 TORCH_DISTRIBUTED_P2P_PRIMITIVE = "torch.distributed_point_to_point"
 
@@ -74,22 +81,53 @@ class _CappedGateTransport(TorchDistributedMPSTensorTransport):
     """Track the bond dimensions of an ordered zero-cutoff circuit."""
 
     def __init__(
-        self, rank: int, process_group: object | None, sites: int, batch: int, cap: int
+        self,
+        rank: int,
+        process_group: object | None,
+        sites: int,
+        batch: int,
+        cap: int,
+        *,
+        share_splits: bool = False,
     ) -> None:
         super().__init__(process_group)
         self.rank = rank
         self.batch = batch
         self.cap = cap
+        self.share_splits = share_splits
+        self.shared_projection = False
+        self.shared_count = 0
+        self.parity_order: torch.Tensor | None = None
+        self.parity_count = 0
         self.dimensions = [1] * (sites + 1)
-        self.before = self.after = (batch, 1, 2, 1)
+        self.left_before = self.before = self.after = (batch, 1, 2, 1)
+        self._pending: tuple[int, torch.Tensor] | None = None
 
-    def advance(self, left: int, *, boundary: bool) -> None:
+    @contextmanager
+    def prefetch(self, src: int, site: int, reference: torch.Tensor) -> Iterator[None]:
+        """Receive the next right site during the preceding local split."""
+        if self._pending is not None:
+            raise RuntimeError("previous MPS boundary receive was not consumed")
+        shape = (self.batch, self.dimensions[site], 2, self.dimensions[site + 1])
+        buffer = reference.new_empty(shape)
+        with _overlap_known_receive(buffer, src, self.process_group):
+            yield
+        self._pending = (src, buffer)
+
+    def advance(self, left: int, *, boundary: bool, product: bool = False) -> None:
         # All ranks replay the cuts, even for local gates elsewhere. Migration
         # changes ownership but leaves this site-indexed dimension table intact.
         dims = self.dimensions
         right = dims[left + 2]
-        inner = min(self.cap, 2 * min(dims[left], right))
+        width = 2 * min(dims[left], right)
+        if product:
+            width = min(width, 2 * dims[left + 1])
+        inner = min(self.cap, width)
+        self.shared_projection = boundary and self.share_splits and width > self.cap
+        if self.shared_projection:
+            self.shared_count += 1
         if boundary:
+            self.left_before = (self.batch, dims[left], 2, dims[left + 1])
             self.before = (self.batch, dims[left + 1], 2, right)
             self.after = (self.batch, inner, 2, right)
         dims[left + 1] = inner
@@ -109,6 +147,12 @@ class _CappedGateTransport(TorchDistributedMPSTensorTransport):
         )
 
     def receive(self, *, src: int, reference: torch.Tensor) -> torch.Tensor:
+        if self._pending is not None:
+            peer, buffer = self._pending
+            if peer != src or tuple(buffer.shape) != self.before:
+                raise RuntimeError("unexpected prefetched MPS boundary")
+            self._pending = None
+            return buffer
         site = reference.new_empty(self.before if src > self.rank else self.after)
         _known_shape_p2p(
             site, peer=src, sending=False, process_group=self.process_group
