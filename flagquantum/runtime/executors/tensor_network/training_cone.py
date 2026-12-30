@@ -513,9 +513,9 @@ def _bounded_grid(ir: CircuitIR) -> bool:
                     complete = False
         if pos == len(ops):
             depth = layer + 1
-            # The largest grid has only been bounded for a full seven-layer sweep.
+            # Keep the seven-layer limit even when interior links are absent.
             if side == 12:
-                return complete and not sparse and depth == 7
+                return complete and depth == 7
             return (
                 complete
                 and depth >= 7

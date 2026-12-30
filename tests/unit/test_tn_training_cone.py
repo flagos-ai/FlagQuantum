@@ -379,7 +379,7 @@ def test_prepared_chain_rebinds_crossing_controls_and_gradients() -> None:
 
 
 def _square_grid(
-    side: int, depth: int, active: int, *, gaps: bool = False
+    side: int, depth: int, active: int, *, gaps: bool = False, corner_only: bool = False
 ) -> tuple[fq.Circuit, list[torch.Tensor]]:
     circuit = fq.Circuit(side**2, device="cpu", dtype=torch.complex128)
     params: list[torch.Tensor] = []
@@ -395,6 +395,12 @@ def _square_grid(
             )
         for line in range(side):
             for j in range(layer // 2 % 2, side - 1, 2):
+                if (
+                    corner_only
+                    and 0 < layer < depth - 1
+                    and min(line, j) < side - active
+                ):
+                    continue
                 if gaps and 0 < layer < depth - 1 and line == 1 and j in (0, 1):
                     continue
                 if gaps and layer in (2, 3) and line == side - 2:
@@ -443,9 +449,9 @@ def test_cell_sweep_bounds_and_tape(
     assert not _bounded_grid(ensure_circuit_ir(deeper))
 
 
-@pytest.mark.parametrize("gaps", [False, True])
+@pytest.mark.parametrize("side,gaps", [(6, False), (6, True), (12, True)])
 def test_cell_sweep_matches_active_corner(
-    monkeypatch: pytest.MonkeyPatch, gaps: bool
+    monkeypatch: pytest.MonkeyPatch, side: int, gaps: bool
 ) -> None:
     from flagquantum.runtime.executors.tensor_network.sliced_reverse import (
         execute_sliced_tn_explicit_reverse,
@@ -454,8 +460,8 @@ def test_cell_sweep_matches_active_corner(
     monkeypatch.setattr(torch, "are_deterministic_algorithms_enabled", lambda: False)
     # All incoming controls outside the bottom-right corner are zero.
     # The nine live qubits span horizontal and vertical cell boundaries.
-    c, params = _square_grid(6, 7, 3, gaps=gaps)
-    cone = training_cone(c, ((), (), tuple(range(36))), 4)
+    c, params = _square_grid(side, 7, 3, gaps=gaps, corner_only=side == 12)
+    cone = training_cone(c, ((), (), tuple(range(side**2))), 4)
     assert cone is not None and cone.cell_sweep
     for _ in range(2):
         small = fq.Circuit(9, device="cpu", dtype=torch.complex128)
@@ -557,7 +563,7 @@ def test_grid_uses_bounded_streaming_after_four_cuts_fail(
             _bounded_grid,
         )
 
-        for layers, gaps in ((7, True), (8, False)):
+        for layers, gaps in ((6, True), (8, False), (8, True)):
             other, _ = _square_grid(side, layers, side, gaps=gaps)
             assert not _bounded_grid(ensure_circuit_ir(other))
 
@@ -629,3 +635,38 @@ def test_streamed_grid_groups_rank_local_rows(
         local = assignments[rank::world]
         shared = _shared_slice_inputs(plan.nodes, layout, local)
         assert _reuse_streamed_tree(dag, shared, len(local))
+
+
+def test_irregular_seven_layer_grid_keeps_complete_boundary_matchings(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from dataclasses import replace
+
+    from flagquantum.core.ir.circuit import ensure_circuit_ir
+    from flagquantum.runtime.executors.tensor_network.slice_replay import (
+        _STREAMED_COMPLEX_LIMIT,
+    )
+    from flagquantum.runtime.executors.tensor_network.training_cone import _bounded_grid
+
+    monkeypatch.setattr(torch, "are_deterministic_algorithms_enabled", lambda: False)
+    circuit, _ = _square_grid(12, 7, 12, gaps=True)
+    ir = ensure_circuit_ir(circuit)
+    assert _bounded_grid(ir)
+    ops = ir.instructions
+    assert ops[144].name == ops[-1].name == "cx"
+    for index in (144, len(ops) - 1):
+        assert not _bounded_grid(
+            replace(ir, instructions=ops[:index] + ops[index + 1 :])
+        )
+    for world in (4, 8):
+        cone = training_cone(circuit, ((), (), tuple(range(144))), world)
+        assert cone is not None and cone.cell_sweep
+        plan, _ = cone.bind_expectation()
+        labels = _default_sliced_labels(plan, slice_count=2, world_size=world)
+        cuts = automatic_training_cuts(plan, labels)
+        assert cuts.n_slices == world
+        assert len(cuts.contraction_path) == len(plan.nodes) - 1
+        assert cuts.peak_size <= 1 << 23
+        inputs = sum(node.tensor.numel() for node in plan.nodes)
+        writes = sum(step.intermediate_size for step in cuts.contraction_path)
+        assert (inputs + writes) * cuts.element_size_bytes <= _STREAMED_COMPLEX_LIMIT
