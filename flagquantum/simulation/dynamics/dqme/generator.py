@@ -1,4 +1,4 @@
-"""Matrix-free action of the total-tier projected bosonic DQME-SQ generator."""
+"""Matrix-free action of the total-tier projected DQME-SQ generator."""
 
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ import torch
 from flagquantum.simulation.numerics.matrix_free.hamiltonian import PauliSum
 
 if TYPE_CHECKING:
+    from .graded import Transfer
     from .shard import Partition
 
 Operator: TypeAlias = torch.Tensor | PauliSum
@@ -184,6 +185,7 @@ class Generator:
         collapse: tuple[torch.Tensor, ...] = (),
         domain: Domain | None = None,
         workspace: SearchWorkspace | None = None,
+        fermionic: tuple[bool, ...] = (),
     ) -> None:
         self.h = h
         self.collapse = collapse
@@ -195,18 +197,31 @@ class Generator:
                 h, collapse, hilbert_dimension=collapse[0].size(-1)
             )
         eta, right, gamma = coefficients
+        magnitude = (eta.abs() + right.abs()) / 2
+        scale = torch.where(magnitude > 0, magnitude, torch.ones_like(magnitude)).sqrt()
+        self.graded: list[Transfer] = []
+        self.groups: list[Edges] = []
+        self.eager_shard = False
+        self.projection: tuple[torch.Tensor, torch.Tensor] | None = None
+        self.physical_matrix: torch.Tensor | None = None
+        self.fused: list[tuple[torch.Tensor, ...]] | None = None
+
+        self.local: list[LocalEdges] = []
+        self.domain = domain
+        if fermionic:
+            from .graded import transfers
+
+            self.decay, self.graded = transfers(
+                couplings, mode_counts, fermionic, max_tier, eta, right, gamma, scale
+            )
+            return
         if domain is None:
             count_nodes = math.comb(len(gamma) + max_tier, max_tier)
             edges = _dense_links(mode_counts, max_tier, gamma.device, workspace)
         else:
             count_nodes, edges = domain.total, iter(domain.edges)
 
-        magnitude = (eta.abs() + right.abs()) / 2
-        scale = torch.where(magnitude > 0, magnitude, torch.ones_like(magnitude)).sqrt()
         self.decay = gamma.new_zeros(count_nodes)
-        self.groups: list[Edges] = []
-        self.local: list[LocalEdges] = []
-        self.domain = domain
         for operator, group in zip(couplings, edges, strict=True):
             if not len(group):
                 continue
@@ -242,11 +257,6 @@ class Generator:
                         e.right[start:],
                     )
                 )
-
-        self.eager_shard = False
-        self.projection: tuple[torch.Tensor, torch.Tensor] | None = None
-        self.physical_matrix: torch.Tensor | None = None
-        self.fused: list[tuple[torch.Tensor, ...]] | None = None
 
     def prepare_local(
         self,
@@ -422,6 +432,8 @@ class Generator:
             return self.local_derivative(state[:n], lambda: state[n:])
         free = self._free(flat)
         out = free.reshape_as(blocks) - self.decay[:, None, None] * blocks
+        for transfer in self.graded:
+            out = transfer.add(out, flat)
         for group in self.groups:
             left = (group.operator @ flat).reshape_as(blocks)
             right = (flat @ group.operator).reshape_as(blocks)

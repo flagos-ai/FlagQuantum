@@ -27,6 +27,21 @@ class BosonicBath:
 
 
 @dataclass(frozen=True, kw_only=True, eq=False)
+class FermionicBath:
+    """Paired exponential correlations of a fermionic exchange reservoir.
+
+    Plus describes <F†(t) F(0)> and minus describes <F(t) F†(0)>.
+    Each term is eta * exp(-gamma * t). Opposite poles are conjugates.
+    Pass the system annihilation operator as the interaction operator.
+    """
+
+    eta_plus: Sequence[float | complex | torch.Tensor] | torch.Tensor
+    eta_minus: Sequence[float | complex | torch.Tensor] | torch.Tensor
+    gamma_plus: Sequence[float | complex | torch.Tensor] | torch.Tensor
+    gamma_minus: Sequence[float | complex | torch.Tensor] | torch.Tensor
+
+
+@dataclass(frozen=True, kw_only=True, eq=False)
 class DrudeParameters:
     """Physical Drude-Lorentz input before selection of thermal poles."""
 
@@ -37,15 +52,15 @@ class DrudeParameters:
 
 @dataclass(frozen=True, slots=True, kw_only=True, eq=False)
 class Interaction:
-    """One Hermitian system operator coupled to an independent bath."""
+    """One independent bath with a Hermitian coupling or fermion annihilator."""
 
     operator: Any
-    bath: BosonicBath | DrudeParameters
+    bath: BosonicBath | FermionicBath | DrudeParameters
 
     def __post_init__(self) -> None:
-        if not isinstance(self.bath, (BosonicBath, DrudeParameters)):
+        if not isinstance(self.bath, (BosonicBath, FermionicBath, DrudeParameters)):
             raise TypeError(
-                "expected BosonicBath or DrudeLorentzBath. Call bath.decompose(...) for sampled data"
+                "expected BosonicBath, FermionicBath or DrudeLorentzBath. Call bath.decompose(...) for sampled data"
             )
 
 
@@ -66,7 +81,7 @@ class OpenQuantumSystem:
         hamiltonian: Any,
         collapse_ops: Sequence[Any] = (),
         coupling: Any = None,
-        bath: BosonicBath | DrudeParameters | None = None,
+        bath: BosonicBath | FermionicBath | DrudeParameters | None = None,
         interactions: Sequence[Interaction] | None = None,
         dimensions: Sequence[int] | None = None,
     ) -> None:
@@ -125,10 +140,21 @@ class OpenQuantumSystem:
             layout = RegisterLayout(self.registers or (), tuple(self.dimensions))
             order = " ⊗ ".join(layout.labels)
         supplied = [
-            i.bath for i in self.interactions if isinstance(i.bath, BosonicBath)
+            i.bath
+            for i in self.interactions
+            if isinstance(i.bath, (BosonicBath, FermionicBath))
         ]
         modes = (
-            str(sum(len(b.gamma) for b in supplied))
+            str(
+                sum(
+                    (
+                        len(b.gamma)
+                        if isinstance(b, BosonicBath)
+                        else len(b.gamma_plus) + len(b.gamma_minus)
+                    )
+                    for b in supplied
+                )
+            )
             if len(supplied) == len(self.interactions)
             else "determined at execution"
         )

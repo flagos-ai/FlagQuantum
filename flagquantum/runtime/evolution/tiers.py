@@ -232,7 +232,13 @@ def search(plan: DQMEPlan, policy: TierSearch) -> DQMEResult:
                 trial.shard.workers if trial.shard else 1,
             )
         )
-        converged = change is not None and change <= policy.tolerance
+        # Pauli exclusion closes a purely fermionic hierarchy exactly.
+        complete = (
+            bool(trial.problem.fermionic)
+            and all(trial.problem.fermionic)
+            and tier >= trial.problem.fermion_modes
+        )
+        converged = complete or (change is not None and change <= policy.tolerance)
         if converged or tier == policy.limit:
             replay_seconds = None
             if probe:

@@ -261,3 +261,37 @@ per trajectory (one for replicated trials). On sharded plans,
 whether the current rank owns blocks. `selection_reason` is
 `"limited_shard_width"` when the planner narrows the group. Tier searches
 record the width of each trial in `result.convergence.history[i].active_ranks`.
+
+## Fermionic reservoirs in the direct hierarchy
+
+Extend the DQME proposal with one Core record,
+`fq.dynamics.FermionicBath(*, eta_plus, eta_minus, gamma_plus, gamma_minus)`.
+The two channels describe the creation–annihilation and annihilation–creation
+correlations in that order. Each uses a sum of exponentials with positive
+real decay rates. Opposite channels have conjugate poles. Supply zeros
+explicitly for missing residues. The caller controls fit accuracy and
+physical validity. This record accepts precomputed decompositions.
+
+Use a system annihilation operator for the interaction. The solver includes
+its adjoint in the exchange Hamiltonian. Use an even system Hamiltonian,
+an even initial density and even system operators for any bosonic interactions.
+Register order fixes the system Jordan–Wigner convention. The direct hierarchy
+uses a common total-tier cutoff across reservoirs. Fermionic occupations
+are binary. The graded hierarchy checkpoint includes the statistics of each
+interaction and cannot be interchanged with an ordinary bosonic checkpoint.
+Existing bosonic checkpoint files remain readable. The root plan and run
+signatures are unchanged.
+
+See [the quantum dot example](../../examples/simulation/dqme_fermionic.py)
+for a complete run. A pole pair adds two binary modes. A pure fermionic
+model with K pole pairs has at most 4^K blocks, including the physical
+density. At tier 2K all occupations are included. This eliminates tier
+truncation error but leaves bath fitting and time integration errors.
+
+The direct implementation uses the occupation form of
+[Li et al., Eq. (20)](https://arxiv.org/pdf/2401.17255) with rescaled
+auxiliary blocks. It supports single-device evolution, steady states,
+parameter sweeps and differentiation. Any additional Markovian collapse
+operators must be parity even. The caller is responsible for operator
+parity. Fermionic hierarchies currently exclude correlation insertions,
+circuit execution, hierarchy compression and distributed sharding.

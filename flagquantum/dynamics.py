@@ -4,6 +4,7 @@ from .core.drives import TimeDependent
 from .core.dynamics import (
     DQME,
     BosonicBath,
+    FermionicBath,
     Interaction,
     Lindblad,
     OpenQuantumSystem,
@@ -38,6 +39,7 @@ __all__ = (
     "DynamicsResult",
     "DQME",
     "BosonicBath",
+    "FermionicBath",
     "decompose",
     "ExponentialBath",
     "SampledCorrelation",

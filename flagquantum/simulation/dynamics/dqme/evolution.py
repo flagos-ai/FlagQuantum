@@ -13,6 +13,7 @@ from ..integrators import advance_interval
 from ..integrators.adaptive import RK4Interval, adaptive_interval
 from ..problem import _error, _solve_max_iterations
 from .generator import Generator, Operator, SearchWorkspace
+from .graded import block_count
 from .packing import HermitianPacking
 
 
@@ -36,6 +37,7 @@ class Problem:
     compression: str | None = None
     rk_tolerance: float | None = None
 
+    fermionic: tuple[bool, ...] = ()
     workspace: SearchWorkspace | None = field(default=None, compare=False, repr=False)
 
     def generator(self, *, local_kernel: str | None = None) -> Generator:
@@ -59,6 +61,7 @@ class Problem:
             self.collapse,
             domain,
             self.workspace,
+            self.fermionic,
         )
         if domain is not None:
             generator.prepare_local(
@@ -69,9 +72,18 @@ class Problem:
         return generator
 
     @property
+    def fermion_modes(self) -> int:
+        return (
+            sum(n for n, f in zip(self.mode_counts, self.fermionic, strict=True) if f)
+            if self.fermionic
+            else 0
+        )
+
+    @property
     def auxiliary_count(self) -> int:
         """Number of retained coefficients including the physical state."""
-        return math.comb(len(self.coefficients[0]) + self.max_tier, self.max_tier)
+        f = self.fermion_modes
+        return block_count(len(self.coefficients[0]) - f, f, self.max_tier)
 
 
 def initial_blocks(problem: Problem) -> torch.Tensor:

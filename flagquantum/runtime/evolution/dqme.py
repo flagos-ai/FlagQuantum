@@ -1,4 +1,4 @@
-"""Single-device Lindblad and bosonic dissipaton workflows."""
+"""Lindblad and dissipaton workflows."""
 
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ from flagquantum.core.dynamics import (
     DQME,
     BosonicBath,
     DrudeParameters,
+    FermionicBath,
     Lindblad,
     OpenQuantumSystem,
 )
@@ -40,6 +41,7 @@ from flagquantum.simulation.dynamics.dqme.generator import (
     SearchWorkspace,
     supports_csr,
 )
+from flagquantum.simulation.dynamics.dqme.graded import edge_count as graded_edges
 from flagquantum.simulation.dynamics.dqme.packing import HermitianPacking
 from flagquantum.simulation.dynamics.integrators import (
     DEFAULT_INTEGRATOR,
@@ -68,17 +70,11 @@ if TYPE_CHECKING:
 __all__ = ("BosonicBath", "plan", "run", "DQMEPlan", "DQMEResult")
 
 
-def _edge_count(modes: int, tier: int) -> int:
-    return modes * math.comb(modes + tier - 1, tier - 1) if modes else 0
-
-
 def _direct_storage(
-    blocks: int, edges: int, scalar_bytes: int, block_bytes: int, copies: int
+    blocks: int, edges: int, size: int, block: int, copies: int, weights: int = 3
 ) -> int:
     """Lower bound shared by the runtime selector and each direct candidate."""
-    return blocks * (block_bytes * copies + scalar_bytes) + edges * (
-        16 + 3 * scalar_bytes
-    )
+    return blocks * (block * copies + size) + edges * (16 + weights * size)
 
 
 @dataclass(frozen=True)
@@ -119,8 +115,11 @@ class DQMEPlan:
 
     @property
     def edge_count(self) -> int:
-        """Each mode has one incoming edge for each block below the top tier."""
-        return _edge_count(len(self.problem.coefficients[0]), self.problem.max_tier)
+        """Count links that respect the occupancy limit of each mode."""
+        p = self.problem
+        return graded_edges(
+            sum(p.mode_counts) - p.fermion_modes, p.fermion_modes, p.max_tier
+        )
 
     @property
     def local_kernel(self) -> str | None:
@@ -128,6 +127,7 @@ class DQMEPlan:
         p = self.problem
         if (
             self.shard
+            or p.fermionic
             or self.max_bond is not None
             or self.solver != "direct"
             or p.method != "runge-kutta"
@@ -189,6 +189,7 @@ class DQMEPlan:
             size,
             self.state_bytes // self.auxiliary_count,
             len(self.problem.times) if self.problem.store_hierarchy == "all" else 1,
+            weights=4 if self.problem.fermionic else 3,
         )
 
     @property
@@ -240,6 +241,13 @@ class DQMEPlan:
         p = self.problem
         kernel = self.local_kernel
         selection: dict[str, object] = {}
+        if p.fermionic:
+            selection.update(
+                fermionic_modes=p.fermion_modes,
+                bath_statistics=["fermionic" if f else "bosonic" for f in p.fermionic],
+                coupling_kernel="torch_index_add",
+                block_order="graded_tier",
+            )
         if self.selection_reason:
             selection.update(
                 selection_reason=self.selection_reason,
@@ -392,6 +400,7 @@ class DQMEResult:
             p.max_tier,
             p.mode_counts,
             p.coefficients,
+            p.fermionic,
         )
 
     def resume(self, *, times: Any, t: float | None = None) -> DQMEResult:
@@ -416,6 +425,10 @@ class DQMEResult:
         self, a: Any, b: Any, *, delays: Any, t: float | None = None, side: str = "left"
     ) -> CorrelationResult:
         """Evaluate <A(t+tau) B(t)> or use side='right' for <B(t) A(t+tau)>."""
+        if self.plan.problem.fermionic:
+            raise CapabilityError(
+                "fermionic correlation insertions require a parity-aware regression solver"
+            )
         return correlation(
             self.plan.problem, self.plan.layout, self.checkpoint(t), a, b, delays, side
         )
@@ -623,8 +636,22 @@ def plan_model(
     auto_pack = False
     dense_bytes = None
     auto_group = False
+    statistics = tuple(
+        isinstance(item.bath, FermionicBath) for item in model.interactions
+    )
+    fermionic = statistics if any(statistics) else ()
+    if fermionic and (
+        solver != "direct"
+        or not isinstance(config, DQME)
+        or config.shard_hierarchy
+        or config.compression is not None
+    ):
+        raise CapabilityError(
+            "fermionic baths require direct uncompressed DQME on one device"
+        )
     if (
         trajectory
+        and not fermionic
         and isinstance(config, DQME)
         and solver == "direct"
         and isinstance(options, ExecutionOptions)
@@ -817,7 +844,7 @@ def plan_model(
         thermal = len(accuracy.automatic_baths) if accuracy else 0
         mode_cap = sum(counts) + thermal * ((config.order_limit or 8) - 2)
         blocks = math.comb(mode_cap + cap, cap)
-        edges = _edge_count(mode_cap, cap)
+        edges = graded_edges(mode_cap, 0, cap)
         block_bytes = rho.numel() * rho.element_size()
         dense_bytes = _direct_storage(
             blocks,
@@ -904,12 +931,23 @@ def plan_model(
                             f"solve_tolerance must be <= {defect_target:g} for this accuracy target"
                         )
                 policy = replace(policy, tolerance=accuracy.output_tolerance)
+            if fermionic and all(fermionic):
+                policy = replace(policy, limit=min(policy.limit, sum(counts)))
             tier = policy.start
         else:
             tier = config.max_tier
     problem = Problem(
         h,
-        tuple(operator(i.operator) for i in model.interactions),
+        tuple(
+            (
+                registers.operator_matrix(
+                    i.operator, layout, rho, field="fermionic coupling"
+                )
+                if isinstance(i.bath, FermionicBath)
+                else operator(i.operator)
+            )
+            for i in model.interactions
+        ),
         counts,
         modes,
         rho,
@@ -922,6 +960,7 @@ def plan_model(
         registers.collapse_operators(model.collapse_ops, layout, rho),
         drive_terms,
         compression=compression,
+        fermionic=fermionic,
         rk_tolerance=(
             accuracy.tolerance / 10 if accuracy and method == "runge-kutta" else None
         ),
@@ -1010,7 +1049,7 @@ def place_candidate(
         )
     modes = sum(problem.mode_counts)
     blocks = problem.auxiliary_count
-    edges = _edge_count(modes, problem.max_tier)
+    edges = graded_edges(modes, 0, problem.max_tier)
     block_bytes = problem.initial.numel() * problem.initial.element_size()
     dense = _direct_storage(
         blocks, edges, problem.initial.element_size(), block_bytes, 1
