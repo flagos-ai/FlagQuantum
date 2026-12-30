@@ -584,4 +584,17 @@ def _retune_grid_row(
             # Bound cold planning once a quarter of the tape is eliminated.
             if single and volume * 4 <= writes * 3:
                 break
+    # If write-heavy trials stalled on a three-cut grid retaining at least
+    # 1 GiB of complex128 outputs, try one more arithmetic-biased tree.
+    # Refine only a promising tree and never trade extra products for space.
+    if len(cuts) == 3 and writes >= 1 << 26 and best == cost + penalty * writes:
+        (trial,) = _annealed_orders(
+            path, operands, outputs, ((7, 2 * DEFAULT_WRITE_WEIGHT),), cut=cut
+        )
+        high, work, volume = _path_score(trial)
+        if high <= peak and work <= cost and volume * 8 <= writes * 7:
+            trial = _rotate_binary_path(trial, operands, outputs, cut, True, 0)
+            high, work, volume = _path_score(trial)
+            if high <= peak and work <= cost and volume * 4 <= writes * 3:
+                return trial
     return path

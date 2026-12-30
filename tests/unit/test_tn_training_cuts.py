@@ -2127,3 +2127,38 @@ def test_single_grid_replay_batches_across_unit_axes(
         results.append(snapshot.execute(dag, reverse, packed))
     assert launches[1] < launches[0]
     torch.testing.assert_close(results[0], results[1], atol=1e-12, rtol=1e-11)
+
+
+@pytest.mark.parametrize("reject", ["none", "peak", "work", "writes", "small", "early"])
+def test_large_three_cut_retry_requires_cheaper_tape(
+    monkeypatch: pytest.MonkeyPatch, reject: str
+) -> None:
+    from flagquantum.runtime.executors.tensor_network import training_rotations as tr
+    from flagquantum.simulation.tensor_network.models import PairContractionStep
+
+    size = 1 << 24
+    step = PairContractionStep(0, "a", "b", (), (), (), (), 1000, size)
+    path = (step,) * (3 if reject == "small" else 4)
+    candidate = (replace(step, intermediate_size=7 * size // 8),) * 4
+    refined = (replace(step, intermediate_size=3 * size // 4),) * 4
+    if reject == "peak":
+        refined = (replace(step, intermediate_size=size + 1),) + (
+            replace(step, intermediate_size=size // 2),
+        ) * 3
+    elif reject == "work":
+        refined = (replace(refined[0], estimated_cost=1001), *refined[1:])
+    elif reject == "writes":
+        refined = (replace(refined[0], intermediate_size=size), *refined[1:])
+    search = Mock(side_effect=[(candidate,) if reject == "early" else (), (candidate,)])
+    rotate = Mock(return_value=refined)
+    monkeypatch.setattr(tr, "_annealed_orders", search)
+    monkeypatch.setattr(tr, "_rotate_binary_path", rotate)
+    result = tr._retune_grid_row(path, (), (), (1, 2, 3))
+    if reject in ("small", "early"):
+        search.assert_called_once()
+        rotate.assert_not_called()
+        assert result == (candidate if reject == "early" else path)
+    else:
+        assert search.call_count == 2
+        rotate.assert_called_once()
+        assert result == (refined if reject == "none" else path)
