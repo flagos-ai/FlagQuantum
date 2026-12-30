@@ -204,3 +204,58 @@ The other cases add repeated rotations, CX and CZ. The output reports
 seven-call medians after two warmups and the final reservation in a fresh
 CuPy pool per case. These reservations exclude allocations outside the
 pool and do not measure peak device usage.
+
+## Experimental single-node sharded scalar readout
+
+Use the opt-in `ShardedPauliPlan` for an exact zero-state expectation
+when many independent rotations produce a dense Pauli expansion. Existing
+CPU and single-device sparse dispatch remain unchanged. Plans bind one
+observable at construction time.
+
+```python
+import math
+import flagquantum as fq
+from flagquantum.simulation.pauli_propagation.sharded import ShardedPauliPlan
+
+c = fq.Circuit(24)
+for q in range(24):
+    c.h(q).rz(q, 0.2)
+plan = ShardedPauliPlan(c.to_ir(), "X" * 24, devices=(0, 1))
+out = plan.readout()
+assert out.term_count == 2**24
+assert math.isclose(out.expectation, math.cos(0.2)**24)
+assert sum(r.stop - r.start for r in out.rank_placement) == plan.size
+```
+
+Each independent branching generator adds a binary coordinate. Clifford
+gates update the basis. A dependent rotation combines partners whose
+coordinates differ by a known XOR mask. The plan places all such bits
+within each 256-thread tile. Each GPU owns a disjoint interval of candidate
+coordinates, including possible zeros. A lane follows one coordinate and
+exchanges contributions with partners using warp shuffles or shared memory.
+No rank materializes the full coefficient array. Each block emits a partial
+expectation and nonzero count. Each GPU reduces its partials and sends two
+float64 scalars to the host. No inter-device coefficient transfer is needed.
+
+This is a single Python process with one logical rank per selected device.
+Use distinct visible CUDA ordinals, with a power-of-two rank count. For
+small tests, `backend="cpu"` simulates the same rank intervals sequentially
+using NumPy. The rank workspace field accounts for the explicit CUDA partial
+arrays or the CPU slot, key and coefficient arrays. It excludes plan data,
+temporaries, runtime allocations and allocator overhead.
+
+The implementation admits 1–32 qubits, up to 31 independent generators
+and at most eight coordinates involved in dependent rotations. It rejects
+layouts that would split partner groups. Candidate count is exponential in
+the independent rank and can far exceed nonzero count. Use `SparsePauliPlan`
+for sparse problems, pruning, full term export or unsupported layouts.
+This path does not implement gradients, optimizer updates or multi-node
+execution. It provides development evidence only.
+
+Run `python benchmarks/internal/evidence/sharded_pauli.py` with CuPy and
+up to eight visible GPUs. The script measures a depth-one weighted MaxCut
+star edge correlation, a transverse-field Ising chain after one Trotter
+step, and repeated rotations with an analytic result. It reports prepared
+plan medians over nine timed readouts after two warmups, including host
+reduction. Pool reservations are measured after the calls and exclude
+allocations outside the pool. They are not peak device memory.
