@@ -231,7 +231,8 @@ class JointExchange:
         # can receive, so all peers fit in a single grouped submission.
         fusion = self.fusion
         direct = self.direct
-        slots = (*recv.unbind(), *send.unbind()) if direct else recv.unbind()
+        sources = send.unbind()
+        slots = (*recv.unbind(), *sources) if direct else recv.unbind()
         starts: tuple[int, ...]
         if len(slots) < capacity:
             # Each half contains 3 or 7 peers. Never mix halves in a batch:
@@ -274,22 +275,24 @@ class JointExchange:
                 )
             for j, (peer, selector) in enumerate(wave):
                 peer = _group_global_rank(group, peer)
-                view = blocks[selector]
-                if direct:
-                    source = view.view(-1)
-                else:
-                    source = send[j]
-                    if not packed:
-                        source.view_as(view).copy_(view)
+                # A packed wave needs no per-peer state views unless the
+                # receive kernel is unavailable after the transfer.
                 dst = slots[fusion.order[j + 1] if fusion else j]
+                if packed:
+                    source = sources[j]
+                else:
+                    view = blocks[selector]
+                    source = view.view(-1) if direct else sources[j]
+                    if not direct:
+                        source.view_as(view).copy_(view)
+                    if not fusion:
+                        targets.append((view, dst))
                 ops.extend(
                     (
                         dist.P2POp(dist.isend, source, peer, group),
                         dist.P2POp(dist.irecv, dst, peer, group),
                     )
                 )
-                if not fusion:
-                    targets.append((view, dst))
             works = dist.batch_isend_irecv(ops)
             if start == capacity and batch is not None:
                 assert self.first_half is not None
@@ -330,6 +333,11 @@ class JointExchange:
                         pack=False,
                         cache=getattr(sweep, "shard_functions", None),
                     )
+                    if not unpacked:
+                        targets = [
+                            (blocks[selector], slots[j])
+                            for j, (_, selector) in enumerate(wave)
+                        ]
                 if not unpacked:
                     for view, incoming in targets:
                         view.copy_(incoming.view_as(view))

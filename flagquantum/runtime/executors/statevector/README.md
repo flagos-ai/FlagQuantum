@@ -833,6 +833,102 @@ torchrun --standalone --nproc-per-node=2 benchmarks/statevector_strong_scaling.p
   --warmup 3 --repetitions 10 --json-output chain-2.json
 ```
 
+### Verify the two-host network inside the worker environment
+
+Check the same container image and device mappings used by the workers.
+An active Ethernet port on the host does not establish that NCCL can
+use RoCE. Check for the RDMA device nodes, the verbs library and the
+provider for the installed NIC. For example, on a Linux mlx5 deployment
+run the following inside each worker container.
+
+```bash
+ls /dev/infiniband
+ldconfig -p | grep libibverbs
+ibv_devices
+```
+
+If the tools are unavailable, use a compatible image with the RDMA
+userspace stack and diagnostic utilities. Before reserving GPUs, check
+that a small host-memory transfer works in both worker containers.
+Select the HCA, port and GID index on each host for the intended fabric.
+For RoCE v2, verify the GID type and associated interface, then run the
+same test once per intended pair of ports. Use a free TCP port for the
+control connection and the same port number on both hosts.
+
+```bash
+port_dir="/sys/class/infiniband/$HCA/ports/$IB_PORT"
+cat "$port_dir/state" "$port_dir/gid_attrs/types/$GID_INDEX"
+cat "$port_dir/gid_attrs/ndevs/$GID_INDEX"
+args=(-d "$HCA" -i "$IB_PORT" -g "$GID_INDEX" -p "$CONTROL_PORT" -s 4096 -n 32 -r 8 -e -c)
+# Start on the first host.
+timeout 18 ibv_rc_pingpong "${args[@]}"
+# On the second host, run this instead while the first is listening.
+timeout 18 ibv_rc_pingpong "${args[@]}" "$FIRST_HOST"
+```
+
+Check both exit codes and the expected 262144 bytes for 32 round trips.
+This test uses host buffers. It cannot measure GPU bandwidth or establish
+that NCCL selected RDMA. For a diagnostic GPU run use
+`--transport standard` with `NCCL_DEBUG=INFO` and
+`NCCL_DEBUG_SUBSYS=INIT,NET`. Inspect the network selected on each rank
+and the inter-host channel lines. For example, `Using network Socket`
+indicates the Socket backend. A bootstrap interface alone does not
+identify the payload path. Check the deployment before applying any
+Socket-specific settings. Leave network selection to NCCL for the
+initial comparison.
+
+### Two-host forward transport selection
+
+For a dedicated forward benchmark on two A800 hosts, the runner can
+choose a transport profile before initializing NCCL. With four A800 GPUs
+per host, the default `--transport auto` tries four NCCL channels per
+network peer for eligible 26-qubit complex64 circuits. Each worker must
+see at least four accessible mlx5 devices with active Ethernet ports and
+all eight must agree. This is a hardware hint. NCCL still selects the
+network. Verify the actual transport and GPU Direct paths in NCCL logs.
+The policy leaves existing channel counts, explicit network choices and
+IB or P2P overrides alone. The result records `net_peer_channels` as a
+requested value. NCCL may use a different count. The setting is scoped to
+the dedicated `forward_group` context and cannot tune an existing group.
+
+The Socket profile in auto mode requires `NCCL_NET=Socket`. On a cluster
+already known to use Socket, `--transport socket-auto` confirms the
+deployment without forcing a network backend. Use `--transport standard`
+to preserve the existing settings. Use identical arguments on every rank.
+
+```bash
+python -m torch.distributed.run --nnodes=2 --nproc-per-node=4 \
+  --node-rank="$NODE_RANK" --master-addr="$MASTER_ADDR" --master-port="$MASTER_PORT" \
+  benchmarks/statevector_strong_scaling.py --transport socket-auto \
+  --family random --n-wires 26 --depth 80 --seed 618 --repetitions 16
+```
+
+For an unknown network, use `--transport detect` in a dedicated worker.
+After unanimous eligibility, the runner sets Socket helper counts before
+initialization without forcing a network. It reads each live communicator's
+NCCL selection from a private temporary INFO log. Only unanimous Socket
+evidence enables the SV routing overrides. On missing or mixed evidence,
+the Socket helper counts remain set for this group but SV routing stays
+unchanged. Existing NCCL debug settings suppress detection. The runner
+replays NCCL warnings at teardown and removes the temporary logs. Use
+`standard` when immediate NCCL diagnostics are required.
+
+The selector considers complex64 literal circuits on 26–28 qubits with
+two or four GPUs per node. It uses relaxed dependency cones to check
+whether a projected first boundary and local swaps could avoid further
+host transfers. If so, the ordinary path stays active. The rendezvous
+store collects each worker's decision. The Socket profile uses two helpers,
+one socket per helper, serial rank swaps and disabled inter-node ket
+checkpoints. Explicit statevector or helper
+overrides take priority. The runner records the decision, settings and
+maximum group setup time separately from simulation latency.
+
+Use fresh workers for each circuit and control run. This policy is scoped
+to one forward workload. It does not reconfigure existing process groups
+or trainable adjoint jobs. It can change physical placement. Compare
+logical observables across profiles and inspect latency tails as well as
+medians. A faster median does not guarantee faster individual calls.
+
 ### Benchmark an installed wheel
 
 Use an isolated worker interpreter to exclude the checkout and PYTHONPATH.
@@ -1054,6 +1150,12 @@ and cross-host peers in both batches in that case. Each peer still
 receives one sector and the staging buffers keep the same size. Explicit
 `FQ_STATEVECTOR_JOINT_PIPELINE=1` restores half-shard ordering. Direct
 transposes keep their existing peer order.
+
+For a single point-to-point swap with fresh output and no receive
+workspace, a contiguous shard without gradients copies its retained
+half while the transfer is pending. A contiguous incoming sector lands
+in its final position. Strided sectors still unpack after completion.
+This avoids copying the outgoing half into a result that overwrites it.
 
 On one host with four or eight workers, the default
 `FQ_STATEVECTOR_JOINT_EXCHANGE=auto` considers independent swaps at one
