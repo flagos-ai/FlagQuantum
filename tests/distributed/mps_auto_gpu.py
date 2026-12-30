@@ -39,9 +39,9 @@ def compare(device):
         before = len(args[3])
         advance(*args, **kwargs)
         if kwargs.get("projected"):
-            hits[int(min(args[1][args[2]].wires) in args[0].local_tensors)] += (
-                len(args[3]) - before
-            )
+            hits[
+                int(all(q in args[0].local_tensors for q in args[1][args[2]].wires))
+            ] += (len(args[3]) - before)
 
     modes = ("one", "old", "new")
     for n, depth, cap, order in [

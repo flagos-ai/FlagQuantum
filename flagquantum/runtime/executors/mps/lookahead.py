@@ -24,7 +24,7 @@ def _advance_disjoint_layer(
     products: Mapping[int, int],
     rotations: dict[int, torch.Tensor],
     *,
-    projected: bool = False,
+    projected: int = 0,
 ) -> None:
     """Compute the local part of a brickwork layer before blocking on its edge.
 
@@ -34,7 +34,7 @@ def _advance_disjoint_layer(
     """
     local = state.local_tensors
     left = min(instructions[index].wires)
-    step = 2 if projected or left not in local else -2
+    step = projected or (2 if left not in local else -2)
     for pos in range(index + 1, min(index + 129, len(instructions))):
         left += step
         gate = instructions[pos]
@@ -60,9 +60,12 @@ def _advance_disjoint_layer(
                 if projected:
                     continue
                 break
-            # A disjoint unitary plus a right identity preserves the row
-            # isometry seen by every skipped projection. Don't change its bond.
-            if projected and (rows <= cols or sweep.bonds[left + 1] != 2 * cols):
+            # Across pending projections preserve the aligned exterior and
+            # its bond dimensions. Ties produce a left identity.
+            if projected and (
+                (rows > cols) != (step > 0)
+                or sweep.bonds[left + 1] != 2 * min(rows, cols)
+            ):
                 break
             identity = sweep.cap >= 64
             if identity and rows > cols and not sweep.square_gauges:
@@ -153,19 +156,38 @@ def _projected_layer_work(
     *,
     adjacent: Callable[..., None] | None = None,
 ) -> Callable[[], None] | None:
-    """Overlap an outgoing right site or an incoming left gauge with tail work."""
+    """Schedule exact exterior pairs around a boundary or incoming gauge."""
     assert sweep is not None
     left = min(instructions[index].wires)
-    start = state.ownership[state.rank][0]
-    if not start or left not in (start - 1, start):
+    owned = state.ownership[state.rank]
+    start, end = owned[0], owned[-1]
+    if left not in (start - 1, start, end - 1, end):
         return None
     dims = sweep.bonds
     if 2 * min(dims[left], dims[left + 2]) <= sweep.cap:
         return None
     if adjacent is not None:
-        if left == start:
+        if left != start - 1:
             return None
         return partial(adjacent, state, instructions, index, dims, rotations, completed)
+    # Boundary work runs after prepare. At a local cut the exterior must
+    # already be aligned before we wait for the neighboring gauge.
+    if left == start - 1 or (
+        left == start and sweep.first < left and sweep.last <= left + 1
+    ):
+        stride = 2
+    elif left == end or (
+        left == end - 1 and sweep.last > left + 1 and sweep.first >= left
+    ):
+        stride = -2
+    else:
+        return None
+    nxt = left + stride
+    if index + 1 == len(instructions) or instructions[index + 1].wires not in (
+        (nxt, nxt + 1),
+        (nxt + 1, nxt),
+    ):
+        return None
     work = partial(
         _advance_disjoint_layer,
         state,
@@ -175,13 +197,9 @@ def _projected_layer_work(
         sweep,
         products,
         rotations,
-        projected=True,
+        projected=stride,
     )
-    if left == start:
-        # The preceding rank still has to produce the incoming gauge. The
-        # suffix must already be aligned, since prepare has not run yet.
-        if sweep.first < left and sweep.last <= left + 1:
-            work()
-        return None
-    # The boundary projection aligns the suffix before sending its input.
-    return work
+    if left in (start - 1, end):
+        return work
+    work()
+    return None

@@ -533,7 +533,7 @@ def check_disjoint_layers(device: torch.device, *, canonical: bool = False) -> N
     import random
     from unittest.mock import patch
 
-    from flagquantum.runtime.executors.mps import forward
+    from flagquantum.runtime.executors.mps import forward, lookahead
 
     if dist.get_world_size() not in (2, 4):
         return
@@ -551,12 +551,18 @@ def check_disjoint_layers(device: torch.device, *, canonical: bool = False) -> N
                 circuit.rxx(left, left + 1, 0.71)
 
     advance = forward._advance_disjoint_layer
-    hits = torch.zeros(2, device=device)
+    hits = torch.zeros(4, device=device)
 
-    def observe(state, instructions, index, completed, *args):
+    def observe(state, instructions, index, completed, *args, projected=0):
         count = len(completed)
-        advance(state, instructions, index, completed, *args)
-        direction = int(min(instructions[index].wires) in state.local_tensors)
+        advance(state, instructions, index, completed, *args, projected=projected)
+        if projected:
+            direction = 2 + int(projected < 0)
+            side = "right" if projected > 0 else "left"
+            for info in list(completed.values())[count:]:
+                assert info["method"] == f"identity_{side}_gauge"
+        else:
+            direction = int(min(instructions[index].wires) in state.local_tensors)
         hits[direction] += len(completed) - count
 
     opts = dict(
@@ -565,11 +571,19 @@ def check_disjoint_layers(device: torch.device, *, canonical: bool = False) -> N
         max_bond=64 if canonical else 4,
         canonical_truncation=canonical,
     )
-    with patch.object(forward, "_advance_disjoint_layer", observe):
+    with (
+        patch.object(forward, "_advance_disjoint_layer", observe),
+        patch.object(lookahead, "_advance_disjoint_layer", observe),
+    ):
         actual = execute_torch_distributed_mps_forward(circuit, **opts)
     dist.all_reduce(hits)
-    assert hits.min().item() > 0
-    with patch.object(forward, "_advance_disjoint_layer", lambda *args: None):
+    assert hits[:2].min().item() > 0
+    if canonical:
+        assert hits[2:].min().item() > 0
+    with (
+        patch.object(forward, "_advance_disjoint_layer", lambda *args: None),
+        patch.object(forward, "_projected_layer_work", lambda *args, **kwargs: None),
+    ):
         baseline = execute_torch_distributed_mps_forward(circuit, **opts)
     assert actual.truncation_records == baseline.truncation_records
     assert any(r["discarded_weight"] > 1e-6 for r in actual.truncation_records)
@@ -630,6 +644,33 @@ def check_canonical_layers(
         torch.testing.assert_close(
             state.to_statevector(), reference.to_statevector(), atol=1e-9, rtol=1e-9
         )
+
+
+@torch.no_grad()
+def check_canonical_norm_accounting(device: torch.device) -> None:
+    """Exercise a complex64 bond that produced a finite but invalid CPU SVD."""
+    import random
+
+    if device.type != "cpu" or dist.get_world_size() != 4:
+        return
+    rng = random.Random(407)
+    circuit = Circuit(32, device=device, dtype=torch.complex64)
+    for layer in range(18):
+        for site in range(32):
+            circuit.rx(site, torch.tensor(rng.uniform(-1.5, 1.5)))
+            circuit.ry(site, torch.tensor(rng.uniform(-3, 3)))
+        for left in range(layer % 2, 31, 2):
+            circuit.rzz(left, left + 1, torch.tensor(rng.uniform(1.1, 2.0)))
+    result = execute_torch_distributed_mps_forward(
+        circuit.to_ir(),
+        device=device,
+        dtype=torch.complex64,
+        max_bond=128,
+        canonical_truncation=True,
+    )
+    lost = sum(r["discarded_weight"] for r in result.truncation_records)
+    assert lost > 1e-4
+    assert abs(result.canonicalization.state_norms[0] + lost - 1) < 1e-4
 
 
 @torch.no_grad()
@@ -973,6 +1014,7 @@ def main() -> None:
         check_disjoint_layers(device, canonical=True)
         check_canonical_layers(device)
         check_canonical_layers(device, sites=16, cap=64)
+        check_canonical_norm_accounting(device)
         check_independent_sweeps(device)
         check_independent_sweeps(device, join=True)
         check_independent_sweeps(device, join=True, blocks=4)

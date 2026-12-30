@@ -943,7 +943,10 @@ def execute_torch_distributed_mps_forward(
                     )
                     local_count += 1
             else:
-                if (
+                if tail is not None and rank == owner_by_wire[min(wires)]:
+                    tail()
+                    tail = None
+                elif (
                     advance_layers
                     and tail is None
                     and rank in owners
