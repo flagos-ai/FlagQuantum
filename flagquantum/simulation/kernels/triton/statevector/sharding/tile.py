@@ -95,7 +95,6 @@ def launch_tile(
         bits = bits[4:] + bits[:4]
         matrices = matrices[2:] + matrices[:2]
     kind = artifact_kind("factor-bridge" if bridge else f"shard-tile{width}")
-    args = (state, *matrices, state) if bridge else (state, *matrices)
     grid = count // (block << width)
     aot_grid = grid
     # Resolve the optional geometry before consuming the zero-start grid.
@@ -140,6 +139,15 @@ def launch_tile(
         )
         if variant is not None and function(state.device, variant, cache) is not None:
             kind = variant
+    if kind == "shard-tile8-controlled" and count == 1 << 29:
+        # The last pair maps to the two least significant lane bits. Keep
+        # each control and target together when grouping nearby addresses.
+        pairs = sorted(
+            range(4), key=lambda i: min(bits[2 * i : 2 * i + 2]), reverse=True
+        )
+        bits = tuple(bit for i in pairs for bit in bits[2 * i : 2 * i + 2])
+        matrices = tuple(matrices[i] for i in pairs)
+    args = (state, *matrices, state) if bridge else (state, *matrices)
     scalars = _packed_tile_bits(bits)
     if launch(kind, args, scalars, aot_grid, cache):
         return None

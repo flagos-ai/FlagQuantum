@@ -275,6 +275,7 @@ class JointExchange:
         *,
         batch: Batch | None = None,
         stream: int = 0,
+        previous: tuple[Batch, int] | None = None,
     ) -> bool:
         state = sweep.shard_state.amplitudes
         staging = getattr(sweep, "joint_staging", None)
@@ -372,6 +373,11 @@ class JointExchange:
                     )
                 )
             works = dist.batch_isend_irecv(ops)
+            if start == 0 and previous is not None:
+                # The first wave owns only the lower half. Finish producing
+                # the upper half while NCCL reads the packed lower sectors.
+                producer, count_pending = previous
+                producer.finish_suffix(state.chunk(2, dim=1)[1], stream, count_pending)
             if start == capacity and batch is not None:
                 assert self.first_half is not None
                 self._submit_half(sweep, batch, self.first_half, stream)

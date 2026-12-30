@@ -527,6 +527,7 @@ def _execute(
     from ..communication.joint import JointExchange
 
     _initialize_prefix(sweep, plan.initial_sectors)
+    previous: tuple[Batch, int] | None = None
     while sweep.index < len(sweep.ir.instructions):
         if (
             regions is not None
@@ -559,12 +560,27 @@ def _execute(
             try:
                 sweep.cx_segment_scratch = torch.empty_like(state)
             except torch.OutOfMemoryError:
-                # No exchange was submitted, so restart from the current cursor.
+                # The next exchange has not started. Complete both halves
+                # of the preceding step before reverting to eager execution.
+                if previous is not None:
+                    producer, count = previous
+                    producer.finish_suffix(state.chunk(2, dim=1)[1], stream, count)
                 sweep.auto_cx_segment = False
                 while sweep.index < len(sweep.ir.instructions):
                     sweep.index = sweep.step(sweep.index)
                 return
-        if pipelined:
+        if previous is not None:
+            assert isinstance(exchange, JointExchange)
+            consumer = step.batch if pipelined and step is not None else None
+            consumed = exchange.submit(
+                sweep, batch=consumer, stream=stream, previous=previous
+            )
+            previous = None
+            if consumed and not pipelined:
+                sweep.index += exchange.consumed
+                sweep.local_count += exchange.consumed
+                continue
+        elif pipelined:
             assert (
                 isinstance(exchange, (JointExchange, HierarchicalExchange))
                 and step is not None
@@ -600,7 +616,27 @@ def _execute(
                 while sweep.index < len(sweep.ir.instructions):
                     sweep.index = sweep.step(sweep.index)
                 return
-        if pipelined:
+        # Only the single-host two-wave triple has a measured overlap window.
+        # An already submitted prefix cannot also become a deferred suffix.
+        defer = 0
+        if (
+            regions is None
+            and not step.batch.out_of_place
+            and state.is_cuda
+            and state.dtype == torch.complex64
+            and state.numel() == 1 << 29
+            and sweep.local_world_size == sweep.world_size == 8
+            and isinstance(upcoming := plan.exchanges.get(step.stop), JointExchange)
+            and upcoming.parts == 14
+            and upcoming.first_half == 0
+            and not upcoming.direct
+        ):
+            start = step.batch.half_prefix if pipelined else 0
+            defer = min(4, step.batch.half_suffix, len(step.batch.commands) - start)
+        if defer:
+            step.batch.submit(state, None, stream, skip_prefix=pipelined, defer=defer)
+            previous = step.batch, defer
+        elif pipelined:
             step.batch.submit(state, sweep.cx_segment_scratch, stream, skip_prefix=True)
         else:
             step.batch.submit(state, sweep.cx_segment_scratch, stream)

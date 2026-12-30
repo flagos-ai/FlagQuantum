@@ -394,3 +394,210 @@ def test_bridge_parent_orientation(mask: int, monkeypatch: pytest.MonkeyPatch) -
     monkeypatch.setattr(aot, "function", older_bundle)
     launch_tile(state, tile.bits, tile.matrices, controlled=True, parent_mask=mask)
     assert launch.call_args.args[0] == "shard-bridge-controlled"
+
+
+@pytest.mark.parametrize("prefix", [False, True])
+@pytest.mark.parametrize("cross", [None, 0, 2, 4, 5])
+def test_deferred_suffix_covers_each_half_once(
+    monkeypatch: pytest.MonkeyPatch, prefix: bool, cross: int | None
+) -> None:
+    from flagquantum.simulation.kernels.triton.statevector.aot import launch
+    from flagquantum.simulation.statevector.triton.sharding import Batch
+
+    state = torch.empty(1, 1 << 16, dtype=torch.complex64)
+    batch = Batch()
+    for i in range(6):
+        bits = (15 if i == cross else 10, *range(7))
+        batch.append(
+            ctypes.c_void_p(i + 1),
+            "shard-tile8-controlled",
+            (state,),
+            launch.pack_quad_bits(bits),
+            32,
+        )
+    assert batch.half_suffix == (6 if cross is None else 5 - cross)
+    calls: list[list[int]] = [[], []]
+    lower, upper = state.chunk(2, dim=1)
+
+    def submit(
+        fn: ctypes.c_void_p,
+        grid: int,
+        threads: int,
+        shared: int,
+        stream: int,
+        params: ctypes.Array[ctypes.c_void_p],
+    ) -> None:
+        assert fn.value is not None and stream == 7
+        slot = params[0]
+        assert slot is not None
+        address = ctypes.c_uint64.from_address(slot).value
+        assert address in (lower.data_ptr(), upper.data_ptr())
+        if grid == 32:
+            assert address == lower.data_ptr()
+            calls[0].append(fn.value)
+            calls[1].append(fn.value)
+        else:
+            assert grid == 16 and fn.value - 1 != cross
+            calls[int(address == upper.data_ptr())].append(fn.value)
+
+    monkeypatch.setattr(launch, "_submit", submit)
+    if prefix:
+        batch.submit_half(lower, 7)
+        batch.submit_half(upper, 7)
+    start = batch.half_prefix if prefix else 0
+    count = min(4, batch.half_suffix, 6 - start)
+    batch.submit(state, None, 7, skip_prefix=prefix, defer=count)
+    assert calls == [list(range(1, 7)), list(range(1, 7 - count))]
+    if count:
+        batch.finish_suffix(upper, 7, count)
+    assert calls == [list(range(1, 7))] * 2
+    assert batch.source.value == 0
+    with pytest.raises(ValueError):
+        batch.submit(state, None, 7, skip_prefix=prefix, defer=7)
+    assert batch.source.value == 0
+
+
+@pytest.mark.parametrize("oom", [False, True])
+def test_replay_finishes_producer_before_eager_fallback(
+    monkeypatch: pytest.MonkeyPatch, oom: bool
+) -> None:
+    from unittest.mock import Mock
+
+    from flagquantum.runtime.executors.statevector.sharding.communication.joint import (
+        JointExchange,
+    )
+    from flagquantum.runtime.executors.statevector.sharding.execution.replay import (
+        Replay,
+        Step,
+        _execute,
+    )
+    from flagquantum.simulation.statevector.triton.sharding import Batch
+
+    state = Mock(is_cuda=True, dtype=torch.complex64)
+    state.numel.return_value = 1 << 29
+    state.element_size.return_value = 8
+    upper = object()
+    state.chunk.return_value = (object(), upper)
+    sweep = cast(
+        _ShardedForwardSweep,
+        SimpleNamespace(
+            index=0,
+            local_count=0,
+            peak_scratch=0,
+            local_world_size=8,
+            world_size=8,
+            ir=SimpleNamespace(instructions=(None, None)),
+            shard_state=SimpleNamespace(amplitudes=state),
+            cx_segment_scratch=None,
+        ),
+    )
+    plan = Replay(())
+    producer = Mock(spec=Batch, out_of_place=False, half_suffix=5, commands=[None] * 5)
+    plan.steps[0] = Step(1, producer, ())
+    exchange = Mock(
+        spec=JointExchange, parts=14, first_half=0, direct=False, split=None
+    )
+    plan.exchanges[1] = exchange
+    consumer = Mock(spec=Batch, out_of_place=oom, half_prefix=1)
+    plan.tails[1] = Step(2, consumer, ())
+
+    def eager(index: int) -> int:
+        producer.finish_suffix.assert_called_once_with(upper, 7, 4)
+        return index + 1
+
+    monkeypatch.setattr(sweep, "step", eager, raising=False)
+    monkeypatch.setattr(torch, "empty_like", Mock(side_effect=torch.OutOfMemoryError))
+    _execute(sweep, plan, 7)
+    producer.submit.assert_called_once_with(state, None, 7, skip_prefix=False, defer=4)
+    if oom:
+        exchange.submit.assert_not_called()
+        consumer.submit.assert_not_called()
+    else:
+        exchange.submit.assert_called_once_with(
+            sweep, batch=consumer, stream=7, previous=(producer, 4)
+        )
+        consumer.submit.assert_called_once_with(state, None, 7, skip_prefix=True)
+    assert sweep.index == 2
+
+
+def test_upper_suffix_is_ready_before_second_pack(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from unittest.mock import Mock
+
+    from flagquantum.runtime.executors.statevector.sharding.communication import joint
+    from flagquantum.simulation.statevector.triton.sharding import Batch
+
+    state = torch.zeros(1, 32, dtype=torch.complex64)
+    send = torch.empty(1, 16, dtype=state.dtype)
+    recv = torch.zeros_like(send)
+    sweep = cast(
+        _ShardedForwardSweep,
+        SimpleNamespace(
+            shard_state=SimpleNamespace(amplitudes=state),
+            process_group=None,
+            layout_send_buffer=send,
+            layout_receive_buffer=recv,
+            persistent_mapping=[],
+            communication_count=0,
+            communication_bytes=0,
+            peak_scratch=0,
+        ),
+    )
+    sectors = tuple((peer, (half, peer)) for half in range(2) for peer in range(1, 8))
+    exchange = joint.JointExchange((), (2, 8, 2), sectors, 224, False, first_half=0)
+    events: list[str] = []
+
+    def transfer(ops: list[object]) -> list[Mock]:
+        assert len(ops) == 14
+        assert torch.all(send.view(-1)[:14] == (0 if not events else 1))
+        events.append("send")
+        return [Mock(wait=lambda: events.append("wait"))]
+
+    def finish(upper: torch.Tensor, stream: int, count: int) -> None:
+        assert (stream, count) == (11, 3)
+        assert upper.data_ptr() == state[:, 16:].data_ptr()
+        upper.fill_(1)
+        events.append("finish")
+
+    monkeypatch.setattr(joint, "_group_global_rank", lambda group, peer: peer)
+    monkeypatch.setattr(joint.dist, "P2POp", Mock())
+    monkeypatch.setattr(joint.dist, "batch_isend_irecv", transfer)
+    producer = Mock(spec=Batch, finish_suffix=finish)
+    exchange.submit(sweep, stream=11, previous=(producer, 3))
+    assert events == ["send", "finish", "wait", "send", "wait"]
+
+
+@pytest.mark.parametrize(
+    "arch, log_size, available",
+    [(80, 29, True), (90, 29, True), (80, 28, True), (80, 29, False)],
+)
+def test_controlled_tile_pairs_follow_address_order(
+    monkeypatch: pytest.MonkeyPatch, arch: int, log_size: int, available: bool
+) -> None:
+    from unittest.mock import Mock
+
+    from flagquantum.simulation.kernels.triton.statevector.aot.launch import (
+        pack_quad_bits,
+    )
+
+    state = torch.empty((1, 1 << log_size), device="meta", dtype=torch.complex64)
+    matrices = tuple(
+        torch.eye(4, device=state.device, dtype=state.dtype) for _ in range(4)
+    )
+    bits = (5, 3, 15, 10, 2, 0, 6, 12)
+    launch = Mock(return_value=True)
+    monkeypatch.setattr(aot, "launch", launch)
+    monkeypatch.setattr(runtime_tile_aot, "_device_arch", lambda _: arch)
+    monkeypatch.setattr(
+        aot, "function", lambda *_: ctypes.c_void_p(1) if available else None
+    )
+    launch_tile(state, bits, matrices, controlled=True)
+    kind, operands, packed, grid, _ = launch.call_args.args
+    controlled = arch == 80 and available
+    assert kind == ("shard-tile8-controlled" if controlled else "shard-tile8")
+    order = (1, 3, 0, 2) if controlled and log_size == 29 else (0, 1, 2, 3)
+    expected = tuple(b for j in order for b in bits[2 * j : 2 * j + 2])
+    assert packed == pack_quad_bits(expected)
+    assert grid == 1 << (log_size - 11)
+    assert all(operands[i + 1] is matrices[j] for i, j in enumerate(order))
