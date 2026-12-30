@@ -35,7 +35,7 @@ if TYPE_CHECKING:
 
 
 def _grouped_search(
-    graph: _Dependencies, swap_budget: int
+    graph: _Dependencies, swap_budget: int, *, rounds: int = 8
 ) -> tuple[_State | None, int | None]:
     """Return the route and the first larger budget that could change the beam."""
     n = graph.ir.n_wires
@@ -46,7 +46,7 @@ def _grouped_search(
     beam = graph.grouped
     # Each round must release at least one rank qubit. Bound the
     # depth by the incumbent route as well as the planning budget.
-    for _ in range(min(8, swap_budget)):
+    for _ in range(min(rounds, swap_budget)):
         choices = {}
         for state in beam:
             if not state.remaining:
@@ -651,7 +651,19 @@ def reduce_traffic(
 ) -> tuple[list[_State], tuple[tuple[int, ...], PersistentStatevectorLayoutPlan]]:
     """Allow additional swaps only when they reduce actual joint traffic."""
     bits = prior[1].rank_bits
-    if bits not in (2, 3, 4) or not _enabled(model, len(ir.instructions)):
+    # Long single-node sweeps can exhaust the eight-boundary search
+    # before reaching the end of the circuit. Try one deeper full-width
+    # beam without expanding the variable-width or reverse searches.
+    deep = (
+        bits == 3
+        and not model.cross_node_rank_bits
+        and model.local_bits >= 25
+        and 2048 < len(ir.instructions) <= 4096
+        and get_bool("FQ_STATEVECTOR_FUSION_CUTS", True)
+    )
+    if not deep and (
+        bits not in (2, 3, 4) or not _enabled(model, len(ir.instructions))
+    ):
         return path, prior
     scale = 1 << bits
     boundary_units = scale - 1
@@ -667,8 +679,16 @@ def reduce_traffic(
     best = None
     incumbent = path
     finalists = []
-    routes = [_path(state) for state in _routes(graph, budget, by_traffic=True)]
-    routes.extend(_reverse_routes(graph, budget, by_traffic=True))
+    if deep:
+        if units <= 8 * boundary_units:
+            return path, prior
+        state, _ = _grouped_search(graph, swap_limit, rounds=18)
+        if state is None:
+            return path, prior
+        routes = [_path(state)]
+    else:
+        routes = [_path(state) for state in _routes(graph, budget, by_traffic=True)]
+        routes.extend(_reverse_routes(graph, budget, by_traffic=True))
     for route in routes:
         if len(route) - 1 > swap_limit:
             continue

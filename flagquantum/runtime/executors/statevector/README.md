@@ -599,7 +599,7 @@ dependencies, rank lightweight candidates and expand parent chains only
 for the selected beam. The mixed search releases each bucket after use.
 They keep the best eight starts per policy. The automatic planner compares
 exchange geometry before remapping gates, so only the winning route needs
-a rewritten circuit. The grouped search considers up to eight boundaries
+a rewritten circuit. The initial grouped search considers up to eight boundaries
 with eight candidates per round. It prunes paths when the swaps already
 spent, the incoming group and the minimum required return swaps would
 exceed the single-swap plan's budget.
@@ -616,6 +616,16 @@ wire dependencies and the four-factor limit per tile. The predicted
 combined savings must exceed one local streaming pass. This extra search
 can increase first-call planning time. It never changes collective order
 based on device-local data, timings or available kernel artifacts.
+
+On one host with eight ranks and at least 25 local bits, a circuit of
+2049 to 4096 instructions can use a second grouped search. If the initial
+plan sends more than eight full three-bit exchanges, the planner tries
+up to 18 boundaries. This search can spend more swaps than the first
+candidate, up to the original fixed-order plan's swap count. It must
+reduce both outbound bytes and estimated exchange time, and save more
+than one modeled local pass after accounting for fusion. The search
+keeps the original route if no candidate qualifies. Set
+`FQ_STATEVECTOR_FUSION_CUTS=0` on every worker to disable this retry.
 
 Set `FQ_STATEVECTOR_SHARD_COST=0` to disable
 this ranking even when a profile is present. Benchmark both policies

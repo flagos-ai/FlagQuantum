@@ -978,3 +978,40 @@ def test_logical_route_pricing_matches_remapped_prefix_and_tiles(unused):
     )
     assert actual == expected
     assert actual[0][3] == 0
+
+
+@pytest.mark.parametrize("seed", [42, 778])
+def test_long_sweep_uses_fewer_joint_boundaries(
+    seed: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from flagquantum.runtime.executors.statevector.sharding.planning import (
+        multirank,
+    )
+
+    rng = Random(seed)
+    circuit = fq.Circuit(32)
+    for wire in range(32):
+        circuit.ry(wire, rng.uniform(-2, 2))
+    for _ in range(80):
+        wires = list(range(32))
+        rng.shuffle(wires)
+        for target, control in zip(wires[::2], wires[1::2], strict=True):
+            circuit.gate("cry", (control, target), theta=rng.random())
+            circuit.cz(control, target).rx(target, rng.random())
+    ir = circuit.to_ir()
+    monkeypatch.delenv("FQ_STATEVECTOR_RANK_COSTS", raising=False)
+    monkeypatch.setenv("FQ_STATEVECTOR_SHARD_COST", "1")
+    monkeypatch.setenv("FQ_STATEVECTOR_JOINT_EXCHANGE", "auto")
+    monkeypatch.setenv("FQ_STATEVECTOR_FUSION_CUTS", "0")
+    before = _check(ir, 8, local_world_size=8)
+    monkeypatch.setenv("FQ_STATEVECTOR_FUSION_CUTS", "1")
+    after = _check(ir, 8, local_world_size=8)
+    model = ShardCost(29)
+    sent, cost = multirank._traffic(before, model)
+    payload, estimate = multirank._traffic(after, model)
+    assert payload < sent and estimate < cost
+    assert 8 < len(after.segments) - 1 <= 18
+    assert len(after.segments) < len(before.segments)
+    assert _check(ir, 8, local_world_size=8) == after
+    monkeypatch.setenv("FQ_STATEVECTOR_FUSION_CUTS", "0")
+    assert _check(ir, 8, local_world_size=8) == before
