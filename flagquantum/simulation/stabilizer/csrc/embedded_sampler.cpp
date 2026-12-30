@@ -16,6 +16,7 @@
 #include <string>
 
 #include "stim/circuit/circuit.h"
+#include "stim/stabilizers/pauli_string.h"
 #include "stim/io/measure_record_writer.h"
 #include "stim/io/measure_record_reader.h"
 #include "stim/mem/simd_bit_table.h"
@@ -1198,7 +1199,77 @@ PyObject* start_frame(PyObject*, PyObject* args) {
     }
 }
 
+constexpr char pauli_capsule[] = "flagquantum.embedded_pauli_circuit";
+
+PyObject *prepare_pauli(PyObject *, PyObject *steps) {
+    const auto count = PyTuple_Size(steps);
+    if (count < 0) return nullptr;
+    try {
+        auto circuit = std::make_unique<stim::Circuit>();
+        for (Py_ssize_t k = 0; k < count; ++k) {
+            auto *step = PyTuple_GetItem(steps, k);
+            if (!PyTuple_Check(step) || PyTuple_Size(step) != 2)
+                return PyErr_Format(PyExc_ValueError, "Expected a gate and its wires.");
+            Py_ssize_t length;
+            auto *name = PyUnicode_AsUTF8AndSize(PyTuple_GetItem(step, 0), &length);
+            if (!name) return nullptr;
+            const auto &gate = stim::GATE_DATA.at(std::string_view(name, length));
+            auto *wires = PyTuple_GetItem(step, 1);
+            const int arity = gate.flags & stim::GATE_TARGETS_PAIRS ? 2 : 1;
+            if (!(gate.flags & stim::GATE_IS_UNITARY) || !PyTuple_Check(wires) ||
+                PyTuple_Size(wires) != arity)
+                return PyErr_Format(PyExc_ValueError, "Expected a one- or two-wire Clifford.");
+            stim::GateTarget targets[2];
+            for (int j = 0; j < arity; ++j) {
+                auto wire = PyLong_AsUnsignedLong(PyTuple_GetItem(wires, j));
+                if (PyErr_Occurred()) return nullptr;
+                if (wire > stim::TARGET_VALUE_MASK)
+                    return PyErr_Format(PyExc_ValueError, "Wire exceeds Stim's target range.");
+                targets[j] = stim::GateTarget::qubit(static_cast<uint32_t>(wire));
+            }
+            circuit->safe_append({gate.id, {}, {targets, targets + arity}, {}});
+        }
+        auto *result = PyCapsule_New(circuit.get(), pauli_capsule, [](PyObject *obj) {
+            delete static_cast<stim::Circuit *>(PyCapsule_GetPointer(obj, pauli_capsule));
+        });
+        if (result) circuit.release();
+        return result;
+    } catch (const std::exception &e) {
+        return PyErr_Format(PyExc_ValueError, "%s", e.what());
+    }
+}
+
+PyObject *pauli_before(PyObject *, PyObject *args) {
+    PyObject *handle;
+    const char *letters;
+    Py_ssize_t size;
+    if (!PyArg_ParseTuple(args, "Os#", &handle, &letters, &size)) return nullptr;
+    auto *circuit = static_cast<stim::Circuit *>(PyCapsule_GetPointer(handle, pauli_capsule));
+    if (!circuit) return nullptr;
+    try {
+        stim::PauliString<width> pauli(size);
+        for (Py_ssize_t i = 0; i < size; ++i) {
+            switch (letters[i]) {
+                case 'I': break;
+                case 'X': pauli.xs[i] = true; break;
+                case 'Y': pauli.xs[i] = pauli.zs[i] = true; break;
+                case 'Z': pauli.zs[i] = true; break;
+                default: return PyErr_Format(PyExc_ValueError, "Invalid Pauli letter.");
+            }
+        }
+        pauli.ref().undo_circuit(*circuit);
+        std::string output(size, 'I');
+        for (Py_ssize_t i = 0; i < size; ++i)
+            output[i] = "IXZY"[pauli.xs[i] + 2 * pauli.zs[i]];
+        return Py_BuildValue("(s#i)", output.data(), size, pauli.sign ? 2 : 0);
+    } catch (const std::exception &e) {
+        return PyErr_Format(PyExc_ValueError, "%s", e.what());
+    }
+}
+
 PyMethodDef methods[] = {
+    {"prepare_pauli", prepare_pauli, METH_O, nullptr},
+    {"pauli_before", pauli_before, METH_VARARGS, nullptr},
     {"prepare_rounds", prepare_rounds, METH_VARARGS, nullptr},
     {"start_frame", start_frame, METH_VARARGS, nullptr},
     {"prepare_dem", prepare_dem, METH_VARARGS, nullptr},
