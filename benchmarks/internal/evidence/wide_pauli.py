@@ -41,6 +41,36 @@ def measure(n: int, active: int, mixed: bool, cutoff: float, device: str) -> Non
     )
 
 
+def full_width(device: str) -> None:
+    """Touch every wire, including a CNOT ladder before the rotations."""
+    print("width,rotations,terms,expectation,median_ms")
+    for n in (32, 128, 1024):
+        circuit = fq.Circuit(n)
+        for q in range(n):
+            circuit.h(q)
+        for q in range(n - 1):
+            circuit.cx(q, q + 1)
+        for i in range(12):
+            circuit.rz(i * (n - 1) // 11, 0.12 + 0.023 * (i % 5))
+        plan = SparsePauliPlan(circuit.to_ir(), device=device)
+        label = "X" * n
+        result = plan.readout(label)
+        samples = []
+        for _ in range(9):
+            start = time.perf_counter()
+            plan.readout(label)
+            samples.append(1000 * (time.perf_counter() - start))
+        print(
+            n,
+            12,
+            result.term_count,
+            result.expectation,
+            statistics.median(samples),
+            sep=",",
+            flush=True,
+        )
+
+
 def scaling(device: str) -> None:
     """Exercise disjoint splits, colliding branches, term caps and adaptive budgets."""
     print("active,mode,terms,expectation,discarded_l1,median_ms")
@@ -78,9 +108,13 @@ def scaling(device: str) -> None:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
-    parser.add_argument("--scaling", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--scaling", action="store_true")
+    mode.add_argument("--full-width", action="store_true")
     args = parser.parse_args()
-    if args.scaling:
+    if args.full_width:
+        full_width(args.device)
+    elif args.scaling:
         scaling(args.device)
     else:
         print("width,active,mixed,cutoff,terms,expectation,median_ms")

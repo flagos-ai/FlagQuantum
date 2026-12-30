@@ -3,8 +3,12 @@
 from __future__ import annotations
 
 import math
+import re
+import struct
+import sys
 from contextlib import nullcontext
 from dataclasses import dataclass
+from importlib import import_module
 from numbers import Real
 from types import ModuleType
 from typing import Any
@@ -164,7 +168,47 @@ class SparsePauliPlan:
         self._rotations = sum(bool(r.generator) for r in self._rules)
         self._xp = np
         self._kernel = None
+        self._paths = None
         self._device = None
+        self._native = None
+        self._program = b""
+        if device == "cpu" and self._words:
+            try:
+                extension = import_module(
+                    "flagquantum.simulation.kernels.native_cpu._C"
+                )
+            except (ImportError, OSError):
+                pass
+            else:
+                self._native = getattr(extension, "sparse_readout", None)
+            if self._native is not None:
+                # Preserve numeric key order for stable cap ties. Idle letters
+                # are constant across the entire expansion.
+                shifts = sorted({s for r in self._rules for s in (r.a, r.b)})
+                self._active = tuple(s // 2 for s in shifts)
+                self._limbs = max(1, (len(shifts) + 31) // 32)
+                local = {s: 2 * i for i, s in enumerate(shifts)}
+
+                def mask(r: Rule) -> int:
+                    return (((r.generator >> r.a) & 3) << local[r.a]) | (
+                        ((r.generator >> r.b) & 3) << local[r.b]
+                    )
+
+                # Match fq_sparse::Gate, including explicit alignment padding.
+                pack = struct.Struct("=HHBB2x16B32d32Q").pack
+                self._program = b"".join(
+                    pack(
+                        local[r.a],
+                        local[r.b],
+                        bool(r.generator),
+                        i in self._overlap,
+                        *r.delta,
+                        *r.factor,
+                        *r.branch,
+                        *_words(mask(r), 32),
+                    )
+                    for i, r in enumerate(self._rules, 1)
+                )
         if device == "cuda":
             try:
                 import cupy as cp
@@ -175,6 +219,17 @@ class SparsePauliPlan:
             self._xp = cp
             self._device = cp.cuda.runtime.getDevice()
             self._kernel = sparse_kernel()
+            if (
+                not self._overlap
+                and 0 < self._rotations <= 16
+                and len(self._rules) <= 256
+            ):
+                from flagquantum.simulation.kernels.pauli_sparse import path_kernel
+
+                self._paths = path_kernel()
+                self._flags = cp.asarray(
+                    [bool(r.generator) for r in self._rules], dtype=cp.uint8
+                )
         xp = self._xp
         self._shifts = xp.asarray([(r.a, r.b) for r in self._rules], dtype=xp.int32)
         self._delta = xp.asarray([r.delta for r in self._rules], dtype=xp.uint8)
@@ -240,15 +295,63 @@ class SparsePauliPlan:
         if (
             not isinstance(label, str)
             or len(label) != self._width
-            or any(c not in _ALPHABET for c in label)
+            or re.fullmatch("[IXZY]*", label) is None
         ):
             raise ValidationError(f"Expected {self._width} uppercase Pauli letters")
-        key = sum(_ALPHABET.index(c) << (2 * i) for i, c in enumerate(label))
+        if self._native is not None and not return_terms:
+            active = "".join(label[i] for i in self._active)
+            key = sum(_ALPHABET.index(c) << (2 * i) for i, c in enumerate(active))
+            expectation, count, loss = self._native(
+                self._program,
+                struct.pack(f"={self._limbs}Q", *_words(key, self._limbs)),
+                float(cutoff),
+                min(max_terms or 0, sys.maxsize),
+                -1.0 if error_budget is None else float(error_budget),
+            )
+            if error_budget is not None and loss > error_budget:
+                raise CapabilityError(
+                    "Pauli truncation exceeds the requested error budget"
+                )
+            if label.count("X") + label.count("Y") != active.count("X") + active.count(
+                "Y"
+            ):
+                expectation = 0.0
+            return SparseReadout(expectation, count, loss, None)
+        key = sum(
+            _ALPHABET.index(c) << (2 * i) for i, c in enumerate(label) if c != "I"
+        )
         xp = self._xp
         with (
             xp.cuda.Device(self._device) if self._device is not None else nullcontext()
         ):
             keys = xp.asarray([_words(key, self._words)], dtype=xp.uint64)
+            if (
+                self._paths is not None
+                and not (return_terms or cutoff or error_budget)
+                and max_terms is None
+            ):
+                paths = 1 << self._rotations
+                blocks = (paths + 255) // 256
+                partial = xp.empty((blocks, 2), dtype=xp.float64)
+                self._paths(
+                    (blocks,),
+                    (256,),
+                    (
+                        keys,
+                        self._shifts,
+                        self._delta,
+                        self._factor,
+                        self._branch,
+                        self._changes,
+                        self._flags,
+                        xp.int32(self._words),
+                        xp.int32(len(self._rules)),
+                        xp.int32(paths),
+                        partial,
+                    ),
+                )
+                value, count = partial.get().sum(axis=0)
+                return SparseReadout(float(value), int(count), 0.0, None)
             values = xp.ones(1, dtype=xp.float64)
             discarded = 0.0
             remaining = self._rotations
