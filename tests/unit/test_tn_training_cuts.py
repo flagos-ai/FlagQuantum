@@ -1597,7 +1597,15 @@ def test_group_local_cuts_preserves_expensive_branches(
         PairContractionStep(1, "2", "3", (12,), (13,), (12, 13), (2, 2), 10, 4),
         PairContractionStep(2, "(1,4)", "(2,3)", (11, 14), (12, 13), (), (), 100, 1),
     )
-    assert _group_local_cuts(nodes, path, (1, 2, 3, 4), rank_bits) == expected
+    ordered, cost, shared = _group_local_cuts(nodes, path, (1, 2, 3, 4), rank_bits)
+    assert ordered == expected and shared
+    assert cost == 1032 + (42 + 108) * (1 << (4 - rank_bits))
+
+    # If the common branch is too small to capture, charge it for every row.
+    expensive_root = (*path[:2], replace(path[2], estimated_cost=20000))
+    _, cost, shared = _group_local_cuts(nodes, expensive_root, (1, 2, 3, 4), rank_bits)
+    assert not shared
+    assert cost == (1032 + 42 + 20008) * (1 << (4 - rank_bits))
 
 
 def test_annealed_orders_share_only_the_starting_tree(
@@ -1731,6 +1739,27 @@ def test_single_assignment_grid_projection(
     dag.validate()
 
 
+def test_four_local_rows_keep_a_shared_replay(monkeypatch: pytest.MonkeyPatch) -> None:
+    from flagquantum.runtime.executors.tensor_network.training_cone import training_cone
+    from flagquantum.runtime.executors.tensor_network.training_cuts import (
+        _grid_cuts,
+        _group_local_cuts,
+    )
+
+    monkeypatch.setattr(torch, "are_deterministic_algorithms_enabled", lambda: False)
+    cone = training_cone(_sparse_grid(8, 12, 21, 0.3), ((), (), tuple(range(64))), 4)
+    assert cone is not None
+    plan, _ = cone.bind_expectation()
+    labels = training._default_sliced_labels(plan, slice_count=2, world_size=4)
+    result = _grid_cuts(plan, labels)
+    assert result is not None and result.n_slices == 16
+    _, _, shared = _group_local_cuts(
+        plan.nodes, result.contraction_path, result.sliced_labels, 2
+    )
+    assert shared
+    assert result.per_slice_cost < 8_300_000_000
+
+
 @pytest.mark.parametrize(
     "depth, seed, drop, world, slices, max_cost, tape_gib",
     [
@@ -1739,8 +1768,10 @@ def test_single_assignment_grid_projection(
         (12, 59, 0.3, 16, 16, 7_200_000_000, 1),
         (12, 29, 0.3, 16, 32, 3_500_000_000, 2),
         (11, 41, 0.2, 4, 32, 42_000_000_000, 2),
-        (12, 103, 0.3, 4, 16, 7_000_000_000, 3),
-        (12, 103, 0.3, 8, 16, 7_000_000_000, 3),
+        (12, 21, 0.3, 8, 16, 4_600_000_000, 1),
+        (12, 23, 0.3, 8, 16, 5_900_000_000, 2),
+        (12, 103, 0.3, 4, 16, 4_600_000_000, 2),
+        (12, 103, 0.3, 8, 16, 4_600_000_000, 2),
         (12, 59, 0.3, 8, 8, 24_000_000_000, 2),
         (12, 59, 0.3, 4, 16, 22_000_000_000, 2),
         (12, 29, 0.3, 4, 32, 8_000_000_000, 2),

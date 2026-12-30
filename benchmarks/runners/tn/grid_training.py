@@ -4,6 +4,8 @@
 
 For two hosts use four or eight workers per host and a common rendezvous.
 Pass --deep for the 64- and 100-qubit single-slice replay cases on 16 GPUs.
+Pass --streamed for sixteen slices on four or eight workers. Use --reverse
+on a second launch to check whether the topology order affects the result.
 Run the same script on both revisions. Compare all six losses and final angles
 in each JSON row across revisions before comparing timings. The in-run check
 only tests agreement across workers and repeats. This is a development
@@ -43,6 +45,15 @@ _DEEP_CASES = (
     (100, 10, 7, 0.2),
     (64, 12, 59, 0.3),
     (64, 12, 21, 0.3),
+)
+
+
+_STREAMED_CASES = (
+    (64, 12, 103, 0.3),
+    (64, 12, 21, 0.3),
+    (64, 12, 23, 0.3),
+    (64, 12, 45, 0.3),
+    (100, 10, 7, 0.2),
 )
 
 
@@ -120,6 +131,7 @@ def _measure(
             result.step_records[-1]["reverse"].get("partition", "independent")
         )
         del circuit, parameters, actual
+    summary = result.summary()
     return dict(
         qubits=qubits,
         depth=depth,
@@ -136,7 +148,15 @@ def _measure(
         call_seconds=[s[0] for s in samples],
         partitions=partitions,
         task_identity=result.task_plan_identity,
-        tasks_by_rank=result.summary()["tasks_by_rank"],
+        tasks_by_rank=summary["tasks_by_rank"],
+        world_size=summary["world_size"],
+        node_count=summary["node_count"],
+        local_world_size=summary["local_world_size"],
+        distribution_semantics=summary["distribution_semantics"],
+        parameter_owner_ranks=summary["parameter_owner_ranks"],
+        communication_bytes=summary["communication_bytes"],
+        local_memory_bytes_by_rank=summary["local_memory_bytes_by_rank"],
+        scalability_blockers=summary["scalability_blockers"],
         local_cuda_graph_replays=result.step_records[-1]["reverse"][
             "local_cuda_graph_replays"
         ],
@@ -146,17 +166,26 @@ def _measure(
     )
 
 
-if __name__ == "__main__":
+def _cases(argv: list[str] | None = None) -> tuple[tuple[int, int, int, float], ...]:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument(
         "--deep", action="store_true", help="run the 10- and 12-layer grids"
     )
-    args = parser.parse_args()
+    group.add_argument("--streamed", action="store_true", help="run multi-slice grids")
+    parser.add_argument("--reverse", action="store_true", help="reverse the case order")
+    args = parser.parse_args(argv)
+    cases = _STREAMED_CASES if args.streamed else _DEEP_CASES if args.deep else _CASES
+    return cases[::-1] if args.reverse else cases
+
+
+if __name__ == "__main__":
+    cases = _cases()
     device = torch.device("cuda", int(os.environ["LOCAL_RANK"]))
     torch.cuda.set_device(device)
     dist.init_process_group("nccl", device_id=device)
     try:
-        for case in (_DEEP_CASES if args.deep else _CASES):
+        for case in cases:
             row = _measure(device, *case)
             if dist.get_rank() == 0:
                 print(json.dumps(row, allow_nan=False), flush=True)

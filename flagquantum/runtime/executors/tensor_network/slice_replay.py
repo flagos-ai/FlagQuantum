@@ -576,6 +576,11 @@ def _four_rows_fit(device: torch.device, row_bytes: int, shared_bytes: int) -> b
     )
 
 
+def _streaming_saves_work(total: int, saved: int) -> bool:
+    """Use the same minimum saving for planning and streamed capture."""
+    return total > 0 and 16 * saved >= total
+
+
 def _reuse_streamed_tree(
     dag: DistributedTNContractionDAG, shared_inputs: frozenset[str], width: int
 ) -> bool:
@@ -589,7 +594,7 @@ def _reuse_streamed_tree(
             shared.add(op.output_value_id)
             saved += cost
     # Each group still evaluates one copy of every common subtree.
-    return total > 0 and 16 * (width - 1) * saved >= width * total
+    return _streaming_saves_work(width * total, (width - 1) * saved)
 
 
 def _capture_slice(
