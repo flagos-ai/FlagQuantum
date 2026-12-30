@@ -404,11 +404,13 @@ def _compile(sweep: _ShardedForwardSweep, index: int) -> Partition:
         }
         # A bridge reorients its parents, but never its two connectors.
         tiles = tuple(
-            replace(tile, controlled=True)
-            if len(tile.bits) == 8
-            and len(group) in (4, 6)
-            and controlled.issuperset(group[4:] if len(group) == 6 else group)
-            else tile
+            (
+                replace(tile, controlled=True)
+                if len(tile.bits) == 8
+                and len(group) in (4, 6)
+                and controlled.issuperset(group[4:] if len(group) == 6 else group)
+                else tile
+            )
             for tile, group in zip(tiles, order, strict=True)
         )
     previous = getattr(sweep, "last_exchange", None)
