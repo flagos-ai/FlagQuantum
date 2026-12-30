@@ -48,15 +48,47 @@ def _sweep(rank):
         ((1, 0, 2), (7, 6, 8)),
     ],
 )
-def test_sectors(local, remote, monkeypatch):
+@pytest.mark.parametrize("staged", [None, "fallback", "packed"])
+def test_sectors(local, remote, monkeypatch, staged):
+    from flagquantum.runtime.executors.statevector.models import StatevectorShardState
+
+    if staged == "packed":
+        from flagquantum.simulation.statevector.triton import sharding
+
+        def move(state, staging, *, count, patterns, positions, pack, cache):
+            indices = torch.arange(state.numel())
+            for j, slot in enumerate(staging.view(count, -1)):
+                mask = torch.ones_like(indices, dtype=torch.bool)
+                for axis, bit in enumerate(positions):
+                    mask &= (indices >> bit) & 1 == (patterns >> (3 * j + axis)) & 1
+                if pack:
+                    slot.copy_(state.flatten()[mask])
+                else:
+                    state.flatten()[mask] = slot
+            return True
+
+        monkeypatch.setattr(sharding, "move_joint_sectors", move)
+
     pairs = tuple(zip(local, remote, strict=True))
     swaps = tuple(StatevectorLayoutSwap(0, a, b, a, b) for a, b in pairs)
     sweeps = [_sweep(i) for i in range(8)]
+    if staged:
+        for sweep in sweeps:
+            state = sweep.shard_state.amplitudes
+            sweep.shard_state = StatevectorShardState(
+                sweep.rank, None, state, torch.empty(0)
+            )
+            sweep.joint_staging = torch.empty_like(state)
+            sweep.layout_send_buffer, sweep.layout_receive_buffer = (
+                sweep.joint_staging.chunk(2, dim=1)
+            )
     plans = [bind_joint(s, swaps) for s in sweeps]
     monkeypatch.setattr(shard_joint.dist, "P2POp", lambda op, t, peer, g: (op, t, peer))
     sent = {}
 
     def batch(ops):
+        if staged:
+            assert len(ops) == 2 * (2 ** len(pairs) - 1)
         for op, t, peer in ops:
             if op is shard_joint.dist.isend:
                 sent[rank, peer] = t.clone()
@@ -75,7 +107,13 @@ def test_sectors(local, remote, monkeypatch):
     for rank, sweep in enumerate(sweeps):
         plan = plans[rank]
         assert plan.direct == (set(local) == set(range(len(pairs))))
+        initial = sweep.shard_state.amplitudes
+        scratch = getattr(sweep, "joint_staging", None)
         plan.submit(sweep)
+        if staged and not plan.direct:
+            assert sweep.shard_state.amplitudes is scratch
+            assert sweep.joint_staging is initial
+            assert sweep.peak_scratch == 2 * initial.nbytes
         assert sweep.communication_count == 2 ** len(pairs) - 1
         assert sweep.communication_bytes == 8 * (64 - (64 >> len(pairs)))
         assert all(
@@ -321,7 +359,12 @@ def test_auto_joint_topology(bits, monkeypatch):
     monkeypatch.delenv("FQ_STATEVECTOR_JOINT_EXCHANGE", raising=False)
     monkeypatch.delenv("FQ_STATEVECTOR_RANK_COSTS", raising=False)
     axes = tuple(range(bits))
-    assert joint_cost(ShardCost(24), bits, axes, direct=True) is None
+    assert joint_cost(ShardCost(21), bits, axes, direct=True) is None
+    for local_bits in (22, 23, 24):
+        assert joint_cost(ShardCost(local_bits), bits, axes, direct=True) is not None
+        wide = ShardCost(local_bits, state_dtype=torch.complex128)
+        assert joint_cost(wide, bits, axes, direct=True) is None
+    assert joint_cost(ShardCost(24), 4, axes, direct=True) is None
     model = ShardCost(26)
     direct = joint_cost(model, bits, axes, direct=True)
     assert 0 < direct < joint_cost(model, bits, axes, direct=False)
@@ -329,6 +372,7 @@ def test_auto_joint_topology(bits, monkeypatch):
         "FQ_STATEVECTOR_RANK_COSTS", json.dumps([[8, 5]] + [[8, 175]] * (bits - 1))
     )
     assert joint_cost(model, bits, axes, direct=True) is None
+    assert joint_cost(ShardCost(22), bits, axes, direct=True) is None
     if bits == 3:
         assert joint_cost(model, 3, (1, 2), direct=True) is not None
     monkeypatch.setenv("FQ_STATEVECTOR_JOINT_EXCHANGE", "1")
@@ -725,3 +769,61 @@ def test_joint_order_with_leading_rank_bit(
     for rank, order in enumerate(peers):
         for slot, peer in enumerate(order):
             assert peers[peer][slot] == rank
+
+
+@pytest.mark.parametrize("unpack", [False, True])
+def test_packed_wave_defers_sector_views_until_fallback(monkeypatch, unpack):
+    from flagquantum.simulation.statevector.triton import sharding
+
+    sweep = _sweep(0)
+    swaps = tuple(StatevectorLayoutSwap(0, a, b, a, b) for a, b in [(4, 6), (1, 7)])
+    plan = bind_joint(sweep, swaps)
+    state = sweep.shard_state.amplitudes
+    blocks = state.view(plan.shape)
+    accessed = []
+    waves = iter((plan.sectors[:2], plan.sectors[2:]))
+
+    class Shard:
+        device = torch.device("cuda")
+        nbytes = state.nbytes
+        numel = state.numel
+
+        def view(self, shape):
+            assert shape == plan.shape
+            return self
+
+        def __getitem__(self, selector):
+            accessed.append(selector)
+            return blocks[selector]
+
+    def move(region, staging, *, count, pack, **kwargs):
+        nonlocal wave
+        if pack:
+            wave = next(waves)
+        elif not unpack:
+            return False
+        assert count == len(wave)
+        for slot, (_, selector) in zip(staging.chunk(count), wave, strict=True):
+            view = blocks[selector]
+            if pack:
+                slot.view_as(view).copy_(view)
+            else:
+                view.copy_(slot.view_as(view))
+        return True
+
+    def transfer(ops):
+        for source, target in zip(ops[::2], ops[1::2], strict=True):
+            target.copy_(source + 100)
+        return []
+
+    wave = ()
+    expected = state.clone()
+    for _, selector in plan.sectors:
+        expected.view(plan.shape)[selector].add_(100)
+    sweep.shard_state.amplitudes = Shard()
+    monkeypatch.setattr(sharding, "move_joint_sectors", move)
+    monkeypatch.setattr(shard_joint.dist, "P2POp", lambda op, t, peer, group: t)
+    monkeypatch.setattr(shard_joint.dist, "batch_isend_irecv", transfer)
+    plan.submit(sweep)
+    assert torch.equal(state, expected)
+    assert accessed == ([] if unpack else [s for _, s in plan.sectors])

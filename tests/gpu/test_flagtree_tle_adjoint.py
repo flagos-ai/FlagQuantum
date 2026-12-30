@@ -8,24 +8,14 @@ import torch
 from flagquantum.simulation.kernels.flagtree import (
     fused_complex64_sharded_1q_vjp_adjoint_tle,
 )
-from flagquantum.simulation.kernels.provenance import triton_compiler_provenance
+from tests.gpu.flagtree_provider import require_flagtree_provider
 
 pytestmark = [pytest.mark.gpu, pytest.mark.triton]
 
 
-def _require_flagtree_070() -> None:
-    distribution, version, integration_path, status = triton_compiler_provenance()
-    assert (distribution, version, integration_path, status) == (
-        "flagtree",
-        "0.7.0",
-        "flagtree",
-        "resolved",
-    )
-
-
 @pytest.mark.parametrize("rank_basis", [0, 1])
 def test_flagtree_tle_sharded_vjp_matches_global_reference(rank_basis: int) -> None:
-    _require_flagtree_070()
+    require_flagtree_provider()
     generator = torch.Generator(device="cuda").manual_seed(261007 + rank_basis)
     before = torch.randn(
         2,

@@ -44,6 +44,7 @@ from .planner import (
     select_execution_mode,
 )
 from .planner import plan_advanced as build_plan
+from .planner._channels import _has_channel_instructions
 
 if TYPE_CHECKING:
     from flagquantum.core.noise import NoiseModel
@@ -156,9 +157,36 @@ def run_distributed(
 ) -> Any:
     """Execute a FlagQuantum IR on a native distributed device."""
 
+    return _run_distributed(
+        ir,
+        False,
+        device=device,
+        measure=measure,
+        optimize=optimize,
+        return_plan=return_plan,
+        coupling_map=coupling_map,
+        **device_options,
+    )
+
+
+def _run_distributed(
+    ir: CircuitIR,
+    lowered: bool,
+    /,
+    *,
+    device: torch.device | str | None = None,
+    measure: bool = False,
+    optimize: bool = True,
+    return_plan: bool = False,
+    coupling_map: Any | None = None,
+    **device_options: Any,
+) -> Any:
     if device is not None and not isinstance(device, (str, torch.device)):
         raise TypeError("device must be a torch.device, device string, or None")
-    if any(is_classical_control_instruction(item) for item in ir.instructions):
+    if any(
+        item.metadata and is_classical_control_instruction(item)
+        for item in ir.instructions
+    ):
         raise CapabilityError(
             "dynamic_conditional_execution_unsupported: distributed execution "
             "does not carry classical feedback; use "
@@ -167,7 +195,7 @@ def run_distributed(
     provided_execution_plan = device_options.pop("_execution_plan", None)
     execution_ir = (
         ir
-        if provided_execution_plan is not None
+        if lowered or provided_execution_plan is not None
         else compile_program(
             ir,
             coupling_map=coupling_map,
@@ -204,7 +232,11 @@ def run_distributed(
         or backend_policy.profile != "production"
         or backend_policy.torch_backend != "torch_distributed"
         or batch_size != 1
-        or carries_noise_channels(execution_ir)
+        or (
+            _has_channel_instructions(execution_ir)
+            if lowered
+            else carries_noise_channels(execution_ir)
+        )
     ):
         execution_plan = build_plan(
             execution_ir,
@@ -316,6 +348,7 @@ def run_native(
             )
         return _run_native(
             circuit_or_ir,
+            ir,
             noise_model=noise_model,
             mode=mode,
             return_plan=return_plan,
@@ -914,6 +947,8 @@ def _run_noisy_native_mode(
 
 def _run_native(
     circuit_or_ir: Any,
+    ir: CircuitIR,
+    /,
     *,
     noise_model: NoiseModel | None,
     mode: str,
@@ -933,7 +968,6 @@ def _run_native(
     selector_pilot_trajectories = options.pop("pilot_trajectories", None)
     selector_pilot_confidence_level = options.pop("pilot_confidence_level", None)
     selector_pilot_observable_count = int(options.pop("pilot_observable_count", 1))
-    ir = ensure_circuit_ir(circuit_or_ir)
     plan_options = _native_plan_options(
         options,
         mode,
@@ -978,8 +1012,11 @@ def _run_native(
         distributed_options.pop("cutoff", None)
         distributed_options.pop("memory_limit_bytes", None)
         distributed_options.pop("optimize", None)
-        return run_distributed(
+        # The native route already lowered the program. Keep the separate
+        # routing pass when an explicit coupling map was requested.
+        return _run_distributed(
             execution_ir,
+            coupling_map is None,
             optimize=False,
             return_plan=return_plan,
             _execution_plan=provided_execution_plan,

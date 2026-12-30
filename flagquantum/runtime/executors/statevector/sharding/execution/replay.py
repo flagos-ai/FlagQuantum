@@ -52,6 +52,20 @@ def exchange_buffers(
         if slots is None:
             slots = state.new_empty((2, state.numel() // 2))
         return slots[sweep.rank].view(shape), slots[1 - sweep.rank].view(shape), slots
+    if (
+        sweep.auto_layout
+        and sweep.world_size == 8
+        and state.is_cuda
+        and state.shape == (1, 1 << 23)
+        and state.dtype == torch.complex64
+        and sweep.local_world_size == 4
+        and sweep.forward_only
+        and get_bool("FQ_STATEVECTOR_SECTOR_COPY", True)
+    ):
+        # The two half-shard views still serve ordinary boundaries.
+        sweep.joint_staging = torch.empty_like(state)
+        send, receive = sweep.joint_staging.chunk(2, dim=1)
+        return send, receive, None
     return state.new_empty(shape), state.new_empty(shape), None
 
 
@@ -137,6 +151,7 @@ class Replay:
     graph_replays: int = 0
     complete: bool = False
     incomplete: list[tuple[int, str]] = field(default_factory=list)
+    cz: dict[int, tuple[int, ...] | None] = field(default_factory=dict)
     count_checks: dict[str, int] = field(default_factory=dict)
     initial_sectors: InitialSectors | None = None
 
@@ -205,7 +220,7 @@ def run_steps(sweep: _ShardedForwardSweep) -> None:
                 }
                 if sweep.local_count != len(sweep.ir.instructions):
                     plan.incomplete.append((-1, "local_count_mismatch"))
-                if sweep.local_diagonal_count != 0:
+                if sweep.local_diagonal_count != len(plan.cz):
                     plan.incomplete.append((-1, "local_diagonal_count_nonzero"))
                 if sweep.distributed_count != 0:
                     plan.incomplete.append((-1, "distributed_count_nonzero"))
@@ -214,7 +229,7 @@ def run_steps(sweep: _ShardedForwardSweep) -> None:
                 plan.complete = (
                     plan.complete
                     and sweep.local_count == len(sweep.ir.instructions)
-                    and sweep.local_diagonal_count == 0
+                    and sweep.local_diagonal_count == len(plan.cz)
                     and sweep.distributed_count == 0
                     and sweep.communication_count
                     == sum(map(len, sweep.swaps_before.values()))
@@ -344,6 +359,30 @@ def _is_sharded_control_noop(sweep: _ShardedForwardSweep, index: int) -> bool:
     return owns_control_zero
 
 
+def _cz_axes(sweep: _ShardedForwardSweep, gate: Instruction) -> tuple[int, ...] | None:
+    """Select the local 11 sector. A fixed zero bit makes this rank inactive."""
+    n = sweep.ir.n_wires
+    local = n - len(sweep.plan.sharded_qubits)
+    axes = []
+    for logical in gate.wires:
+        wire = sweep.persistent_mapping[logical]
+        if wire < local:
+            axes.append(wire)
+        elif not (sweep.rank >> (n - 1 - wire)) & 1:
+            return None
+    return tuple(sorted(axes, reverse=True))
+
+
+def _apply_cz(state: torch.Tensor, axes: tuple[int, ...] | None) -> None:
+    if axes is None:
+        return
+    # Select higher dimensions first so lower dimension numbers stay valid.
+    sector = state.view((state.shape[0],) + (2,) * (state.shape[1].bit_length() - 1))
+    for axis in axes:
+        sector = sector.select(axis + 1, 1)
+    sector.neg_()
+
+
 def _record(sweep: _ShardedForwardSweep, plan: Replay) -> None:
     """Admit only complete local steps. Partial AOT hits run normally."""
     from flagquantum.simulation.statevector.triton.sharding import (
@@ -379,6 +418,7 @@ def _record(sweep: _ShardedForwardSweep, plan: Replay) -> None:
             if sweep.last_exchange is None:
                 sweep.index = sweep.after_swap(start)
                 continue
+        diagonal = getattr(sweep, "local_diagonal_count", 0)
         local = sweep.local_count
         communication_before = getattr(sweep, "communication_count", 0)
         before = evidence.copy()
@@ -402,15 +442,27 @@ def _record(sweep: _ShardedForwardSweep, plan: Replay) -> None:
             for d, n in evidence.items()
             if n != before.get(d, 0)
         )
-        sharded_control_noop = (
+        single_local = (
             not batch.commands
             and batch.valid
             and not batch.out_of_place
             and getattr(sweep, "communication_count", 0) == communication_before
             and local_delta == index_delta == 1
             and not delta
-            and _is_sharded_control_noop(sweep, start)
         )
+        if single_local and getattr(sweep, "local_diagonal_count", 0) == diagonal + 1:
+            gate = sweep.ir.instructions[start]
+            if (
+                gate.name == "cz"
+                and gate.matrix is None
+                and not gate.params
+                and not gate.metadata
+                and sweep.local_output_in_place
+                and sweep.plan.distribution == "qubit_address_sharded"
+            ):
+                plan.cz[start] = _cz_axes(sweep, gate)
+                continue
+        sharded_control_noop = single_local and _is_sharded_control_noop(sweep, start)
         if (not batch.commands and not sharded_control_noop) or (
             not batch.valid or local_delta != index_delta
         ):
@@ -497,6 +549,15 @@ def _execute(
             count = exchange.consumed
             sweep.index += count
             sweep.local_count += count
+            continue
+        # A packed exchange can transfer ownership to the staging buffer.
+        # Both the next batch and any scratch rotation must use its output.
+        state = sweep.shard_state.amplitudes
+        if sweep.index in plan.cz:
+            _apply_cz(state, plan.cz[sweep.index])
+            sweep.local_count += 1
+            sweep.local_diagonal_count += 1
+            sweep.index += 1
             continue
         if step is None:
             sweep.index = (

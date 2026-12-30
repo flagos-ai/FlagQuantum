@@ -34,7 +34,13 @@ def test_flagtree_suite_covers_every_triton_evidence_file() -> None:
         if line.startswith("tests/")
     }
 
-    assert "tests/gpu/test_flagtree_kernel_provider.py" in suite_files
+    assert {
+        "tests/gpu/test_flagtree_kernel_provider.py",
+        "tests/unit/test_flagtree_tle_provider.py",
+        "tests/gpu/test_flagtree_tle_adjoint.py",
+        "tests/gpu/test_flagtree_tle_statevector.py",
+        "tests/gpu/test_flagtree_tle_transport.py",
+    } <= suite_files
     assert required_files <= suite_files
 
 
@@ -42,7 +48,11 @@ def test_flagtree_image_is_pinned_and_replaces_stock_triton() -> None:
     dockerfile = (LANE / "Dockerfile").read_text(encoding="utf-8")
 
     assert "vllm-openai@sha256:" in dockerfile
-    assert "ARG FLAGTREE_VERSION=0.7.0" in dockerfile
+    assert "ARG FLAGTREE_VERSION=0.8.0+tileir3.6" in dockerfile
+    assert "flagos-pypi-hosted/simple" in dockerfile
+    assert dockerfile.index('cp -L "$nvidia/bin/ptxas"') < dockerfile.index(
+        "pip uninstall -y triton"
+    )
     assert dockerfile.index("pip uninstall -y triton") < dockerfile.index(
         '"flagtree==${FLAGTREE_VERSION}"'
     )

@@ -59,6 +59,23 @@ def test_random_workload_seed_is_reproducible(monkeypatch: pytest.MonkeyPatch) -
     assert MODULE._workload_id(seeded) != MODULE._workload_id(default)
 
 
+@pytest.mark.parametrize(
+    "family, gates", [("random-h", ["h"]), ("random-x-ry", ["x", "ry"])]
+)
+def test_preparation_preserves_random_suffix(family, gates):
+    def instructions(name):
+        return (
+            MODULE.build_workload(9, 3, torch.device("cpu"), family=name, seed=29)
+            .to_ir()
+            .instructions
+        )
+
+    program = instructions(family)
+    stop = 9 * len(gates)
+    assert [g.name for g in program[:stop]] == gates * 9
+    assert program[stop:] == instructions("random")[9:]
+
+
 def test_contract_accepts_complete_development_payload():
     assert MODULE.validate_payload(_payload()) == ()
 
@@ -384,3 +401,14 @@ def test_cache_snapshot_counts_distinct_cubins_only(tmp_path):
         tmp_path / "first/control.cubin",
         tmp_path / "second/control.cubin",
     }
+
+
+@pytest.mark.parametrize("world", [4, 8])
+@pytest.mark.parametrize("depth,expected", [(7, False), (20, True), (80, True)])
+def test_transport_preflight_separates_local_and_remote_work(world, depth, expected):
+    from flagquantum.runtime.executors.statevector.sharding.communication.socket_policy import (
+        _requires_exchange,
+    )
+
+    circuit = MODULE.build_workload(26, depth, torch.device("cpu"), family="random")
+    assert _requires_exchange(circuit.to_ir(), world.bit_length() - 1) is expected

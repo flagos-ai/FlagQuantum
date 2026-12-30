@@ -377,6 +377,10 @@ class FermionOperator:
     def __rmul__(self, other: object) -> "FermionOperator":
         return self * other
 
+    def dag(self) -> "FermionOperator":
+        """Return the Hermitian conjugate."""
+        return self.dagger()
+
     def dagger(self) -> "FermionOperator":
         """Return the adjoint, which reverses the order of every monomial."""
 

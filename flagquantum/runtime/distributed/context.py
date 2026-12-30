@@ -8,6 +8,7 @@ import os
 import socket
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any
 
@@ -24,6 +25,7 @@ from .flagos_runtime import activate_flagos_device, is_flagos_request
 from .identity import DistributedIdentity, build_distributed_identity
 from .scope_state import (
     _bind_active_distributed_context,
+    _require_new_group_admissible,
     _reset_active_distributed_context,
     active_distributed_context,
 )
@@ -470,6 +472,44 @@ def _context_matches_active_scope(
     return active
 
 
+# A child transport must survive the forward call for autograd and must
+# be destroyed before its parent. Reuse it across solves in this scope.
+_PREFIX_GROUPS: ContextVar[dict[int, Any] | None] = ContextVar(
+    "prefix_groups", default=None
+)
+
+
+@contextmanager
+def _prefix_group_lifetime() -> Iterator[None]:
+    groups: dict[int, Any] = {}
+    token = _PREFIX_GROUPS.set(groups)
+    try:
+        yield
+    finally:
+        _PREFIX_GROUPS.reset(token)
+        for group in reversed(groups.values()):
+            if group != dist.GroupMember.NON_GROUP_MEMBER and dist.is_initialized():
+                dist.destroy_process_group(group)
+
+
+def _prefix_group(context: TorchDistributedContext, size: int) -> Any:
+    """Collectively obtain the first size ranks of a full-world scope."""
+    groups = _PREFIX_GROUPS.get()
+    if (
+        groups is None
+        or active_distributed_context() is not context
+        or not 1 < size < context.world_size
+    ):
+        raise RuntimeError("invalid distributed prefix group request")
+    _require_new_group_admissible("prefix group")
+    if size not in groups:
+        parent = context.process_group
+        assert parent is not None
+        ranks = [dist.get_global_rank(parent, i) for i in range(size)]
+        groups[size] = dist.new_group(ranks=ranks, backend=context.backend)
+    return groups[size]
+
+
 def _destroy_scope_groups(
     *,
     owned_group: Any | None,
@@ -685,7 +725,8 @@ def distributed(
         )
         token = _bind_active_distributed_context(context)
         try:
-            yield context
+            with _prefix_group_lifetime():
+                yield context
         except BaseException:
             _reset_active_distributed_context(token)
             try:

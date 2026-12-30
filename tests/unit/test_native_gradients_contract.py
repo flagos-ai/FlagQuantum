@@ -249,7 +249,7 @@ def test_the_two_refusals_are_the_two_words_a_caller_would_try() -> None:
     assert refusals["adjoint"]["exception"] == "CapabilityError"
     assert refusals["statevector_adjoint"]["exception"] == "ValidationError"
     assert refusals["adjoint"]["message"] != refusals["statevector_adjoint"]["message"]
-    assert "no standalone adjoint gradient" in refusals["adjoint"]["message"]
+    assert "requires a Circuit and an Observable" in refusals["adjoint"]["message"]
     assert "unknown gradient method" in refusals["statevector_adjoint"]["message"]
 
 

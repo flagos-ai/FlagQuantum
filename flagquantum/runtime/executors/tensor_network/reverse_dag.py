@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Mapping
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 import torch
@@ -46,6 +46,12 @@ class DistributedTNReverseDAG:
 
     def validate(self, forward: DistributedTNContractionDAG) -> None:
         forward.validate()
+        self._validate_records(forward)
+        if self.identity != _reverse_identity(self._payload()):
+            raise ValueError("reverse TN DAG identity does not match its contents")
+
+    def _validate_records(self, forward: DistributedTNContractionDAG) -> None:
+        """Check the reverse schedule against an already validated forward DAG."""
         if self.version != TN_REVERSE_DAG_VERSION:
             raise ValueError("unsupported distributed TN reverse DAG version")
         if self.forward_dag_identity != forward.identity:
@@ -60,14 +66,12 @@ class DistributedTNReverseDAG:
                 raise ValueError("reverse TN DAG sequence is not contiguous")
             if record.forward_operation_id != operation.operation_id:
                 raise ValueError("reverse TN DAG order does not invert the forward DAG")
-        if self.identity != _reverse_identity(self._payload()):
-            raise ValueError("reverse TN DAG identity does not match its contents")
 
     def _payload(self) -> dict[str, Any]:
         return {
             "version": self.version,
             "forward_dag_identity": self.forward_dag_identity,
-            "records": tuple(asdict(record) for record in self.records),
+            "records": tuple(vars(record).copy() for record in self.records),
             "checkpoint_value_ids": self.checkpoint_value_ids,
         }
 
@@ -106,6 +110,13 @@ def plan_explicit_tn_reverse_dag(
     """Build the deterministic inverse schedule for a forward contraction DAG."""
 
     forward.validate()
+    return _plan_validated_reverse(forward)
+
+
+def _plan_validated_reverse(
+    forward: DistributedTNContractionDAG,
+) -> DistributedTNReverseDAG:
+    """Invert a forward DAG validated by the caller in this planning step."""
     values = {value.value_id: value for value in forward.values}
     records = tuple(
         DistributedTNReverseRecord(
@@ -125,21 +136,15 @@ def plan_explicit_tn_reverse_dag(
         for value in forward.values
         if value.value_id != forward.output_value_id
     )
-    payload = {
-        "version": TN_REVERSE_DAG_VERSION,
-        "forward_dag_identity": forward.identity,
-        "records": tuple(asdict(record) for record in records),
-        "checkpoint_value_ids": checkpoints,
-    }
     reverse = DistributedTNReverseDAG(
-        identity=_reverse_identity(payload),
+        identity="",
         records=records,
         checkpoint_value_ids=checkpoints,
         version=TN_REVERSE_DAG_VERSION,
         forward_dag_identity=forward.identity,
     )
-    reverse.validate(forward)
-    return reverse
+    reverse._validate_records(forward)
+    return replace(reverse, identity=_reverse_identity(reverse._payload()))
 
 
 def execute_tn_forward_with_tape(
@@ -206,12 +211,36 @@ def _execute_validated_reverse(
     seed = torch.ones_like(output) if output_cotangent is None else output_cotangent
     if tuple(seed.shape) != tuple(output.shape):
         raise ValueError("explicit TN reverse output cotangent shape mismatch")
-    cotangents: dict[str, torch.Tensor] = {forward.output_value_id: seed}
-    executed = []
-    accumulated = 0
     retained_cotangents: dict[str, torch.Tensor] | None = (
         {} if retain_cotangent_tape else None
     )
+    input_cotangents, executed, accumulated = _propagate_cotangents(
+        forward, reverse, tape, seed, retained_cotangents
+    )
+    nonfinite = _count_nonfinite_tensors(input_cotangents.values())
+    if retained_cotangents is not None:
+        retained_cotangents.update(input_cotangents)
+    return DistributedTNReverseResult(
+        input_cotangents=input_cotangents,
+        reverse_dag_identity=reverse.identity,
+        executed_reverse_ids=tuple(executed),
+        accumulated_cotangent_count=accumulated,
+        nonfinite_cotangent_count=nonfinite,
+        cotangent_tape=retained_cotangents,
+    )
+
+
+def _propagate_cotangents(
+    forward: DistributedTNContractionDAG,
+    reverse: DistributedTNReverseDAG,
+    tape: Mapping[str, torch.Tensor],
+    seed: torch.Tensor,
+    retained_cotangents: dict[str, torch.Tensor] | None = None,
+) -> tuple[dict[str, torch.Tensor], list[str], int]:
+    """Run the validated tensor operations without host scalar reads."""
+    cotangents: dict[str, torch.Tensor] = {forward.output_value_id: seed}
+    executed = []
+    accumulated = 0
     for record in reverse.records:
         output_cot = cotangents.pop(record.output_value_id, None)
         if output_cot is None:
@@ -238,17 +267,7 @@ def _execute_validated_reverse(
         for value_id in input_ids
         if value_id in cotangents
     }
-    nonfinite = _count_nonfinite_tensors(input_cotangents.values())
-    if retained_cotangents is not None:
-        retained_cotangents.update(input_cotangents)
-    return DistributedTNReverseResult(
-        input_cotangents=input_cotangents,
-        reverse_dag_identity=reverse.identity,
-        executed_reverse_ids=tuple(executed),
-        accumulated_cotangent_count=accumulated,
-        nonfinite_cotangent_count=nonfinite,
-        cotangent_tape=retained_cotangents,
-    )
+    return input_cotangents, executed, accumulated
 
 
 def _accumulate_cotangent(

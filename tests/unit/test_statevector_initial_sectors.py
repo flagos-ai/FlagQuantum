@@ -16,7 +16,7 @@ from flagquantum.simulation.statevector.operations import _instruction_matrix
 pytestmark = pytest.mark.unit
 
 
-def _sweep(width, order, n=12, *, bits=3):
+def _sweep(width, order, n=12, *, bits=3, prefix_length=None):
     gates = [Instruction("ry", (i,), {"theta": (i + 1) * 0.27}) for i in range(width)]
     for i in range(width):
         gates.extend(
@@ -26,6 +26,8 @@ def _sweep(width, order, n=12, *, bits=3):
                 Instruction("rx", (i,), {"theta": 0.7}),
             ]
         )
+    if prefix_length is not None:
+        gates = list(itertools.islice(itertools.cycle(gates), prefix_length))
     stop = len(gates)
     swaps = [
         StatevectorLayoutSwap(stop, a, b, a, b) for b, a in enumerate(order, n - bits)
@@ -183,7 +185,11 @@ def test_local_projection_guard(monkeypatch):
     for gate in (
         Instruction("cry", (0, 17), {"theta": 0.2}),
         Instruction("ry", (1,), {"theta": torch.tensor(0.3)}),
-        Instruction("x", (0,)),
+        Instruction("h", (0,), {"theta": 0.2}),
+        Instruction("rzz", (0, 1), {"theta": 9.0}),
+        Instruction("swap", (0, 1), metadata={"tag": "custom"}),
+        Instruction("x", (0,), matrix=torch.eye(2)),
+        Instruction("ccx", (0, 1, 2)),
     ):
         sweep.ir.instructions = (gate, *tail)
         assert local_projection(sweep) is None
@@ -229,16 +235,40 @@ def test_replicate_on_cache_miss(monkeypatch, rank):
     replay.run_steps(sweep)
 
 
-def test_projection_replay_matches_complete_circuit():
+@pytest.mark.parametrize("stop,extended", [(36, False), (512, False), (36, True)])
+def test_projection_replay_matches_complete_circuit(stop, extended):
+    from dataclasses import replace
+
+    from flagquantum.core.operators.schema import OPERATOR_SCHEMAS
     from flagquantum.runtime.executors.statevector.sharding.execution import replay
     from flagquantum.runtime.executors.statevector.sharding.execution.prefix import (
         local_projection,
     )
 
-    sweep = _sweep(9, [2, 0, 1])
-    (stop,) = sweep.swaps_before
+    sweep = _sweep(9, [2, 0, 1], prefix_length=stop)
     gates = list(sweep.ir.instructions)
     gates[10] = Instruction("cry", (0, 5), {"theta": -1.13})
+    if extended:
+        # Cover every supported arity, including multi-angle gates, on
+        # both the retained axes and the axes that become rank bits.
+        prefix = [
+            Instruction(
+                schema.opcode,
+                ((i % 3), 7)[: schema.arity],
+                {name: 0.25 * (j + 1) for j, name in enumerate(schema.parameters)},
+            )
+            for i, schema in enumerate(OPERATOR_SCHEMAS.values())
+            if schema.unitary and schema.arity in (1, 2)
+        ]
+        gates[:0] = prefix
+        stop += len(prefix)
+
+        sweep.swaps_before = {
+            stop: [
+                replace(s, before_instruction=stop)
+                for s in next(iter(sweep.swaps_before.values()))
+            ]
+        }
     gates[stop] = Instruction("cx", (9, 11))
     sweep.ir.instructions = tuple(gates)
     sweep.local_projection = local_projection(sweep)
@@ -307,7 +337,10 @@ def test_projection_replay_matches_complete_circuit():
         (3, [(7, 10), (0, 11), (2, 9)]),
     ],
 )
-def test_first_projection_matches_dense_permutation_with_a_later_swap(pairs, bits):
+@pytest.mark.parametrize("stop", [36, 512])
+def test_first_projection_matches_dense_permutation_with_a_later_swap(
+    pairs, bits, stop
+):
     from flagquantum.runtime.executors.statevector.forward_sweep import (
         _ShardedForwardSweep,
     )
@@ -318,8 +351,7 @@ def test_first_projection_matches_dense_permutation_with_a_later_swap(pairs, bit
         local_projection,
     )
 
-    sweep = _sweep(9, range(bits), n=9 + bits, bits=bits)
-    (stop,) = sweep.swaps_before
+    sweep = _sweep(9, range(bits), n=9 + bits, bits=bits, prefix_length=stop)
     sweep.ir.instructions += (Instruction("cx", (4, 5)),)
     # Put the later boundary first in the dictionary.
     later = StatevectorLayoutSwap(stop + 1, 5, 9, 5, 9)
@@ -528,6 +560,29 @@ def test_four_rank_projection_matches_dense_state(order):
     assert initial_sectors(sweep) is None
 
 
+@pytest.mark.parametrize("bits", [2, 3])
+@pytest.mark.parametrize("stop", [256, 257, 512, 513])
+def test_two_host_projection_cost_and_dense_initialization_limits(bits, stop):
+    from flagquantum.runtime.executors.statevector.sharding.communication.topology import (
+        _projection_cost,
+    )
+    from flagquantum.runtime.executors.statevector.sharding.execution.prefix import (
+        local_projection,
+    )
+    from flagquantum.runtime.executors.statevector.sharding.planning.cost import (
+        ShardCost,
+    )
+
+    sweep = _sweep(3, range(bits), n=9 + bits, bits=bits, prefix_length=stop)
+    swaps = sweep.swaps_before[stop]
+    model = ShardCost.for_topology(
+        9, world_size=sweep.world_size, local_world_size=sweep.local_world_size
+    )
+    assert (_projection_cost(sweep.ir, swaps, model) is not None) == (stop <= 512)
+    assert (local_projection(sweep) is not None) == (stop <= 512)
+    assert (initial_sectors(sweep) is not None) == (stop <= 256)
+
+
 @pytest.mark.parametrize("bits", [1, 2, 3])
 @pytest.mark.parametrize("stop", [1, 256, 257, 512, 513])
 def test_single_host_projection_requires_full_leading_boundary(bits, stop, monkeypatch):
@@ -569,7 +624,7 @@ def test_single_host_projection_requires_full_leading_boundary(bits, stop, monke
     assert local_projection(sweep) is None
     sweep.ir.instructions = gates + (Instruction("cx", (0, 1)),)
     sweep.local_world_size //= 2
-    assert (local_projection(sweep) is not None) == (bits > 1 and stop <= 256)
+    assert (local_projection(sweep) is not None) == (bits > 1 and stop <= 512)
     sweep.local_world_size = sweep.world_size
     monkeypatch.setenv("FQ_STATEVECTOR_INTER_NODE_KET_CHECKPOINTS", "all")
     assert local_projection(sweep) is None
@@ -700,6 +755,19 @@ def test_two_host_four_rank_default_admits_literal_layout(monkeypatch):
     assert not automatic()
 
 
+# CZ and RZZ operands and CRY controls may move within a run.
+# Each target still separates its preceding and following runs.
+def _ordered_runs(gates, qubit):
+    runs = [[]]
+    for name, qubits, params in gates:
+        entry = (name, qubits, tuple(sorted(params.items())))
+        if name in ("cz", "rzz") or (name == "cry" and qubits[0] == qubit):
+            runs[-1].append(entry)
+        else:
+            runs.extend([[entry], []])
+    return [sorted(run) for run in runs]
+
+
 @pytest.mark.parametrize(
     "n, depth, seed, crossings, bits",
     [
@@ -719,8 +787,9 @@ def test_two_host_four_rank_default_admits_literal_layout(monkeypatch):
         (30, 46, 29, 4, 3),
     ],
 )
+@pytest.mark.parametrize("strict", [True, False])
 def test_host_residency_reduces_crossings_and_preserves_dependencies(
-    monkeypatch, n, depth, seed, crossings, bits
+    monkeypatch, n, depth, seed, crossings, bits, strict
 ):
     from flagquantum.runtime.executors.statevector.sharding.execution.prefix import (
         local_projection,
@@ -733,6 +802,15 @@ def test_host_residency_reduces_crossings_and_preserves_dependencies(
 
     monkeypatch.delenv("FQ_STATEVECTOR_RANK_COSTS", raising=False)
     monkeypatch.delenv("FQ_STATEVECTOR_INTER_NODE_KET_CHECKPOINTS", raising=False)
+    # Exercise the strict search independently of the commuting fallback.
+    from flagquantum.runtime.executors.statevector.sharding.planning import multirank
+
+    if strict:
+        monkeypatch.setattr(multirank._Dependencies, "commuting", None)
+    tightened = not strict and (n, depth, seed, bits) == (30, 46, 29, 3)
+    if tightened:
+        crossings = 3
+    monkeypatch.setattr(multirank, "_placements", SimpleNamespace())
     original = _random_program(n, depth, seed)
     world = 1 << bits
     graph = _dependencies(original, bits, cross_node=True)
@@ -766,18 +844,128 @@ def test_host_residency_reduces_crossings_and_preserves_dependencies(
             )
             == crossings
         )
-        for q in range(n):
-            expected = [
-                (g.name, tuple(order[w] for w in g.wires), g.params)
-                for g in original.instructions
-                if q in g.wires
-            ]
-            actual = [
-                (g.name, g.wires, g.params)
-                for g in program.instructions
-                if order[q] in g.wires
-            ]
+        _check_wire_order(original, program, order, commuting=tightened)
+
+
+def _check_wire_order(original, program, order, *, commuting):
+    for q in range(original.n_wires):
+        expected = [
+            (g.name, tuple(order[w] for w in g.wires), g.params)
+            for g in original.instructions
+            if q in g.wires
+        ]
+        actual = [
+            (g.name, g.wires, g.params)
+            for g in program.instructions
+            if order[q] in g.wires
+        ]
+        if commuting:
+            assert _ordered_runs(actual, order[q]) == _ordered_runs(expected, order[q])
+        else:
             assert actual == expected
+
+
+@pytest.mark.parametrize("bits", [2, 3])
+@pytest.mark.parametrize("n,depth,expected", [(26, 88, 7), (26, 96, 8), (28, 80, 6)])
+def test_long_host_residency_preserves_local_progress(
+    monkeypatch, bits, n, depth, expected
+):
+    from flagquantum.runtime.executors.statevector.sharding.communication.topology import (
+        link_times,
+        place,
+    )
+    from flagquantum.runtime.executors.statevector.sharding.planning import multirank
+
+    monkeypatch.delenv("FQ_STATEVECTOR_RANK_COSTS", raising=False)
+    monkeypatch.delenv("FQ_STATEVECTOR_INTER_NODE_KET_CHECKPOINTS", raising=False)
+    monkeypatch.setattr(multirank, "_placements", SimpleNamespace())
+    ir = _random_program(n, depth)
+    world = 1 << bits
+    model = multirank.ShardCost.for_topology(
+        n - bits, world_size=world, local_world_size=world // 2
+    )
+
+    def plan():
+        return multirank.multi_layout(
+            ir, world, merge=True, local_world_size=world // 2
+        )
+
+    candidate = plan()
+    key, (program, order, layout) = place(candidate, model, link_times(model, bits))
+    assert key[0] == expected * (model.shard_bytes // 2)
+    changes = {s.before_instruction for s in layout.swaps}
+    # Several local changes can share a single host placement. The
+    # previous twelve-boundary cap discarded these complete schedules.
+    assert 12 < len(changes) <= multirank._MAX_HOST_STEPS
+    assert len(layout.swaps) <= len(
+        multirank.plan_persistent_statevector_layout(ir, world_size=world).swaps
+    )
+    assert plan() == candidate
+    _check_wire_order(ir, program, order, commuting=True)
+
+
+@pytest.mark.parametrize("bits", [2, 3])
+def test_projected_ring_removes_last_host_exchange(monkeypatch, bits):
+    import random
+
+    import flagquantum as fq
+    from flagquantum.runtime.executors.statevector.sharding.communication.topology import (
+        link_times,
+        place,
+    )
+    from flagquantum.runtime.executors.statevector.sharding.execution.prefix import (
+        local_projection,
+    )
+    from flagquantum.runtime.executors.statevector.sharding.planning import multirank
+
+    monkeypatch.delenv("FQ_STATEVECTOR_RANK_COSTS", raising=False)
+    monkeypatch.delenv("FQ_STATEVECTOR_INTER_NODE_KET_CHECKPOINTS", raising=False)
+    n = 14
+    world = 1 << bits
+    rng = random.Random(2)
+    circuit = fq.Circuit(n, dtype=torch.complex64, device="cpu")
+    for q in range(n):
+        circuit.h(q)
+    for _ in range(3):
+        ring = list(range(n))
+        rng.shuffle(ring)
+        for i, q in enumerate(ring):
+            circuit.rzz(q, ring[i - 1], 0.7)
+        for q in range(n):
+            circuit.rx(q, 0.3)
+    ir = circuit.to_ir()
+    model = multirank.ShardCost.for_topology(
+        n - bits, world_size=world, local_world_size=world // 2
+    )
+
+    def plan():
+        monkeypatch.setattr(multirank, "_placements", SimpleNamespace())
+        candidate = multirank.multi_layout(
+            ir, world, merge=True, local_world_size=world // 2
+        )
+        return place(candidate, model, link_times(model, bits))
+
+    with monkeypatch.context() as patch:
+        patch.setattr(multirank, "_host_candidates", lambda *args: ())
+        assert plan()[0][0] == model.shard_bytes // 2
+    key, (program, order, layout) = plan()
+    assert key[0] == 0 and key[3] > 0
+    groups = {
+        i: list(g)
+        for i, g in itertools.groupby(layout.swaps, lambda s: s.before_instruction)
+    }
+    sweep = SimpleNamespace(
+        ir=program,
+        world_size=world,
+        local_world_size=world // 2,
+        forward_only=True,
+        dtype=torch.complex64,
+        swaps_before=groups,
+    )
+    projection = local_projection(sweep)
+    assert projection is not None and not projection.only_boundary
+    # Only the two diagonal edges incident to a wire may commute between mixers.
+    _check_wire_order(ir, program, order, commuting=True)
 
 
 @pytest.mark.parametrize("bits", [2, 3])
@@ -787,12 +975,18 @@ def test_host_floor_skips_only_losing_routes(monkeypatch, bits):
     monkeypatch.delenv("FQ_STATEVECTOR_RANK_COSTS", raising=False)
     monkeypatch.delenv("FQ_STATEVECTOR_INTER_NODE_KET_CHECKPOINTS", raising=False)
     ir = _random_program(30, 46, 47)
-    emit = multirank._emit
-    emitted = []
+    schedule = multirank._scheduled
+    remap = multirank._remap
+    scheduled = []
+    remapped = []
 
-    def count(*args):
-        emitted.append(1)
-        return emit(*args)
+    def count_schedule(*args):
+        scheduled.append(1)
+        return schedule(*args)
+
+    def count_remap(*args):
+        remapped.append(1)
+        return remap(*args)
 
     def plan():
         monkeypatch.setattr(multirank, "_placements", SimpleNamespace())
@@ -800,13 +994,55 @@ def test_host_floor_skips_only_losing_routes(monkeypatch, bits):
             ir, 1 << bits, merge=True, local_world_size=1 << (bits - 1)
         )
 
-    monkeypatch.setattr(multirank, "_emit", count)
+    monkeypatch.setattr(multirank, "_scheduled", count_schedule)
+    monkeypatch.setattr(multirank, "_remap", count_remap)
     result = plan()
-    pruned = len(emitted)
-    emitted.clear()
+    pruned = len(scheduled)
+    scheduled.clear()
+    remapped.clear()
     monkeypatch.setattr(multirank, "_host_floor", lambda *args: 0)
     assert plan() == result
-    assert pruned < len(emitted)
+    assert pruned < len(scheduled)
+    # Only the baseline and a winning alternative need physical gates.
+    assert len(remapped) <= 2
+
+
+def test_host_seed_mask_matches_per_wire_blockers() -> None:
+    from flagquantum.runtime.executors.statevector.sharding.planning.multirank import (
+        _dependencies,
+        _last_blockers,
+    )
+
+    graph = _dependencies(_random_program(26, 50, 777), 3, cross_node=True)
+    last = _last_blockers(graph.blocking_uses)
+    assert last
+    for cone in graph.cones:
+        assert (cone & last == last) == all(cone & uses for uses in graph.blocking_uses)
+    # A final two-target gate can be the last blocker of both wires.
+    assert _last_blockers([0b101, 0b110, 0b010]) == 0b110
+    # A wire with only controls or diagonals is always available.
+    assert _last_blockers([0b101, 0, 0b010]) == 0
+
+
+@pytest.mark.parametrize("depth", [0, 32])
+def test_host_crossing_masks_match_unpruned_suffixes(depth) -> None:
+    from flagquantum.runtime.executors.statevector.sharding.planning.multirank import (
+        _can_reduce_crossings,
+        _dependencies,
+    )
+
+    # At depth zero all 18 independent rotations block the first step.
+    # Their cones are incomparable, beyond the old 16-entry frontier.
+    graph = _dependencies(_random_program(18, depth), 2, cross_node=True)
+    full = (1 << len(graph.cones)) - 1
+    roots = [graph.blocked(w, full) for w in range(18)]
+    for initial in ({full}, {roots[0] | roots[1]}, set(roots)):
+        tails = initial
+        for steps in range(1, 7):
+            tails = {graph.blocked(w, tail) for tail in tails for w in range(18)}
+            assert _can_reduce_crossings(graph, initial, steps) == (0 in tails)
+    assert not _can_reduce_crossings(graph, set(), 2)
+    assert not _can_reduce_crossings(graph, {full}, 0)
 
 
 def test_host_search_rejects_unreachable_crossing_budget() -> None:
@@ -831,14 +1067,16 @@ def test_host_lookahead_is_a_fallback(monkeypatch, depth, expected):
     calls = []
 
     def track(*args, **kwargs):
-        calls.append(kwargs.get("lookahead", False))
+        calls.append((kwargs.get("lookahead", False), kwargs["crossings"]))
         yield from original(*args, **kwargs)
 
     monkeypatch.setattr(multirank, "_host_routes", track)
     multirank.multi_layout(
         _random_program(28, depth, 618), 8, merge=True, local_world_size=4
     )
-    assert calls == ([False, True] if expected else [False])
+    assert calls == (
+        [(False, 4), (True, 4), (True, 3)] if expected else [(False, 4), (True, 3)]
+    )
 
 
 def test_search_remaps_follow_source_index_and_destination():
@@ -849,13 +1087,12 @@ def test_search_remaps_follow_source_index_and_destination():
 
     ir = _random_program(6, 1)
     original = ir.instructions
-    previous = list(original)
     # Emit the second rotation before the first. The two have different angles.
     mask = (1 << len(original)) - 1
     path = [_State((), mask ^ 2), _State((), 0)]
 
     def emit(order):
-        return _emit(ir, path, (order, None), previous)[0].instructions
+        return _emit(ir, path, (order, None))[0].instructions
 
     order = (1, 0, 2, 3, 4, 5)
     first = emit(order)
@@ -871,3 +1108,75 @@ def test_search_remaps_follow_source_index_and_destination():
     restored = emit(tuple(range(6)))
     assert restored == (original[1], original[0], *original[2:])
     assert first == _emit(ir, path, (order, None))[0].instructions
+
+
+@pytest.mark.parametrize("bits", [2, 3, 4])
+@pytest.mark.parametrize("depth", [2, 12, 32])
+def test_grouped_search_skips_only_equivalent_budgets(bits, depth):
+    from flagquantum.runtime.executors.statevector.sharding.planning import multirank
+
+    ir = _random_program(16, depth)
+    graph = multirank._dependencies(ir, bits, cross_node=True)
+    limit = 8 * bits
+    budget = bits
+    visited = 0
+    while budget <= limit:
+        route, following = multirank._grouped_search(graph, budget)
+        stop = limit + 1 if following is None else min(following, limit + 1)
+        assert budget < stop
+        for skipped in range(budget + 1, stop):
+            assert multirank._grouped_search(graph, skipped)[0] == route
+        budget = stop
+        visited += 1
+    assert visited < limit - bits + 1
+
+
+def test_host_cone_summary_matches_per_qubit_blockers():
+    from flagquantum.runtime.executors.statevector.sharding.planning import multirank
+
+    ir = _random_program(16, 18)
+    strict = multirank._dependencies(ir, 3, cross_node=True)
+    relaxed = strict.commuting
+    assert relaxed is not None
+    for graph in (strict, relaxed):
+        last = graph.last_blockers
+        for cone in graph.cones:
+            assert bool(last and cone & last == last) == all(
+                cone & uses for uses in graph.blocking_uses
+            )
+        masks = graph.crossing_masks
+        assert masks and masks[0] == last
+        assert graph.crossing_masks is masks
+        assert multirank._can_reduce_crossings(graph, {0}, 0)
+    assert strict.crossing_masks is not relaxed.crossing_masks
+
+
+@pytest.mark.parametrize("world", [4, 8])
+def test_cached_host_schedule_keeps_rank_slots_and_rebinds_angles(monkeypatch, world):
+    from dataclasses import replace
+
+    from flagquantum.runtime.executors.statevector.sharding.communication import (
+        topology,
+    )
+    from flagquantum.runtime.executors.statevector.sharding.planning import multirank
+
+    monkeypatch.delenv("FQ_STATEVECTOR_RANK_COSTS", raising=False)
+    monkeypatch.setenv("FQ_STATEVECTOR_FUSION_CUTS", "1")
+    monkeypatch.setattr(multirank, "_placements", SimpleNamespace())
+    ir = _random_program(26, 20)
+    gate = replace(ir.instructions[0], params={"theta": 0.123})
+    updated = replace(ir, instructions=(gate, *ir.instructions[1:]))
+
+    def plan(program):
+        return multirank.multi_layout(
+            program, world, merge=True, local_world_size=world // 2
+        )
+
+    expected = plan(updated)
+    monkeypatch.setattr(multirank, "_placements", SimpleNamespace())
+    original = plan(ir)
+    assert original[0].instructions != expected[0].instructions
+    monkeypatch.setattr(
+        topology, "rank_placement", lambda *a, **kw: pytest.fail("repeated placement")
+    )
+    assert plan(updated) == expected

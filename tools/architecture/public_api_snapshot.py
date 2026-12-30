@@ -200,6 +200,8 @@ def render(payload: dict[str, object]) -> str:
 
 
 def validate() -> tuple[str, ...]:
+    import flagquantum as fq
+
     baseline = json.loads(BASELINE.read_text(encoding="utf-8"))
     options_contract = json.loads(
         EXECUTION_OPTIONS_CONTRACT.read_text(encoding="utf-8")
@@ -237,6 +239,54 @@ def validate() -> tuple[str, ...]:
     assert isinstance(names, list)
     historical_exports = baseline["exports"]
     assert isinstance(historical_exports, dict)
+    # Compare the additive register signature and every retained keyword
+    # against their own contracts. Keep the historical release file immutable.
+    registers = json.loads(
+        (ROOT / "contracts/register-circuit-v1-candidate.json").read_text()
+    )
+    if registers["root_additions"] != ["Register"] or "Register" not in names:
+        return ("The register circuit contract requires fq.Register",)
+    historical_exports["Register"] = registers["Register"]
+    spins = json.loads(
+        (ROOT / "contracts/qudit-observables-v1-candidate.json").read_text()
+    )
+    if spins["root_additions"] != ["Sx", "Sy", "Sz"]:
+        return ("Unexpected spin observable exports",)
+    for amendment in (registers, spins):
+        if (
+            amendment.get("status") != "implementation_authorized"
+            or amendment.get("approval_record")
+            != "docs/api-changes/FQ-MIXED-CIRCUITS-20261228.md"
+            or not (ROOT / amendment["approval_record"]).is_file()
+        ):
+            return ("Missing register or spin observable approval",)
+    for name in spins["root_additions"]:
+        historical_exports[name] = {
+            "kind": "callable",
+            "qualified_name": spins["module"] + "." + name,
+            "signature": spins["signature"],
+        }
+    parameters = historical_exports["Circuit"]["constructor"]["parameters"]
+    if parameters[0]["name"] != "n_qubits":
+        return ("Unexpected historical Circuit constructor",)
+    parameters[:1] = registers["circuit_prefix"]
+    register_exports = json.loads(
+        (ROOT / "contracts/dynamics-registers-v1.json").read_text()
+    )
+    if set(register_exports) != {
+        "Register",
+        "Sx",
+        "Sy",
+        "Sz",
+        "Sm",
+        "Sp",
+        "boson",
+        "fermion",
+        "states",
+    } or not set(register_exports) <= set(names):
+        return ("Missing physical register exports",)
+    historical_exports.update(register_exports)
+    dynamics = json.loads((ROOT / "contracts/dynamics-dqme-v1.json").read_text())
     authorized_changes: set[str] = set()
     if (
         options_contract.get("implementation_authorized") is True
@@ -250,6 +300,7 @@ def validate() -> tuple[str, ...]:
                 if "." not in name
             ),
         }
+    authorized_changes.add(dynamics["root_addition"])
     if plan_contract.get("implementation_authorized") is True:
         authorized_changes.update(
             name
@@ -363,8 +414,6 @@ def validate() -> tuple[str, ...]:
     if observable_outputs_contract["rules"].get(
         "tensor_request_equality_by_object_identity"
     ):
-        import flagquantum as fq
-
         request_contract = observable_outputs_contract.get("output_request", {})
         if dataclass_record(fq.OutputRequest) != request_contract.get("dataclass"):
             errors.append("OutputRequest fields differ from approved proposal 080")
@@ -377,6 +426,9 @@ def validate() -> tuple[str, ...]:
     initial_state_contract = json.loads(INITIAL_STATE_CONTRACT.read_text())
     errors.extend(_validate_authorized_initial_state(initial_state_contract))
     errors.extend(_validate_authorized_runtime_inputs())
+    expected_signatures["plan"] = dynamics["plan"]
+    if list(fq.dynamics.__all__) != dynamics["exports"]:
+        errors.append("dynamics namespace differs from its public contract")
     expected_signatures["run"] = _initial_state_run_signature(
         expected_signatures["run"]
     )
@@ -489,7 +541,23 @@ def _initial_state_run_signature(signature: str) -> str:
         "name: 'str | None' = None)",
         "name: 'str | None' = None, initial_state: 'Tensor | None' = None)",
     )
-    return _runtime_inputs_run_signature(signature)
+    return _dynamics_run_signature(_runtime_inputs_run_signature(signature))
+
+
+def _dynamics_run_signature(signature: str) -> str:
+    """Layer DQME admission over the historical circuit input contracts."""
+    contract = json.loads((ROOT / "contracts/dynamics-dqme-v1.json").read_text())
+    signature = signature.replace(
+        "initial_state: 'Tensor | None'",
+        f"initial_state: '{contract['run_initial_state']}'",
+    ).replace(
+        ") -> 'ExecutionResult'", f", {contract['run_keywords']}) -> 'ExecutionResult'"
+    )
+    return signature.replace(
+        " | SynthesisProgram'", f" | SynthesisProgram | {contract['run_admission']}'"
+    ).replace(
+        "-> 'ExecutionResult'", f"-> 'ExecutionResult | {contract['run_result']}'"
+    )
 
 
 def _runtime_inputs_run_signature(signature: str) -> str:
@@ -550,7 +618,8 @@ def _validate_authorized_runtime_inputs() -> list[str]:
             "record": expected["authorization_record"],
         }
         or not (ROOT / expected["authorization_record"]).is_file()
-        or str(inspect.signature(fq.run, eval_str=False)) != expected["run_signature"]
+        or str(inspect.signature(fq.run, eval_str=False))
+        != _dynamics_run_signature(expected["run_signature"])
     ):
         return [
             "runtime-input API differs from its explicitly approved additive contract"
@@ -617,7 +686,7 @@ def _validate_authorized_initial_state(contract: dict[str, Any]) -> list[str]:
         proposal["public_api"]["current_run_signature"] != historical_signature
         or proposal["public_api"]["proposed_run_signature"] != expected_signature
         or str(inspect.signature(fq.run, eval_str=False))
-        != _runtime_inputs_run_signature(expected_signature)
+        != _dynamics_run_signature(_runtime_inputs_run_signature(expected_signature))
     ):
         errors.append("fq.run differs from the approved initial_state keyword addition")
     return errors

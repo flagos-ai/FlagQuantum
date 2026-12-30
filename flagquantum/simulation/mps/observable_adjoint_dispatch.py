@@ -47,8 +47,8 @@ def _mps_observable_adjoint_kernel_implementation(
     """Return the authorized launcher record for an eligible request."""
 
     if (
-        not _mps_observable_adjoint_dispatch_enabled()
-        or not hermitian
+        not hermitian
+        or weights.dtype != torch.float32
         or tensor.ndim != 4
         or left_environment.ndim != 3
         or right_environment.ndim != 3
@@ -59,25 +59,23 @@ def _mps_observable_adjoint_kernel_implementation(
     batch, left_dim, physical_dim, right_dim = tensor.shape
     if (
         physical_dim != 2
+        or batch <= 0
+        or not 0 < left_dim <= _MAX_BOND
+        or not 0 < right_dim <= _MAX_BOND
+        or batch * (left_dim * 2 * right_dim) ** 2 > _MAX_CONTRACTION_WORK
+        or not _mps_observable_adjoint_dispatch_enabled()
         or left_environment.shape != (batch, left_dim, left_dim)
         or right_environment.shape != (batch, right_dim, right_dim)
         or operator.shape != (2, 2)
         or weights.shape != (batch,)
     ):
         return None
-    contraction_elements = left_dim * 2 * right_dim
-    contraction_work = batch * contraction_elements * contraction_elements
     complex_inputs = (tensor, left_environment, right_environment, operator)
     inputs = (*complex_inputs, weights)
     if not (
         all(item.device == tensor.device for item in inputs)
-        and weights.dtype == torch.float32
         and all(item.is_contiguous() for item in inputs)
         and all(not item.is_conj() and not item.is_neg() for item in inputs)
-        and batch > 0
-        and 0 < left_dim <= _MAX_BOND
-        and 0 < right_dim <= _MAX_BOND
-        and contraction_work <= _MAX_CONTRACTION_WORK
     ):
         return None
     return _find_cataloged_operand_kernel(

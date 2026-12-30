@@ -483,6 +483,15 @@ def apply_ry_bucket(
                 _STATS.triton_one_site_bucket_calls += 1
                 _log_triton_catalog_route(kind="ry")
                 return cataloged
+    if (
+        not compiled
+        and tensors.device.type in {"cpu", "cuda"}
+        and tensors.dtype in {torch.complex64, torch.complex128}
+        and matrices.dtype == tensors.dtype
+    ):
+        # Contract the physical index once. Splitting into real channels
+        # would record four contractions and their pullbacks in eager mode.
+        return torch.einsum("kbpq,kblqr->kblpr", matrices, tensors).contiguous()
     real_tensors = torch.view_as_real(tensors)
     real_matrices = torch.view_as_real(matrices)
     real_inputs = (real_tensors, real_matrices)

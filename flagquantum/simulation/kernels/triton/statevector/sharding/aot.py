@@ -131,7 +131,7 @@ def launch(
         tensors,
         scalars,
         grid,
-        catalog.THREADS,
+        catalog._ARTIFACTS[kind][2],
         shared_bytes=catalog._FACTOR_SHARED[kind],
     )
     return True
@@ -665,7 +665,7 @@ def move_joint_sectors(
     if (
         state.device.type != "cuda"
         or width not in (2, 3)
-        or not 0 < count < 1 << width
+        or not 0 < count <= 1 << width
         or n.bit_count() != 1
         or n > 1 << 30
         or n >> width < 256

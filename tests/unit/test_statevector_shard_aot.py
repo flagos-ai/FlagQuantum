@@ -416,10 +416,12 @@ def test_offline_word_rebinds_state():
 @pytest.mark.triton
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
 @pytest.mark.parametrize("positions", [(8, 3), (9, 5, 2)])
-def test_joint_sector_pack_and_unpack(positions):
+@pytest.mark.parametrize("keep", [False, True])
+def test_joint_sector_pack_and_unpack(positions, keep):
     local = 11
     width = len(positions)
-    count = (1 << width) - 1
+    sectors = list(range(1, 1 << width)) + ([0] if keep else [])
+    count = len(sectors)
     device = torch.device("cuda:0")
     state = (
         torch.arange(1 << local, dtype=torch.int64, device=device)
@@ -428,7 +430,7 @@ def test_joint_sector_pack_and_unpack(positions):
     )
     if shard_aot.function(device, f"shard-sector-pack{width}") is None:
         pytest.skip("joint sector cubin unavailable")
-    patterns = sum(sector << (3 * (sector - 1)) for sector in range(1, count + 1))
+    patterns = sum(sector << (3 * i) for i, sector in enumerate(sectors))
     staging = torch.empty(
         count,
         (1 << local) >> width,
@@ -449,7 +451,7 @@ def test_joint_sector_pack_and_unpack(positions):
     for i, bit in enumerate(positions):
         mask |= ((indices >> bit) & 1) << i
     for slot in range(count):
-        expected[slot].copy_(state.flatten()[mask == slot + 1])
+        expected[slot].copy_(state.flatten()[mask == sectors[slot]])
     torch.testing.assert_close(staging, expected)
 
     result = torch.zeros_like(state)
@@ -462,7 +464,9 @@ def test_joint_sector_pack_and_unpack(positions):
         pack=False,
     )
     for slot in range(count):
-        torch.testing.assert_close(result.flatten()[mask == slot + 1], staging[slot])
+        torch.testing.assert_close(
+            result.flatten()[mask == sectors[slot]], staging[slot]
+        )
 
 
 @pytest.mark.parametrize("count", [4, 6])

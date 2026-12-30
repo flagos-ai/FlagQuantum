@@ -60,7 +60,11 @@ def test_gate_typing_stub_covers_the_complete_schema_surface() -> None:
 
 
 def test_gate_typing_does_not_change_runtime_method_ownership() -> None:
-    assert Circuit.__bases__ == (object,)
+    from flagquantum.runtime._register_circuit import _RegisterCircuit
+
+    assert Circuit.__bases__ == (_RegisterCircuit,)
+    assert _RegisterCircuit.__bases__ == (object,)
+    assert all(name not in _RegisterCircuit.__dict__ for name in ("h", "cx", "rx"))
     assert "h" not in DynamicCircuit.__dict__
     assert "cx" not in DynamicCircuit.__dict__
     assert "rx" not in DynamicCircuit.__dict__

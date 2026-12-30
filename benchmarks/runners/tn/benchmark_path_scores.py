@@ -12,6 +12,7 @@ from typing import Any
 import torch
 
 from benchmarks.runners.tn.device_search_budget import grid, measure
+from flagquantum.compute.local.pytorch import cuda_timing_event
 from flagquantum.simulation.tensor_network.device_search import (
     _bond_masks,
     _generate,
@@ -62,6 +63,7 @@ def main() -> None:
     if args.cuda:
         from benchmarks.runners.tn.circuit_path_execution import measure_circuits
         from benchmarks.runners.tn.slice_comparison import measure_slices
+        from benchmarks.runners.tn.training_pullback import measure_pullback
         from benchmarks.runners.tn.vqe_graph_training import measure_training
     if args.slices_only:
         if not args.cuda:
@@ -90,6 +92,7 @@ def main() -> None:
         reports.extend(measure_circuits())
         reports.append(measure_training())
         reports.extend(measure_slices(torch.device("cuda")))
+        reports.append(measure_pullback(torch.device("cuda")))
     print(json.dumps(reports, indent=2))
 
 
@@ -266,8 +269,8 @@ def _benchmark(args: argparse.Namespace, bits: int) -> dict[str, Any]:
                 raise RuntimeError(f"{name} scores differ from Python")
             samples = []
             for _ in range(args.repeats):
-                start = torch.cuda.Event(enable_timing=True)
-                end = torch.cuda.Event(enable_timing=True)
+                start = cuda_timing_event()
+                end = cuda_timing_event()
                 start.record()
                 fn(resident)
                 end.record()

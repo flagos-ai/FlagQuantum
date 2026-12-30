@@ -24,6 +24,7 @@ MpsSplitMethod = Literal[
     "qr",
     "svd",
     "exact_autograd",
+    "pauli_product",
     "identity_left_gauge",
     "identity_right_gauge",
 ]

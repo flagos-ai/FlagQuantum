@@ -48,7 +48,12 @@ def _slice_nodes(
     assignments: Mapping[int, int],
 ) -> tuple[_SliceNode, ...]:
     sliced_nodes: list[_SliceNode] = []
+    cuts = set(assignments)
     for node in nodes:
+        # Both node types are immutable. Most gates do not touch a cut.
+        if cuts.isdisjoint(node.labels):
+            sliced_nodes.append(node)
+            continue
         tensor = node.tensor
         labels = list(node.labels)
         for label, value in assignments.items():
@@ -221,6 +226,18 @@ def _pair_steps_from_dynamic_path(
 ) -> tuple[PairContractionStep, ...]:
     """Convert a dynamic pair-position path into stable FlagQuantum steps."""
 
+    return _pair_steps(nodes, output_labels, path, fixed_slots=False)
+
+
+def _pair_steps(
+    nodes: Sequence[_Node],
+    output_labels: Sequence[int],
+    path: Sequence[Sequence[int]],
+    *,
+    fixed_slots: bool,
+) -> tuple[PairContractionStep, ...]:
+    """Read either live positions or append-only tree slots in merge order."""
+    consumed = bytearray(len(nodes) + len(path)) if fixed_slots else None
     dims: dict[int, int] = {}
     counts: dict[int, int] = {}
     for node in nodes:
@@ -254,6 +271,10 @@ def _pair_steps_from_dynamic_path(
             and left_index != right_index
         ):
             raise ValueError("contraction path position is out of range")
+        if consumed is not None:
+            if consumed[left_index] or consumed[right_index]:
+                raise ValueError("contraction requires two live operands")
+            consumed[left_index] = consumed[right_index] = 1
         left_labels, left_name = active[left_index]
         right_labels, right_name = active[right_index]
         union_labels = tuple(dict.fromkeys(left_labels + right_labels))
@@ -297,15 +318,16 @@ def _pair_steps_from_dynamic_path(
             counts[label] -= 1
         for label in pair_outputs:
             counts[label] += 1
-        high, low = (
-            (left_index, right_index)
-            if left_index > right_index
-            else (right_index, left_index)
-        )
-        active.pop(high)
-        active.pop(low)
+        if consumed is None:
+            high, low = (
+                (left_index, right_index)
+                if left_index > right_index
+                else (right_index, left_index)
+            )
+            active.pop(high)
+            active.pop(low)
         active.append((pair_outputs, f"({left_name},{right_name})"))
-    if len(active) != 1:
+    if len(nodes) - len(steps) != 1:
         raise ValueError("contraction path did not reduce the network to one value")
     return tuple(steps)
 

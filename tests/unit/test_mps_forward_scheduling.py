@@ -412,7 +412,7 @@ def _configure_single_rank_forward(monkeypatch: pytest.MonkeyPatch) -> None:
         "canonicalize_rank_owned_mps",
         lambda *args, **kwargs: None,
     )
-    monkeypatch.setattr(forward, "global_mps_bond_dimensions", lambda _: ())
+    monkeypatch.setattr(forward, "_global_mps_layout", lambda _: ((), (0,)))
 
 
 def _dense_state_from_result(

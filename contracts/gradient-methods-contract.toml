@@ -15,10 +15,8 @@
 # the mode vocabulary from `flagquantum/runtime/options.py::_METHODS`, rather than
 # restated, so adding a method or a mode fails the gate until this file is revisited.
 #
-# `adjoint` is not a row. It is refused before any program is touched, by name, with a
-# message explaining the adjoint sweep is reachable only as autograd's backward pass --
-# so it is not a per-mode availability question at all. It is recorded in
-# `refused_methods` and as a refusal with its own phrase.
+# This matrix covers callable programs. The analytic Circuit and Observable
+# pair has a separate dispatch table in gradient-api-v1-candidate.json.
 #
 # `auto` is a row, but not because it has per-mode behaviour: it resolves by measuring
 # the loss at the given parameters and reports what it resolved to. `[resolution]`
@@ -650,9 +648,9 @@ reachable_from = ["auto", "autograd", "finite_difference", "spsa"]
 [[refusals]]
 code = "no_standalone_adjoint"
 exception = "CapabilityError"
-message_phrase = "no standalone adjoint gradient"
+message_phrase = "requires a Circuit and an Observable"
 message_source = "flagquantum/gradients.py"
-trigger = "fq.gradient(program, parameters, loss, method='adjoint')"
+trigger = "fq.gradient(callable_program, parameters, loss, method='adjoint')"
 reachable_from = ["method='adjoint'"]
 
 [[refusals]]

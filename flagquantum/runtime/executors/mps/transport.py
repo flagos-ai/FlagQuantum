@@ -6,7 +6,7 @@ import datetime
 import math
 import time
 from collections.abc import Callable, Sequence
-from typing import Any
+from typing import Any, TypedDict
 
 import torch
 import torch.distributed as dist
@@ -17,6 +17,8 @@ from flagquantum.runtime.distributed.scope_state import (
     _resolve_process_group,
     has_active_distributed_context,
 )
+
+from .errors import MPSReverseContractError
 
 
 def _p2p_timeout() -> datetime.timedelta:
@@ -43,21 +45,57 @@ def _peer_global_rank(process_group: Any | None, peer: int) -> int:
     return int(dist.get_global_rank(process_group, int(peer)))
 
 
-def _p2p_group_kwargs(group: object | None) -> dict[str, object]:
+class _GroupKwargs(TypedDict, total=False):
+    process_group: object
+
+
+def _p2p_group_kwargs(group: object | None) -> _GroupKwargs:
     return {} if group is None else {"process_group": group}
+
+
+def _probe_short_nccl_transfer(
+    request: dist.Work,
+    timeout: datetime.timedelta,
+    process_group: object | None,
+    *,
+    known_shape: bool = False,
+) -> None:
+    # PyTorch 2.13 WorkNCCL::wait(timeout) sleeps 1 ms between checks.
+    # Probe briefly for small messages, then always enter the original timed
+    # wait for stream ordering, timeout accounting from launch and errors.
+    if timeout.total_seconds() < 0.01 or not dist.is_initialized():
+        return
+    group = _resolve_process_group(process_group)
+    if dist.get_backend(group) != "nccl":
+        return
+    # A known-shape receive may span the peer's factorization. Keep
+    # yielding during that interval, bounding the probe by 20% of the
+    # configured timeout even for short diagnostic runs.
+    window = min(0.016, timeout.total_seconds() / 5) if known_shape else 0.002
+    deadline = time.monotonic() + window
+    while time.monotonic() < deadline:
+        if request.is_completed():
+            return
+        time.sleep(0.00001 if known_shape else 0.00005)
 
 
 def _wait_batched_p2p(
     operations: list[dist.P2POp],
     *,
     diagnostic: str,
+    cuda: bool = False,
     process_group: object | None = None,
+    known_shape: bool = False,
 ) -> None:
     timeout = _p2p_timeout()
     started = time.perf_counter()
     _MPS_P2P_STATS["physical_message_count"] += len(operations)
     for request in dist.batch_isend_irecv(operations):
         try:
+            if cuda:
+                _probe_short_nccl_transfer(
+                    request, timeout, process_group, known_shape=known_shape
+                )
             completed = request.wait(timeout=timeout)
         except Exception as exc:
             raise RuntimeError(
@@ -133,6 +171,7 @@ def _run_batched_p2p(
     *,
     diagnostic: str,
     process_group: object | None = None,
+    known_shape: bool = False,
 ) -> None:
     if device.type != "cuda":
         _wait_batched_p2p(
@@ -153,6 +192,8 @@ def _run_batched_p2p(
             operations,
             diagnostic=diagnostic,
             process_group=process_group,
+            cuda=True,
+            known_shape=known_shape,
         )
     current.wait_stream(stream)
 
@@ -196,6 +237,7 @@ def _run_batched_p2p_with_overlap(
         try:
             for request in requests:
                 try:
+                    _probe_short_nccl_transfer(request, timeout, process_group)
                     completed = request.wait(timeout=timeout)
                 except Exception as exc:
                     raise RuntimeError(
@@ -204,8 +246,7 @@ def _run_batched_p2p_with_overlap(
                     ) from exc
                 if completed is False:
                     raise RuntimeError(
-                        f"MPS P2P timeout: {diagnostic}; "
-                        f"{_p2p_state(process_group)}"
+                        f"MPS P2P timeout: {diagnostic}; {_p2p_state(process_group)}"
                     )
         finally:
             current.wait_stream(stream)
@@ -259,6 +300,36 @@ def warmup_mps_neighbor_communicators(
         get_platform_runtime(device.type).synchronize(device)
     _WARMED_MPS_NEIGHBORS.add(key)
     return time.perf_counter() - started
+
+
+def _known_shape_p2p(
+    tensor: torch.Tensor,
+    *,
+    peer: int,
+    sending: bool,
+    process_group: object | None,
+    logical_count: int = 1,
+) -> None:
+    """Send or receive a contiguous payload whose shape is known at both ends."""
+    group = _resolve_process_group(process_group)
+    global_peer = _peer_global_rank(group, peer)
+    if sending:
+        _MPS_P2P_STATS["logical_tensor_count"] += logical_count
+        _MPS_P2P_STATS["logical_payload_bytes"] += (
+            tensor.numel() * tensor.element_size()
+        )
+    _MPS_P2P_STATS["static_payload_message_count"] += 1
+    op = dist.isend if sending else dist.irecv
+    _run_batched_p2p(
+        [dist.P2POp(op, tensor.view(-1), global_peer, group)],
+        tensor.device,
+        known_shape=True,
+        diagnostic=(
+            f"direction={'send' if sending else 'receive'}_known_shape,"
+            f"peer={peer},tensor_shape={tuple(tensor.shape)}"
+        ),
+        **_p2p_group_kwargs(group),
+    )
 
 
 def _send_tensor_p2p(
@@ -346,6 +417,47 @@ def _static_descriptor_key(
     return (int(peer), int(sequence), int(direction), id(process_group))
 
 
+class StaticP2PBatch:
+    """Join independent cached payloads. Flush before any descriptor handshake."""
+
+    def __init__(self) -> None:
+        self.operations: list[dist.P2POp] = []
+        self.diagnostics: list[str] = []
+        self.group: object | None = None
+        self.device: torch.device | None = None
+
+    def append(
+        self,
+        operation: dist.P2POp,
+        device: torch.device,
+        group: object | None,
+        diagnostic: str,
+    ) -> None:
+        if self.operations and (self.group is not group or self.device != device):
+            raise RuntimeError(
+                "MPS static P2P batch requires one device and process group"
+            )
+        self.group, self.device = group, device
+        self.operations.append(operation)
+        self.diagnostics.append(diagnostic)
+
+    def flush(self) -> None:
+        if not self.operations:
+            return
+        assert self.device is not None
+        try:
+            _run_batched_p2p(
+                self.operations,
+                self.device,
+                diagnostic=" | ".join(self.diagnostics),
+                **_p2p_group_kwargs(self.group),
+            )
+        except RuntimeError as exc:
+            raise MPSReverseContractError(str(exc)) from exc
+        self.operations = []
+        self.diagnostics.clear()
+
+
 def _send_tensor_static_p2p(
     tensor: torch.Tensor,
     *,
@@ -354,6 +466,7 @@ def _send_tensor_static_p2p(
     expected_shape: Sequence[int],
     shape_generation: int,
     process_group: object | None = None,
+    batch: StaticP2PBatch | None = None,
 ) -> None:
     """Send payload-only after one descriptor validation for a shape generation."""
     group = _resolve_process_group(process_group)
@@ -367,6 +480,8 @@ def _send_tensor_static_p2p(
     signature = (int(shape_generation), shape, tensor.dtype)
     cached = _MPS_STATIC_DESCRIPTOR_CACHE.get(key)
     if cached != signature:
+        if batch is not None:
+            batch.flush()
         if cached is not None:
             _MPS_P2P_STATS["descriptor_cache_invalidations"] += 1
         _MPS_P2P_STATS["descriptor_cache_misses"] += 1
@@ -382,12 +497,19 @@ def _send_tensor_static_p2p(
     _MPS_P2P_STATS["logical_tensor_count"] += 1
     _MPS_P2P_STATS["logical_payload_bytes"] += tensor.numel() * tensor.element_size()
     _MPS_P2P_STATS["static_payload_message_count"] += 1
-    _run_batched_p2p(
-        [dist.P2POp(dist.isend, tensor.contiguous().reshape(-1), global_dst, group)],
-        tensor.device,
-        diagnostic=f"direction=static_send,peer={dst},sequence={sequence},generation={shape_generation}",
-        **_p2p_group_kwargs(group),
+    operation = dist.P2POp(
+        dist.isend, tensor.contiguous().reshape(-1), global_dst, group
     )
+    diagnostic = f"direction=static_send,peer={dst},sequence={sequence},generation={shape_generation}"
+    if batch is None:
+        _run_batched_p2p(
+            [operation],
+            tensor.device,
+            diagnostic=diagnostic,
+            **_p2p_group_kwargs(group),
+        )
+    else:
+        batch.append(operation, tensor.device, group, diagnostic)
 
 
 def _recv_tensor_static_p2p(
@@ -398,6 +520,7 @@ def _recv_tensor_static_p2p(
     expected_shape: Sequence[int],
     shape_generation: int,
     process_group: object | None = None,
+    batch: StaticP2PBatch | None = None,
 ) -> torch.Tensor:
     group = _resolve_process_group(process_group)
     global_src = _peer_global_rank(group, src)
@@ -406,6 +529,8 @@ def _recv_tensor_static_p2p(
     signature = (int(shape_generation), shape, reference.dtype)
     cached = _MPS_STATIC_DESCRIPTOR_CACHE.get(key)
     if cached != signature:
+        if batch is not None:
+            batch.flush()
         if cached is not None:
             _MPS_P2P_STATS["descriptor_cache_invalidations"] += 1
         _MPS_P2P_STATS["descriptor_cache_misses"] += 1
@@ -456,12 +581,17 @@ def _recv_tensor_static_p2p(
     _MPS_P2P_STATS["descriptor_cache_hits"] += 1
     flat = torch.empty(math.prod(shape), dtype=reference.dtype, device=reference.device)
     _MPS_P2P_STATS["static_payload_message_count"] += 1
-    _run_batched_p2p(
-        [dist.P2POp(dist.irecv, flat, global_src, group)],
-        reference.device,
-        diagnostic=f"direction=static_receive,peer={src},sequence={sequence},generation={shape_generation}",
-        **_p2p_group_kwargs(group),
-    )
+    operation = dist.P2POp(dist.irecv, flat, global_src, group)
+    diagnostic = f"direction=static_receive,peer={src},sequence={sequence},generation={shape_generation}"
+    if batch is None:
+        _run_batched_p2p(
+            [operation],
+            reference.device,
+            diagnostic=diagnostic,
+            **_p2p_group_kwargs(group),
+        )
+    else:
+        batch.append(operation, reference.device, group, diagnostic)
     return flat.reshape(shape)
 
 

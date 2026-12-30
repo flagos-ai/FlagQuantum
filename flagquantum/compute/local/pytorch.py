@@ -457,6 +457,20 @@ def cuda_free_bytes(device: torch.device) -> int:
     return int(torch.cuda.mem_get_info(device)[0])
 
 
+def cuda_can_isolate_warmup() -> bool:
+    """Private CUDA pools require the native caching allocator."""
+    return (
+        hasattr(torch.cuda, "MemPool")
+        and hasattr(torch.cuda, "use_mem_pool")
+        and torch.cuda.memory.get_allocator_backend() == "native"
+    )
+
+
+def cuda_warmup_pool(device: torch.device) -> AbstractContextManager[None]:
+    """Release warmup scratch before capture without flushing unrelated caches."""
+    return torch.cuda.use_mem_pool(torch.cuda.MemPool(), device=device)
+
+
 CUDAEvent = torch.cuda.Event
 CUDAStream = torch.cuda.Stream
 

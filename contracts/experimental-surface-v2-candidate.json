@@ -55,6 +55,8 @@
     "planning": [],
     "simulation": [
       "IsingBraidProgram",
+      "QuditCircuit",
+      "QuditOptions",
       "RydbergProgram",
       "run_dmrg",
       "run_tebd"
