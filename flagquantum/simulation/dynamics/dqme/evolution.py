@@ -120,6 +120,10 @@ class PreparedRK4:
     indices: torch.Tensor | None = None
     replay: Step | None = None
 
+    def release_collectives(self) -> None:
+        """Release captured exchanges without invalidating numerical results."""
+        self.replay = None
+
 
 def propagate(
     problem: Problem,

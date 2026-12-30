@@ -547,8 +547,13 @@ stage update with the required running sum. Each derivative still uses
 a fresh exchange. The stage coefficients, substep count and precision
 are unchanged. Fused arithmetic can change floating-point rounding.
 
-Prepared resources stay resident while the plan is retained, including
-through a result that references it. Rebuild the plan after changing model
+Prepared numerical resources can stay resident while the plan is retained,
+including through a result that references it. Distributed CUDA graphs are
+released before their communication groups are destroyed. You can retain
+the result and read its tensors after leaving `fq.distributed`. Execute
+a sharded plan only in the scope that created it.
+
+Rebuild the plan after changing model
 parameters. Training, explicit memory limits, drives, compression, adaptive
 search and tensors without version counters bypass the numerical cache.
 Separate plans can share the CPU partition while a matching plan exists,

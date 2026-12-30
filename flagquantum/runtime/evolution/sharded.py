@@ -22,7 +22,11 @@ from flagquantum.simulation.dynamics.dqme.shard import (
 from flagquantum.simulation.dynamics.integrators import SUBSTEPS_PER_INTERVAL
 from flagquantum.simulation.dynamics.integrators.adaptive import RK4Interval
 
-from ..distributed.context import TorchDistributedContext, _prefix_group
+from ..distributed.context import (
+    TorchDistributedContext,
+    _prefix_group,
+    _track_collective_cache,
+)
 from ..distributed.scope_state import _new_group_admissible, active_distributed_context
 from .prepared import direct_storage
 from .tiers import TierSearch, has_live_inputs
@@ -662,6 +666,8 @@ def run_shard(
         return global_max(delta.abs().amax(), ctx)
 
     if ctx.rank < shard.workers:
+        if cuda_graph and prepared is not None and prepared.replay is None:
+            _track_collective_cache(prepared)
         result, finite = evolve_local(
             p,
             part,

@@ -10,6 +10,54 @@ import pytest
 @pytest.mark.distributed
 @pytest.mark.distributed_cpu
 def test_shard_reuse():
+    _run_workers("gloo")
+
+
+@pytest.mark.distributed_accel
+@pytest.mark.gpu
+def test_retained_nccl_graph_scope_exit():
+    import torch
+
+    if torch.cuda.device_count() < 2 or not torch.distributed.is_nccl_available():
+        pytest.skip("requires two CUDA devices with NCCL")
+    _run_workers("nccl")
+
+
+def _retained_nccl_results():
+    import torch
+
+    import flagquantum as fq
+
+    d = fq.dynamics
+    with fq.distributed(device="cuda", backend="nccl"):
+        site = fq.Register(1, name="dot")
+        rates = list(range(1, 7))
+        model = d.OpenQuantumSystem(
+            registers=[site],
+            hamiltonian=fq.fermion.number(site),
+            coupling=fq.fermion.annihilate(site),
+            bath=d.FermionicBath(
+                eta_plus=[0.12] * 6,
+                eta_minus=[0.11] * 6,
+                gamma_plus=rates,
+                gamma_minus=rates,
+            ),
+        )
+        plan = fq.plan(
+            model,
+            initial_state={site: 1},
+            times=[0.0, 0.01, 0.04],
+            solver=d.DQME(max_tier=6, shard_hierarchy=True, cuda_graph=True),
+        )
+        first = fq.run(plan)
+        second = fq.run(plan)
+        assert plan._cache.data.replay is not None
+
+    assert plan._cache.data.replay is None
+    torch.testing.assert_close(first.density_matrices, second.density_matrices)
+
+
+def _run_workers(backend):
     subprocess.run(
         [
             sys.executable,
@@ -21,6 +69,7 @@ def test_shard_reuse():
             "--nproc-per-node=2",
             "-m",
             "tests.distributed.test_dqme_reuse",
+            backend,
         ],
         check=True,
         timeout=120,
@@ -29,6 +78,10 @@ def test_shard_reuse():
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] == ["nccl"]:
+        _retained_nccl_results()
+        sys.exit(0)
+
     from unittest.mock import patch
 
     import torch
@@ -176,3 +229,10 @@ if __name__ == "__main__":
         torch.testing.assert_close(
             compact.density_matrices, dense.density_matrices, atol=1e-12, rtol=0
         )
+        assert cache.replay is not None
+    # Keep the plan, cache and result alive across transport teardown.
+    assert cache.replay is None
+    assert cache.generator is not None
+    torch.testing.assert_close(
+        compact.density_matrices, dense.density_matrices, atol=1e-12, rtol=0
+    )

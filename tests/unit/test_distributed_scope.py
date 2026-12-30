@@ -547,3 +547,39 @@ def test_owned_full_group_uses_bound_placement_only_for_its_own_ranks(
         _reset_active_distributed_context(token)
     assert _collective_local_world_size(8, group) == 8
     assert _collective_local_world_size(8, None) == 2
+
+
+def test_collective_cache_release_is_weak_and_precedes_group_teardown(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import gc
+    import weakref
+
+    from flagquantum.runtime.distributed import context
+
+    events = []
+
+    class Cache:
+        def release_collectives(self) -> None:
+            events.append("release")
+
+    def teardown(**kwargs: object) -> None:
+        events.append("destroy")
+
+    monkeypatch.setattr(context, "_destroy_scope_groups", teardown)
+    retained = Cache()
+    with pytest.raises(ValueError, match="scope failure"), fq.distributed(world_size=1):
+        temporary = Cache()
+        ref = weakref.ref(temporary)
+        context._track_collective_cache(temporary)
+        del temporary
+        gc.collect()
+        assert ref() is None
+        context._track_collective_cache(retained)
+        context._track_collective_cache(retained)
+        assert not events
+        raise ValueError("scope failure")
+    assert events == ["release", "destroy"]
+    with fq.distributed(world_size=1):
+        pass
+    assert events == ["release", "destroy", "destroy"]
