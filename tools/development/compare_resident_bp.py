@@ -8,7 +8,12 @@ import os
 import statistics
 import time
 
-import stim
+try:
+    import stim
+except ModuleNotFoundError as error:
+    raise SystemExit(
+        "this development script requires the optional development dependencies"
+    ) from error
 import torch
 
 from flagquantum.qec.dem import DetectorErrorModel
@@ -75,9 +80,7 @@ def compare(
             result = (
                 staged(left, shots)
                 if j == 0
-                else right.counts(shots)
-                if j == 1
-                else graph.counts(shots)
+                else right.counts(shots) if j == 1 else graph.counts(shots)
             )
             results[j] = result.tolist()
             elapsed = (time.perf_counter_ns() - start) / 1e6

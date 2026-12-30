@@ -381,6 +381,7 @@ def test_checkpoint_rejects_dynamic_and_invalid_interval() -> None:
         density_matrix_from_ir(ir, checkpoint_interval=1)
 
 
+@pytest.mark.gpu
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
 def test_mixed_replay_absorbs_pending_maps_in_wire_order() -> None:
     from flagquantum.core.ir import CircuitIR, Instruction
@@ -446,6 +447,7 @@ def test_fixed_density_planner_checks_structure_before_fusion() -> None:
 
 
 @pytest.mark.triton
+@pytest.mark.gpu
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
 @pytest.mark.parametrize("n", [2, 6])
 def test_prepared_density_kernels_preserve_complex_blocks(n: int) -> None:
@@ -487,6 +489,7 @@ def test_prepared_density_kernels_preserve_complex_blocks(n: int) -> None:
 
 
 @pytest.mark.triton
+@pytest.mark.gpu
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
 def test_replay_uniform_density_and_noise_chain() -> None:
     from flagquantum.core.ir import CircuitIR, Instruction
@@ -567,6 +570,7 @@ def test_monomial_involutions_compose_in_pullback_order() -> None:
 
 
 @pytest.mark.triton
+@pytest.mark.gpu
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
 @pytest.mark.parametrize("kind", ["diagonal", "gather", "swap", "weighted_swap"])
 @pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
@@ -628,6 +632,7 @@ def test_packed_rows_and_diagonal() -> None:
 
 
 @pytest.mark.triton
+@pytest.mark.gpu
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
 @pytest.mark.parametrize("wires", [(0,), (2,), (0, 2), (2, 0), (1, 2)])
 @pytest.mark.parametrize("precision", ["complex64", "complex128"])
@@ -673,6 +678,7 @@ def test_packed_density_matches_dense(precision: str, wires: tuple[int, ...]) ->
 
 
 @pytest.mark.triton
+@pytest.mark.gpu
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
 @pytest.mark.parametrize("fuse", [True, False])
 def test_density_training_plan_refreshes_every_angle(fuse: bool) -> None:
@@ -718,6 +724,7 @@ def test_density_training_plan_refreshes_every_angle(fuse: bool) -> None:
 
 
 @pytest.mark.triton
+@pytest.mark.gpu
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
 @pytest.mark.parametrize("n", [3, 6, 9])
 def test_packed_adjoint_matches_dense(n: int) -> None:

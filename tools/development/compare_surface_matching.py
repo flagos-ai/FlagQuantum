@@ -9,8 +9,13 @@ import statistics
 import time
 from unittest.mock import patch
 
-import numpy as np
-import stim
+try:
+    import numpy as np
+    import stim
+except ModuleNotFoundError as error:
+    raise SystemExit(
+        "this development script requires the optional development dependencies"
+    ) from error
 import torch
 
 from flagquantum.experimental.qec import SparseBlossomDecoder

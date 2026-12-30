@@ -341,6 +341,7 @@ def test_large_window_uses_factored_paths() -> None:
 
 @pytest.mark.parametrize("move_left", [False, True])
 @pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+@pytest.mark.gpu
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
 def test_global_gram_projection(move_left: bool, dtype: torch.dtype) -> None:
     # Mix two rectangular edge blocks with one square block above the guard.
@@ -366,6 +367,7 @@ def test_global_gram_projection(move_left: bool, dtype: torch.dtype) -> None:
     assert float(observed.norm()) == pytest.approx(1.0, abs=1e-6 if single else 1e-11)
 
 
+@pytest.mark.gpu
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
 def test_gram_numerical_failure_uses_standard_split(
     monkeypatch: pytest.MonkeyPatch,

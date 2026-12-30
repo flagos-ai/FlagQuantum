@@ -6,9 +6,14 @@ import argparse
 import json
 from time import perf_counter_ns
 
-import numpy as np
-import pymatching
-import stim
+try:
+    import numpy as np
+    import pymatching
+    import stim
+except ModuleNotFoundError as error:
+    raise SystemExit(
+        "this development script requires the optional development dependencies"
+    ) from error
 
 from flagquantum.qec.decoders import _sparse_blossom as native
 

@@ -9,7 +9,12 @@ import statistics
 import time
 from collections.abc import Callable
 
-import stim
+try:
+    import stim
+except ModuleNotFoundError as error:
+    raise SystemExit(
+        "this development script requires the optional development dependencies"
+    ) from error
 import torch
 
 from flagquantum.simulation.stabilizer._dem_sampling import _EmbeddedStream

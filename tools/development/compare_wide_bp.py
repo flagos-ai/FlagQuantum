@@ -8,7 +8,12 @@ import os
 import statistics
 import time
 
-import stim
+try:
+    import stim
+except ModuleNotFoundError as error:
+    raise SystemExit(
+        "this development script requires the optional development dependencies"
+    ) from error
 import torch
 
 from flagquantum.qec.decoders import _batch_bp as bp
