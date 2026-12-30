@@ -144,6 +144,8 @@ def _cuda_worker(rank: int, root: Path) -> None:
 
 
 @pytest.mark.integration
+@pytest.mark.gpu
+@pytest.mark.distributed_accel
 @pytest.mark.skipif(
     not dist.is_nccl_available() or torch.cuda.device_count() < 2,
     reason="requires two CUDA devices and NCCL",

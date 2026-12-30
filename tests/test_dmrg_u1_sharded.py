@@ -776,6 +776,8 @@ def _cuda_split_worker(rank: int, url: str) -> None:
         dist.destroy_process_group()
 
 
+@pytest.mark.gpu
+@pytest.mark.distributed_accel
 @pytest.mark.skipif(
     not dist.is_nccl_available() or torch.cuda.device_count() < 2,
     reason="requires two CUDA devices and NCCL",
