@@ -340,7 +340,8 @@ def execute_torch_distributed_mps_forward(
                 rotation_bonds=rotation_bonds,
             )
             if full_sweeps and planned_rebalance is not None:
-                # Allocate directly on the planned owners.
+                # Sector sweeps keep the balanced cut. Other plans may move it.
+                square_gauges = False
                 ownership = planned_rebalance[1]
                 planned_rebalance = None
                 stationary = True

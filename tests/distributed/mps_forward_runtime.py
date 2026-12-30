@@ -901,8 +901,6 @@ def check_parity_projection(device: torch.device, order: str = "ascending") -> N
 
     from flagquantum.runtime.executors.mps import distribution
 
-    if dist.get_world_size() != 2:
-        return
     rng = random.Random(407)
     circuit = Circuit(18, device=device, dtype=torch.complex128)
     for layer in range(17):
@@ -921,15 +919,19 @@ def check_parity_projection(device: torch.device, order: str = "ascending") -> N
         canonical_center=5,
         canonical_truncation=True,
     )
-    actual = execute_torch_distributed_mps_forward(circuit, **opts)
+    run = execute_torch_distributed_mps_forward
+    actual = run(circuit, **opts)
     assert actual.summary()["parity_boundary_splits"] == 9
     assert actual.canonicalization.residual < 1e-9
     assert sum(r["discarded_weight"] for r in actual.truncation_records) > 1e-9
-    # Keep placement and gauge direction fixed when testing the dense control.
-    with patch.object(mps_forward, "parity_order", return_value=None):
-        reference = execute_torch_distributed_mps_forward(circuit, **opts)
+    if order == "ascending":
+        policy = mps_forward.FactorizationWorkspacePolicy()
+        reference = run(circuit, factorization_workspace_policy=policy, **opts)
+    else:
+        with patch.object(mps_forward, "parity_order", return_value=None):
+            reference = run(circuit, **opts)
     with patch.object(distribution, "parity_blocks", return_value=None):
-        fallback = execute_torch_distributed_mps_forward(circuit, **opts)
+        fallback = run(circuit, **opts)
     assert reference.parity_boundary_splits == fallback.parity_boundary_splits == 0
     assert actual.boundary_messages == reference.boundary_messages + 36
     assert fallback.boundary_messages == reference.boundary_messages + 9
@@ -1009,8 +1011,9 @@ def main() -> None:
             for batch in (2, 4):
                 check_cuda_multisample_gram(device, batch)
         check_shared_projection(device)
-        for order in ("ascending", "descending", "alternate"):
-            check_parity_projection(device, order)
+        if dist.get_world_size() == 2:
+            for order in ("ascending", "descending", "alternate"):
+                check_parity_projection(device, order)
         check_descending_centers(device)
         check_disjoint_layers(device)
         check_disjoint_layers(device, canonical=True)

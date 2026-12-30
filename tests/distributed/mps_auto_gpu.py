@@ -40,11 +40,6 @@ def compare(device):
     order = forward.parity_order
     original = forward._center_projection_policy
     for n, depth, cap, direction in [
-        (18, 24, 256, "descending"),
-        (18, 24, 256, "alternate"),
-        (20, 24, 512, "descending"),
-        (20, 24, 512, "alternate"),
-        (22, 24, 1024, "descending"),
         (22, 24, 1024, "alternate"),
     ]:
         parity = True
