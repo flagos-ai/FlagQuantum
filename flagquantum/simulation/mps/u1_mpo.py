@@ -118,6 +118,14 @@ class Environments:
         self.left: list[Environment] = [{("start", 0): boundary}]
         self.right: list[Environment] = [{("done", state.n_particles): boundary}]
 
+    def site(self, i: int) -> Site:
+        return self.state.blocks[i]
+
+    def finish(self) -> None:
+        """Release the sweep stacks before the final residual contraction."""
+        self.left.clear()
+        self.right.clear()
+
     def outside(self, i: int) -> tuple[Environment, Environment]:
         while len(self.left) <= i:
             k = len(self.left) - 1
@@ -142,7 +150,7 @@ class Environments:
     def local_energy_and_norm(self) -> tuple[float, float]:
         _, env = self.outside(0)
         for i in (1, 0):
-            env = advance(env, self.state.blocks[i], self.cores[i], reverse=True)
+            env = advance(env, self.site(i), self.cores[i], reverse=True)
         norm = env["done", 0]
         numerator = env.get(("start", 0), torch.zeros_like(norm))
         value, squared = torch.stack((numerator.real, norm.real)).flatten().tolist()

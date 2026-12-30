@@ -5,6 +5,8 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import threading
+import time
 from datetime import timedelta
 from pathlib import Path
 
@@ -13,6 +15,18 @@ import torch.distributed as dist
 
 from benchmarks.runners.tn.dmrg_u1_window import measure_sweeps
 from benchmarks.src.flagquantum_benchmarks.contract import write_json_atomic
+
+
+def _heartbeat(done: threading.Event, rank: int, cuda: bool) -> None:
+    """Report per-rank allocator activity during large sweep benchmarks."""
+    start = time.monotonic()
+    while not done.wait(20):
+        allocated = torch.cuda.memory_allocated(rank) if cuda else None
+        peak = torch.cuda.max_memory_allocated(rank) if cuda else None
+        print(
+            f"rank={rank} phase=sweeps elapsed={time.monotonic()-start:.1f}s allocated={allocated} peak={peak}",
+            flush=True,
+        )
 
 
 def main() -> None:
@@ -41,17 +55,26 @@ def main() -> None:
         print(
             f"rank={rank} phase=sweeps bond={args.bond} world_size={size}", flush=True
         )
-        result = measure_sweeps(
-            args.bond,
-            args.device,
-            args.iterations,
-            args.sweeps,
-            0,
-            torch.complex128,
-            "gesvd",
-            group=dist.group.WORLD if size > 1 else None,
-            krylov_dim=args.krylov_dim,
+        done = threading.Event()
+        monitor = threading.Thread(
+            target=_heartbeat, args=(done, rank, cuda), daemon=True
         )
+        monitor.start()
+        try:
+            result = measure_sweeps(
+                args.bond,
+                args.device,
+                args.iterations,
+                args.sweeps,
+                0,
+                torch.complex128,
+                "gesvd",
+                group=dist.group.WORLD if size > 1 else None,
+                krylov_dim=args.krylov_dim,
+            )
+        finally:
+            done.set()
+            monitor.join()
         result.update(
             runner="dmrg_u1_sharded",
             schema="flagquantum.dmrg_u1_sharded.v1",

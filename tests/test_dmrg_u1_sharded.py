@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import timedelta
 from pathlib import Path
+from typing import TypeVar
 
 import pytest
 import torch
@@ -12,9 +13,11 @@ import torch.multiprocessing as mp
 
 from flagquantum.algorithms.many_body.spin import heisenberg_chain_hamiltonian
 from flagquantum.algorithms.primitives.hamiltonian import Hamiltonian, pauli_term
-from flagquantum.simulation.mps import u1
-from flagquantum.simulation.mps.dmrg import run_dmrg
+from flagquantum.simulation.mps import u1, u1_mpo
+from flagquantum.simulation.mps.dmrg import _coefficient, run_dmrg
+from flagquantum.simulation.mps.models import MPSConfig
 from flagquantum.simulation.mps.u1_sharded import Mesh, Shard
+from flagquantum.simulation.mps.u1_storage import SweepStorage
 
 pytestmark = pytest.mark.integration
 
@@ -30,7 +33,56 @@ def _check_split(group: dist.ProcessGroup) -> None:
         a, b, bond, loss = shard.split(local, 2, 0.1, left, {})
         c, d, reference, error = window.split(x, 2, 0.1, left)
         assert bond == reference and loss == pytest.approx(error)
-        torch.testing.assert_close(window.join(a, b), window.join(c, d))
+        assert all(shard.owner[q + p] == mesh.rank for q, p in a)
+        assert all(shard.owner[q] == mesh.rank for q, p in b)
+        result = window.join(a, b) if a else torch.zeros_like(x)
+        torch.testing.assert_close(mesh.sum(result), window.join(c, d))
+
+
+_Key = TypeVar("_Key")
+
+
+def _check_owners(
+    mesh: Mesh,
+    full: list[dict[_Key, torch.Tensor]],
+    local: list[dict[_Key, torch.Tensor]],
+) -> None:
+    flags = torch.tensor(
+        [int(k in b) for a, b in zip(full, local, strict=True) for k in a]
+    )
+    assert torch.all(mesh.sum(flags) == 1)
+    for layer in local:
+        for x in layer.values():
+            assert x.untyped_storage().nbytes() == x.numel() * x.element_size()
+
+
+def _check_storage(group: dist.ProcessGroup) -> None:
+    like = torch.empty((), dtype=torch.complex128)
+    mesh = Mesh(group, like, "storage")
+    config = MPSConfig(max_bond=16)
+    original = u1.random_state(8, 4, like, config, torch.Generator().manual_seed(19))
+    state = original.copy_for_sweep(8, 4, like, config)
+    mesh.synchronize_start(state)
+    h = heisenberg_chain_hamiltonian(8)
+    cores, _ = u1_mpo.compile_mpo(
+        [(_coefficient(t.coefficient), t.ops) for t in h.terms], 8
+    )
+    expected = u1_mpo.Environments(original, cores)
+    storage = SweepStorage(state, cores, mesh)
+    assert 0 < state.stored_elements < original.stored_elements
+    for i in (3, 0, 6, 2):
+        reference = expected.outside(i)
+        actual = storage.outside(i)
+        torch.testing.assert_close(actual, reference)
+        # Unique ownership must hold for every block, not just the byte total.
+        _check_owners(mesh, original.blocks, state.blocks)
+        _check_owners(mesh, expected.left[1:], storage.left[1:])
+        _check_owners(mesh, expected.right[1:], storage.right[1:])
+        storage.invalidate(i)
+        expected.invalidate(i)
+    storage.finish()
+    assert not storage.left and not storage.right
+    torch.testing.assert_close(state.blocks, original.blocks)
 
 
 def _worker(rank: int, url: str) -> None:
@@ -42,6 +94,7 @@ def _worker(rank: int, url: str) -> None:
         group = dist.group.WORLD
         assert group is not None
         _check_split(group)
+        _check_storage(group)
         h = heisenberg_chain_hamiltonian(6)
         for k in (0, 3, 6):
             r = run_dmrg(
@@ -66,6 +119,17 @@ def _worker(rank: int, url: str) -> None:
             assert data["peak_window_elements_by_rank"] == (
                 [10, 10] if k == 3 else [1, 0]
             )
+            memory = data["memory"]
+            assert isinstance(memory, dict)
+            for kind in ("mps", "environment"):
+                local = memory[f"local_{kind}_bytes_at_global_peak"]
+                total = memory[f"peak_global_{kind}_bytes"]
+                count = torch.tensor(local)
+                dist.all_reduce(count)
+                assert int(count) == total
+                assert local <= memory[f"peak_local_{kind}_bytes"]
+                if k == 3:
+                    assert 0 < local < total
             comm = data["communication"]
             assert isinstance(comm, dict)
             assert (comm["halo_sent_bytes"] > 0) == (k == 3)
