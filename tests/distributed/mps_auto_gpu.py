@@ -29,15 +29,27 @@ def compare(device):
     rank, world = dist.get_rank(), dist.get_world_size()
     single = dist.new_group([0])
     gpu = device.type == "cuda"
-    advance = fw._advance_disjoint_layer
+    from flagquantum.runtime.executors.mps import canonicalization as canon
+
+    original = fw._TruncationSweep
+
+    class Ordered(original):
+        @property
+        def square_gauges(self):
+            return False
+
+        @square_gauges.setter
+        def square_gauges(self, value):
+            pass
+
+    square = canon.square_site_gauge
     hits = [0]
 
-    def count(*args):
-        before = len(args[3])
-        advance(*args)
-        hits[0] += len(args[3]) - before
+    def count(*args, **kwargs):
+        result = square(*args, **kwargs)
+        hits[0] += result is not None
+        return result
 
-    original = fw._brickwork_sweeps
     modes = ("one", "old", "new")
     for n, depth, cap, order in [
         (32, 16, 32, "ascending"),
@@ -68,8 +80,8 @@ def compare(device):
             for m in (modes if i % 2 == 0 else modes[::-1]):
                 w = 1 if m == "one" else world
                 hits[0] = 0
-                fw._advance_disjoint_layer = count if i == 5 else advance
-                fw._brickwork_sweeps = (lambda *args: False) if m == "old" else original
+                canon.square_site_gauge = count if i == 5 else square
+                fw._TruncationSweep = Ordered if m == "old" else original
                 dist.barrier()
                 if rank >= w:
                     continue
@@ -154,8 +166,8 @@ def compare(device):
                 flush=True,
             )
         dist.barrier()
-    fw._advance_disjoint_layer = advance
-    fw._brickwork_sweeps = original
+    canon.square_site_gauge = square
+    fw._TruncationSweep = original
     if not rank:
         dist.destroy_process_group(single)
 

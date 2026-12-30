@@ -259,6 +259,9 @@ class _TruncationSweep:
                 # The unresolved suffix still needs alignment. Carry the
                 # weights left without rotating its computational basis.
                 self.first = min(self.first, left)
+                if self.last == right:
+                    # The new right identity joins the isometric suffix.
+                    self.last = left
                 return
             self.identity = False
         if self.projecting:
@@ -301,7 +304,9 @@ class _TruncationSweep:
                             square_site_gauge(
                                 state.local_tensors[wire], left=step is _left_step
                             )
-                            if self.square_gauges and wire in state.local_tensors
+                            if ready is None
+                            and self.square_gauges
+                            and wire in state.local_tensors
                             else ready
                         ),
                     )

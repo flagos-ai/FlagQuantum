@@ -496,7 +496,7 @@ def execute_torch_distributed_mps_forward(
                 max_bond,
                 _SquareTransferTransport(rank, p2p_transport.process_group),
             )
-            sweep.square_gauges = square_gauges
+            sweep.square_gauges = square_gauges or brickwork
             sweep.bidirectional = ordered_sweep and default_policy
             if sectors:
                 assert capped_transport is not None
