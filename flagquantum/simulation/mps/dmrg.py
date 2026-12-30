@@ -8,7 +8,10 @@ from dataclasses import dataclass, field, fields
 import torch
 
 from flagquantum.algorithms.primitives.hamiltonian import Hamiltonian
-from flagquantum.simulation.numerics.matrix_free.lanczos import lowest_ritz_pair
+from flagquantum.simulation.numerics.matrix_free.lanczos import (
+    lowest_ritz_pair,
+    validate_krylov_dim,
+)
 
 from .effective import centered_dmrg_actions, effective_hamiltonian
 from .factorization import _balanced_forward
@@ -41,6 +44,7 @@ class DMRGResult:
     initial_state: str
     svd_driver: str
     split_counts: dict[str, int] = field(hash=False)
+    krylov_dim: int | None = None
     distribution_semantics: str = "single_device_fast_path"
     scalability_claim_allowed: bool = False
 
@@ -131,6 +135,7 @@ def _sweep(
     *,
     split_counts: dict[str, int],
     perturb: torch.Generator | None,
+    krylov_dim: int | None,
     max_iterations: int,
     local_tolerance: float,
 ) -> tuple[float, float, int]:
@@ -159,9 +164,12 @@ def _sweep(
                 max_iterations=max_iterations,
                 tolerance=local_tolerance,
                 verify=verify,
+                krylov_dim=krylov_dim,
             )
+            del apply, verify, theta
             residual = max(residual, pair.residual)
             info = state._split_pair(pair.vector.unsqueeze(0), i, move_left=move_left)
+            del pair
             method = info.get("svd_driver", info["method"])
             split_counts[method] = split_counts.get(method, 0) + 1
             discarded += info["discarded_weight"]
@@ -208,6 +216,7 @@ def run_dmrg(
     max_iterations: int = 64,
     local_tolerance: float = 1e-10,
     svd_driver: str = "gesvd",
+    krylov_dim: int | None = None,
 ) -> DMRGResult:
     """Estimate a ground state of an open chain by two-site variational sweeps.
 
@@ -219,6 +228,8 @@ def run_dmrg(
     On CUDA, svd_driver="gram_eigh_fp64" opts into a projected split using
     a double-precision Gram matrix. Small singular values can lose accuracy.
     The result reports the requested driver and actual split counts.
+    Set krylov_dim to restart local solves with a bounded basis while
+    keeping max_iterations as the total budget per solve.
     Check the final variance and bond dependence before interpreting the result.
 
     Examples:
@@ -251,6 +262,7 @@ def run_dmrg(
         torch.complex128,
     ):
         raise ValueError("DMRG requires CPU or CUDA and complex64 or complex128.")
+    validate_krylov_dim(krylov_dim)
     if svd_driver not in ("gesvd", "gram_eigh_fp64"):
         raise ValueError("DMRG svd_driver must be gesvd or gram_eigh_fp64.")
     if svd_driver != "gesvd" and target.type != "cuda":
@@ -277,6 +289,7 @@ def run_dmrg(
             state,
             env,
             split_counts=split_counts,
+            krylov_dim=krylov_dim,
             perturb=generator if sweep == 0 else None,
             max_iterations=max_iterations,
             local_tolerance=local_tolerance,
@@ -301,6 +314,7 @@ def run_dmrg(
         raise RuntimeError("Non-finite DMRG variance.")
     return DMRGResult(
         state=state,
+        krylov_dim=krylov_dim,
         svd_driver=svd_driver,
         split_counts=split_counts,
         energy_history=tuple(e + offset for e in energies),

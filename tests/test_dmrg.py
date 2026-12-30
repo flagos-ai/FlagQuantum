@@ -348,3 +348,44 @@ def test_cuda_gram_truncation_readout(cutoff: float) -> None:
     assert result.energy_variance == pytest.approx(
         (applied - energy * psi).norm().square().item(), abs=2e-6
     )
+
+
+@pytest.mark.parametrize("size", [1, 0, -1, True, 2.5])
+def test_reject_invalid_krylov_dim(size: object) -> None:
+    with pytest.raises(ValueError, match="krylov_dim"):
+        fq.experimental.simulation.run_dmrg(
+            heisenberg_chain_hamiltonian(4), n_qubits=4, krylov_dim=size
+        )
+
+
+def test_warm_bond_cli(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from benchmarks.runners.tn import benchmark_dmrg
+
+    output = tmp_path / "restart.json"
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "benchmark_dmrg",
+            "--sites",
+            "6",
+            "--bond",
+            "4",
+            "--initial-bond",
+            "4",
+            "--krylov-dim",
+            "8",
+            "--cutoff",
+            "0",
+            "--exact",
+            "--output",
+            str(output),
+        ],
+    )
+    benchmark_dmrg.main()
+    data = json.loads(output.read_text())
+    assert data["krylov_dim"] == 8
+    assert data["initial_state"] == "mps" and data["initial_bond"] == 4
+    assert data["maximum_bond_dimension"] == 4
+    assert data["split_counts"]["qr"] and data["split_counts"]["gesvd"]
+    assert data["absolute_error"] < 1e-3

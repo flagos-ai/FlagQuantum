@@ -81,13 +81,23 @@ def _reorthogonalize(active: torch.Tensor, w: torch.Tensor) -> torch.Tensor:
     large = (
         active.is_cuda
         and active.is_complex()
-        and active.shape[0] >= 8
+        and (active.shape[0] >= 8 or w.numel() >= 2**22)
         and active.numel() >= 2**22
     )
     for _ in range(2):
         coeff = (active @ w.conj()).conj() if large else active.conj() @ w
         w = w - coeff @ active
     return w
+
+
+def validate_krylov_dim(krylov_dim: int | None) -> None:
+    """A restart must have space for a seed and a search direction."""
+    if krylov_dim is not None and (
+        not isinstance(krylov_dim, int)
+        or isinstance(krylov_dim, bool)
+        or krylov_dim < 2
+    ):
+        raise ValueError("krylov_dim must be an integer of at least two.")
 
 
 @torch.no_grad()
@@ -98,6 +108,7 @@ def lowest_ritz_pair(
     max_iterations: int,
     tolerance: float,
     verify: Callable[[torch.Tensor], torch.Tensor] | None = None,
+    krylov_dim: int | None = None,
 ) -> RitzPair:
     """Find the smallest Ritz value accessible from the supplied seed.
 
@@ -107,7 +118,8 @@ def lowest_ritz_pair(
     precision on the rounded candidate. The basis remains in the input dtype.
     On CUDA, double precision uses a tridiagonal bound to skip projected
     solves only when the residual estimate cannot pass the tolerance.
-    Storage is at most max_iterations local vectors plus the projection.
+    krylov_dim limits the basis vectors in each cycle. Restarts use the
+    last checked Ritz vector and share the total iteration budget.
     """
     if max_iterations < 1 or not math.isfinite(tolerance) or tolerance <= 0:
         raise ValueError(
@@ -120,10 +132,37 @@ def lowest_ritz_pair(
         torch.complex128,
     ):
         raise ValueError("Expected a single or double precision floating tensor.")
+    validate_krylov_dim(krylov_dim)
+    limit = min(max_iterations, initial.numel())
+    budget = limit
+    if krylov_dim is not None and krylov_dim < limit:
+        limit = krylov_dim
+        budget = max_iterations
+    used = 0
+    seed = initial
+    while True:
+        count = min(limit, budget - used)
+        pair = _cycle(apply, seed, count, tolerance, verify)
+        used += pair.iterations
+        # A one-vector restart would only reassess the same vector.
+        if pair.converged or pair.iterations < count or budget - used < 2:
+            return RitzPair(
+                pair.value, pair.vector, pair.residual, used, pair.converged
+            )
+        seed = pair.vector
+
+
+def _cycle(
+    apply: Callable[[torch.Tensor], torch.Tensor],
+    initial: torch.Tensor,
+    count: int,
+    tolerance: float,
+    verify: Callable[[torch.Tensor], torch.Tensor] | None,
+) -> RitzPair:
+    """One fully reorthogonalized cycle, releasing the basis before restart."""
     norm = torch.linalg.vector_norm(initial)
     if not 0 < float(norm) < math.inf:
         raise ValueError("Expected a finite nonzero seed.")
-    count = min(max_iterations, initial.numel())
     basis = initial.new_empty((count, initial.numel()))
     basis[0] = initial.reshape(-1) / norm
     single = initial.dtype in (
@@ -171,8 +210,10 @@ def lowest_ritz_pair(
         if single:
             q64 = q.to(wide)
             alpha = torch.vdot(q64, y.to(wide)) / torch.vdot(q64, q64).real
+            del q64
         else:
             alpha = torch.vdot(q, y)
+
         tri[j, j] = alpha.real
         w = y - alpha.real * q
         if j:
@@ -181,6 +222,7 @@ def lowest_ritz_pair(
         w = _reorthogonalize(active, w)
         beta = torch.linalg.vector_norm(w)
         scale = torch.linalg.vector_norm(y)
+        del y
         skip = False
         if beta.is_cuda:
             breakdown, coupling, entry = _cuda_step(alpha, beta, scale, eps)
@@ -206,6 +248,9 @@ def lowest_ritz_pair(
             if stop or bool(beta * coeff[-1].abs() <= tolerance):
                 x = coeff.to(initial.dtype) @ active
                 x = x / torch.linalg.vector_norm(x)
+                if stop:
+                    # Verification can need a second, wider two-site workspace.
+                    del q, active, basis, w
                 value, residual = assess(x, values[0])
                 if stop or residual <= tolerance:
                     return RitzPair(
