@@ -18,9 +18,10 @@ from flagquantum.core.operators.embedding import (
     expand_operator as expand_operator,
 )
 from flagquantum.core.runtime_config import get_runtime_config
-from flagquantum.simulation.density_matrix.dispatch import _density_bmm
+from flagquantum.simulation.density_matrix.torch.local import _local_density
 from flagquantum.simulation.gate_matrix import gate_matrix
 from flagquantum.simulation.kernels.catalog import KERNEL_DEVICES
+from flagquantum.simulation.matrices import gate_entry
 
 
 def _resolve_device(
@@ -234,16 +235,62 @@ def _condition_holds(
     )
 
 
+def _scalar_rotations(ir: CircuitIR, device: torch.device) -> dict[int, torch.Tensor]:
+    """Transfer literal angles once per gate family, preserving instruction order."""
+    groups: dict[str, list[tuple[int, float]]] = {}
+    for index, item in enumerate(ir):
+        if (
+            item.name in ("rx", "ry", "rz")
+            and item.matrix is None
+            and not item.metadata
+            and len(item.wires) == 1
+            and type(item.params.get("theta")) in (int, float)
+        ):
+            groups.setdefault(item.name, []).append((index, item.params["theta"]))
+    matrices = {}
+    for name, group in groups.items():
+        if len(group) < 2:
+            continue
+        entry = gate_entry(name)
+        if not callable(entry):
+            continue
+        angles = torch.tensor([v for _, v in group], device=device, dtype=torch.float32)
+        batch = entry(angles[:, None])
+        for (index, _), matrix in zip(group, batch.unbind(), strict=True):
+            matrices[index] = matrix
+    return matrices
+
+
 def _execute_density_ensemble(
     ir: CircuitIR,
     rho: torch.Tensor,
     tracked: frozenset[int],
+    *,
+    private_buffer: bool = True,
 ) -> torch.Tensor:
     n_wires = ir.n_wires
     dtype = rho.dtype
     device = rho.device
     ensemble: list[tuple[torch.Tensor, dict[int, int]]] = [(rho, {})]
-    for instruction in ir:
+    # A static circuit has one private density buffer. Never reuse a branch,
+    # user operand, or differentiable intermediate in place.
+    reuse = (
+        private_buffer
+        and rho.is_cuda
+        and rho.dtype == torch.complex64
+        and n_wires >= 14
+        and not tracked
+        and not any(_is_dynamic_instruction(i) for i in ir)
+    )
+    rotations = (
+        _scalar_rotations(ir, device)
+        if rho.is_cuda
+        and dtype == torch.complex64
+        and not tracked
+        and len(ir.instructions) > 1
+        else {}
+    )
+    for position, instruction in enumerate(ir):
         metadata = instruction.metadata
         clauses = _condition_clauses(instruction)
         if clauses:
@@ -320,6 +367,20 @@ def _execute_density_ensemble(
             continue
         if metadata.get("is_channel"):
             operators = _channel_operators(instruction)
+            if reuse:
+                gates = (
+                    operators.kraus
+                    if isinstance(operators, KrausChannel)
+                    else operators
+                )
+                if not gates:
+                    raise ValueError("Kraus channel must contain at least one operator")
+                state, record = ensemble[0]
+                updated = _local_density(
+                    state, gates, instruction.wires, n_wires, channel=True, reuse=True
+                )
+                ensemble = [(updated, record)]
+                continue
             ensemble = [
                 (
                     (
@@ -348,9 +409,25 @@ def _execute_density_ensemble(
                 for item, record in ensemble
             ]
             continue
-        matrix = gate_matrix(instruction, bsz=rho.shape[0], device=device, dtype=dtype)
+        rotation = rotations.get(position)
+        if rotation is None:
+            rotation = gate_matrix(
+                instruction, bsz=rho.shape[0], device=device, dtype=dtype
+            )
+        if reuse:
+            state, record = ensemble[0]
+            updated = _local_density(
+                state,
+                (rotation,),
+                instruction.wires,
+                n_wires,
+                channel=False,
+                reuse=True,
+            )
+            ensemble = [(updated, record)]
+            continue
         ensemble = [
-            (apply_unitary_density(item, matrix, instruction.wires, n_wires), record)
+            (apply_unitary_density(item, rotation, instruction.wires, n_wires), record)
             for item, record in ensemble
         ]
     total = ensemble[0][0]
@@ -369,10 +446,7 @@ def apply_unitary_density(
 
     if rho.ndim == 2:
         rho = rho.reshape(1, *rho.shape)
-    full = expand_operator(matrix, qubits, n_qubits, dtype=rho.dtype, device=rho.device)
-    if full.ndim == 2:
-        full = full.expand(rho.shape[0], -1, -1)
-    return _density_bmm(_density_bmm(full, rho), torch.conj(full).transpose(-1, -2))
+    return _local_density(rho, (matrix,), qubits, n_qubits, channel=False)
 
 
 def apply_kraus_density(
@@ -390,36 +464,7 @@ def apply_kraus_density(
         # `out` starts at zero, so an empty channel returned the zero map: a
         # trace-0 "state" that silently zeroed every later expectation.
         raise ValueError("Kraus channel must contain at least one operator")
-    out = torch.zeros_like(rho)
-    for op in ops:
-        full = expand_operator(op, qubits, n_qubits, dtype=rho.dtype, device=rho.device)
-        if full.ndim == 2:
-            full = full.expand(rho.shape[0], -1, -1)
-        out = out + _kraus_sandwich(rho, full)
-    return out
-
-
-def _kraus_sandwich(rho: torch.Tensor, operator: torch.Tensor) -> torch.Tensor:
-    """Preserve matrix-first complex products for constant CPU row-sparse maps."""
-    if (
-        operator.device.type == "cpu"
-        and operator.dtype in (torch.complex64, torch.complex128)
-        and not operator.requires_grad
-        and bool(torch.all(torch.count_nonzero(operator, dim=-1) <= 1))
-        and bool(torch.all(torch.isfinite(rho)))
-        and bool(torch.all(torch.isfinite(operator)))
-    ):
-        indices = operator.abs().argmax(dim=-1)
-        coefficients = operator.gather(-1, indices.unsqueeze(-1)).squeeze(-1)
-        dimension = rho.shape[-1]
-        selected = rho.gather(
-            -2, indices.unsqueeze(-1).expand(-1, -1, dimension)
-        ).gather(-1, indices.unsqueeze(-2).expand(-1, dimension, -1))
-        # The source contracts the conjugated matrix into the column axes.
-        # Reversing this complex product can change a later integer ceiling.
-        left = coefficients.unsqueeze(-1) * selected
-        return coefficients.conj().unsqueeze(-2) * left
-    return _density_bmm(_density_bmm(operator, rho), operator.conj().transpose(-1, -2))
+    return _local_density(rho, ops, qubits, n_qubits, channel=True)
 
 
 def _hadamard_density_axis(tensor: torch.Tensor, axis: int) -> torch.Tensor:
@@ -473,12 +518,51 @@ def _product_density_prefix(
     return prefix, product
 
 
+def _host_density(result: torch.Tensor) -> torch.Tensor:
+    """Return an independent, ready-to-read CPU tensor for accelerator output."""
+    if not result.is_cuda:
+        return result.cpu()
+    host = torch.empty_like(result, device="cpu", pin_memory=True)
+    host.copy_(result, non_blocking=True)
+    torch.get_device_module(result.device).current_stream(result.device).synchronize()
+    return host
+
+
+def _run_segments(
+    ir: CircuitIR, rho: torch.Tensor, interval: int | None
+) -> torch.Tensor:
+    """Recompute static segments during backward without mutating their inputs."""
+    if interval is None:
+        return _execute_density(ir, rho)
+    if any(
+        _is_dynamic_instruction(item) or item.name == "classical_xor" for item in ir
+    ):
+        raise ValueError("density checkpointing requires a static circuit")
+    if not torch.is_grad_enabled():
+        return _execute_density(ir, rho)
+    from torch.utils.checkpoint import checkpoint
+
+    for start in range(0, len(ir.instructions), interval):
+        segment = replace(ir, instructions=ir.instructions[start : start + interval])
+        rho = checkpoint(
+            _execute_density_ensemble,
+            segment,
+            rho,
+            frozenset(),
+            private_buffer=False,
+            use_reentrant=False,
+        )
+    return rho
+
+
 def density_matrix_from_ir(
     circuit_or_ir: Any,
     *,
     bsz: int | None = None,
     device: torch.device | str | None = None,
     dtype: torch.dtype | None = None,
+    return_cpu: bool = False,
+    checkpoint_interval: int | None = None,
 ) -> torch.Tensor:
     """Execute unitary and channel IR instructions as a density matrix.
 
@@ -489,9 +573,18 @@ def density_matrix_from_ir(
     :class:`CircuitIR` uses the runtime complex default. A ``Circuit`` whose
     state carries a different number of batch rows than a requested ``bsz`` is
     refused, because a fresh state of that size would not be that circuit's
-    state.
+    state. With return_cpu=True, execution stays on the requested device
+    and the complete result is transferred to CPU before returning. CUDA
+    transfers use pinned memory and synchronize the current stream.
+    For static training, checkpoint_interval recomputes groups of that many
+    instructions during backward. Keep the IR and parameters unchanged until
+    backward completes.
     """
 
+    if checkpoint_interval is not None and (
+        type(checkpoint_interval) is not int or checkpoint_interval < 1
+    ):
+        raise ValueError("checkpoint_interval must be a positive integer")
     if bsz is not None and bsz < 1:
         raise ValueError(f"density matrix batch size must be positive, got {bsz}")
     if hasattr(circuit_or_ir, "to_ir"):
@@ -513,12 +606,28 @@ def density_matrix_from_ir(
         target_dtype = _resolve_density_dtype(
             dtype, fallback=getattr(torch, get_runtime_config().complex_dtype)
         )
-        if bsz in {None, 1} and "construction_reset_repetitions" in ir.metadata:
+        if (
+            checkpoint_interval is None
+            and bsz in {None, 1}
+            and "construction_reset_repetitions" in ir.metadata
+        ):
             from .repeated_reset import repeated_reset_density
 
             compact = repeated_reset_density(ir, target_dtype, target_device)
             if compact is not None:
-                return compact
+                return _host_density(compact) if return_cpu else compact
+        if (
+            target_device.type == "cuda"
+            and target_dtype == torch.complex64
+            and ir.n_wires >= 14
+        ):
+            dim = 1 << ir.n_wires
+            rho = torch.zeros(
+                (bsz or 1, dim, dim), device=target_device, dtype=target_dtype
+            )
+            rho[:, 0, 0].fill_(1)
+            result = _run_segments(ir, rho, checkpoint_interval)
+            return _host_density(result) if return_cpu else result
         state = torch.zeros(
             bsz or 1,
             2**ir.n_wires,
@@ -530,7 +639,8 @@ def density_matrix_from_ir(
         raise TypeError("density_matrix_from_ir expects a Circuit or CircuitIR.")
 
     if (
-        state.device.type == "cpu"
+        checkpoint_interval is None
+        and state.device.type == "cpu"
         and not state.requires_grad
         and state.ndim == 2
         and state.shape[-1] == 2**ir.n_wires
@@ -545,7 +655,8 @@ def density_matrix_from_ir(
             remaining = replace(ir, instructions=ir.instructions[prefix:])
             return _execute_density(remaining, rho)
     rho = density_matrix(state)
-    return _execute_density(ir, rho)
+    result = _run_segments(ir, rho, checkpoint_interval)
+    return _host_density(result) if return_cpu else result
 
 
 def reduced_density_matrix(
