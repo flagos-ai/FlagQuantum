@@ -15,7 +15,14 @@ import torch.multiprocessing as mp
 
 from flagquantum.algorithms.many_body.spin import heisenberg_chain_hamiltonian
 from flagquantum.algorithms.primitives.hamiltonian import Hamiltonian, pauli_term
-from flagquantum.simulation.mps import u1, u1_jacobi, u1_mpo, u1_storage, u1_tiles
+from flagquantum.simulation.mps import (
+    u1,
+    u1_jacobi,
+    u1_mpo,
+    u1_storage,
+    u1_stream,
+    u1_tiles,
+)
 from flagquantum.simulation.mps.dmrg import _coefficient, run_dmrg
 from flagquantum.simulation.mps.models import MPSConfig
 from flagquantum.simulation.mps.u1_residual import residual_norm_squared
@@ -84,6 +91,25 @@ def _check_routing(group: dist.ProcessGroup) -> None:
     assert mesh.calls == calls
 
 
+def test_stream_round_limits_and_reuse() -> None:
+    key = ("start", 0)
+    peer = ("done", 1)
+    src = (0, 0, 0)
+    term: u1_stream.Term = (src, src, key, peer, 1.0)
+    batch = u1_stream._Round()
+    with patch.object(u1_stream, "_TRANSFER_BYTES", 8):
+        assert batch.accept(term, 1, [(0, key, 0, 8)])
+        # The same reader reuses a resident input, another needs a new send.
+        assert batch.accept(term, 1, [(0, key, 0, 8)])
+        assert not batch.accept(term, 2, [(0, key, 0, 8)])
+        # A new sender cannot exceed the existing reader's input budget.
+        assert not batch.accept(term, 1, [(0, peer, 2, 8)])
+        # Rejected terms must not consume resources. Routes are independent.
+        assert batch.accept(term, 0, [(0, peer, 2, 8)])
+        assert batch.accept(term, 1, [(1, peer, 0, 8)])
+        assert len(batch.terms) == 4
+
+
 def _check_streaming(group: dist.ProcessGroup, device: str) -> None:
     # Rectangular matrices force multiple row tiles and repeated output updates.
     like = torch.empty((), device=device, dtype=torch.complex128)
@@ -117,14 +143,69 @@ def _check_streaming(group: dist.ProcessGroup, device: str) -> None:
         patch.object(u1_storage, "_BATCH_BYTES", 1),
         patch.object(u1_storage, "_PRODUCT_BYTES", 1),
         patch.object(u1_storage, "_CACHE_BYTES", 1),
+        patch.object(u1_stream, "_PRODUCT_BYTES", 1),
+        patch.object(u1_stream, "_TRANSFER_BYTES", 1),
     ):
         for i in (0, 3, 1, 0):
             torch.testing.assert_close(storage.outside(i), expected.outside(i))
+            window = u1.Window(bonds[i], bonds[i + 2])
+            shard = Shard(mesh, window)
+            assert not u1_stream.should_stream(shard, storage, i)
+            if i == 1:
+                with patch.object(u1_stream, "_RECEIVE_BYTES", 1):
+                    assert u1_stream.should_stream(shard, storage, i)
+                    with patch.object(storage, "bind", side_effect=AssertionError):
+                        result = shard.solve(storage, i, None, 2, 2, 1e-12)
+                    assert math.isfinite(result.residual)
+            action = u1_stream.StreamAction(shard, storage, i)
+            assert all(len(batch) == 1 for batch in action.batches)
+            with patch.object(u1_stream, "_TRANSFER_BYTES", 1 << 20):
+                packed = u1_stream.StreamAction(shard, storage, i)
+            assert len(packed.batches) == 1 < len(action.batches)
+            assert packed.batches[0] == [t for batch in action.batches for t in batch]
+            if i == 0:
+                assert (0, ("start", 0)) in action.identity
+            if i == 3:
+                assert (1, ("done", 3)) in action.identity
+            reference = u1_mpo.Action(window, expected, i)
+            traffic = []
+            for _ in range(2):
+                x = like.new_empty(window.size).normal_(generator=gen)
+                local = like.new_empty(shard.vector.size)
+                for key in shard.vector.parts:
+                    shard.vector.view(local, key).copy_(window.view(x, key))
+                y = action(local)
+                before = mesh.transfers["action_sent_bytes"]
+                torch.testing.assert_close(packed(local), y)
+                traffic.append(mesh.transfers["action_sent_bytes"] - before)
+                assert packed.ready == packed.keep
+                full = reference(x)
+                for key in shard.vector.parts:
+                    torch.testing.assert_close(
+                        shard.vector.view(y, key), window.view(full, key)
+                    )
+            assert traffic[1] == 0
+            if i == 1:
+                assert (
+                    mesh.sum(like.real.new_tensor(traffic[0] - traffic[1])).item() > 0
+                )
             for layer in storage.left[1:] + storage.right[1:]:
                 assert all(x.device.type == "cpu" for x in layer.values())
             storage.invalidate(i)
             expected.invalidate(i)
     assert (mesh.storage["peak_local_host_environment_bytes"] > 0) == like.is_cuda
+    assert (
+        mesh.sum(like.real.new_tensor(mesh.sent)).item()
+        == mesh.sum(like.real.new_tensor(mesh.received)).item()
+        > 0
+    )
+    with patch.object(u1_stream, "_WINDOW_BYTES", 1):
+        pair = shard.solve(storage, i, None, 2, 2, 1e-12)
+    assert math.isfinite(pair.residual)
+    if like.is_cuda:
+        assert mesh.storage["peak_local_host_pair_bytes"] > 0
+    for j in (i, i + 1):
+        torch.testing.assert_close(storage.site(j), blocks[j])
     storage.release()
     assert not storage.left and not storage.right
 
@@ -296,6 +377,8 @@ def _check_tiled(group: dist.ProcessGroup, device: str) -> None:
 def test_jacobi_pair_coverage(size: int) -> None:
     rounds = u1_jacobi.schedule(size)
     assert len(rounds) == 2 * size - 1
+    for prev, cur in zip(rounds[:-1], rounds[1:], strict=True):
+        assert all(len(set(a) & set(b)) == 1 for a, b in zip(prev, cur, strict=True))
     for pairs in rounds:
         assert sorted(i for pair in pairs for i in pair) == list(range(2 * size))
     assert len({pair for pairs in rounds for pair in pairs}) == math.comb(2 * size, 2)
@@ -317,6 +400,20 @@ def _check_jacobi(group: dist.ProcessGroup) -> None:
             values = solver.solve(local)
             torch.testing.assert_close(
                 values, torch.linalg.svdvals(x), atol=1e-11, rtol=1e-11
+            )
+            traffic = mesh.sum(torch.tensor(mesh.transfers["jacobi_sent_bytes"]))
+            # Two ranks keep one stripe per round, including wraparound.
+            moved = sum(
+                solver.heights[k]
+                for curr, nxt in zip(
+                    solver.rounds, solver.rounds[1:] + solver.rounds[:1], strict=True
+                )
+                for old, new in zip(curr, nxt, strict=True)
+                for k in set(old) - set(new)
+            )
+            assert (
+                traffic.item()
+                == moved * (rows + cols) * x.element_size() * solver.sweeps
             )
             assert solver.pivot < rows
             assert 0 <= solver.residual <= 1e-13

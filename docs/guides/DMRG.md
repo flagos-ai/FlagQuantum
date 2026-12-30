@@ -186,8 +186,8 @@ allows swaps with tiles on a destination rank. A change must lower the
 sum of remote payloads per application without raising the maximum local
 vector length. Multiple paths reading one source on the same rank count
 once. The global `estimated_halo_avoided_bytes` accumulates that reduction
-over the actual operator calls, relative to the initial layout of each
-window. Read it on one rank. It does not include factorization transfers
+over operator calls with a persistent binding, relative to the initial layout
+of each window. Streamed calls may repeat a read and contribute no estimated savings. Read it on one rank. It does not include factorization transfers
 or predict the traffic of a separate run.
 
 Each rank requests the site factors and exterior matrices needed for its
@@ -223,8 +223,40 @@ On CUDA, a completed boundary layer larger than 8 GiB globally moves
 to host memory, retaining its distributed ownership. Reads stage only
 the requested blocks back to the device. Allow enough host RAM for
 the sum of these cached layers. This trades additional copies for
-lower GPU residency. Binding the two-site action and exchanging
-Krylov vectors still require separate GPU buffers.
+lower GPU residency. The two-site action uses the following separate policy.
+
+The solver streams the effective Hamiltonian on each Lanczos application
+if the global charge-compatible window exceeds 48 GiB or any rank would
+receive more than 28 GiB for either boundary. All ranks derive this
+decision from shared layouts before binding. Each remote matrix counts
+once per reader even if it contributes to multiple transitions. On CUDA,
+it first moves the two joined site factors to host memory until their
+replacement at the split. The maximum local size of this pair appears in
+`memory.peak_local_host_pair_bytes` when offloading is active.
+
+The planner packs transitions into the earliest round that fits, keeping
+the original accumulation order for each output. For each of the left
+boundary, right boundary and vector routes, it budgets 4.5 GiB per rank
+for distinct inputs and another 4.5 GiB for outgoing copies. Reading a
+block twice on the same rank in one round counts once. Sending it to two
+different ranks counts twice on the sender. A single oversized transition
+can exceed a budget. The three live inputs, communication buffers, Krylov
+basis and output require additional space. Products use row tiles with
+a 128 MiB intermediate target.
+
+Each rank reserves up to 5 GiB of logical block space for frequently
+used boundary matrices. Any spare capacity goes to matrices used once
+per application, since later Lanczos iterations reuse them. The cache
+fills on demand and expires with the bound action.
+Vector inputs are exchanged afresh on every application.
+Read `memory.peak_local_action_cache_bytes` for the largest planned cache
+on that rank. Include both `action_sent_bytes` and `halo_sent_bytes`
+when measuring traffic. Before scheduling, the owners check overlap
+matrices for exact identity and share a mask.
+Identity factors require no transfer or multiplication.
+Near-identity matrices still use the full contraction. The first application can transfer more than
+later applications in the same window.
+The default smaller-window path binds the boundary matrices once per solve.
 
 After the last sweep, the solver releases the environment caches. It
 contracts the shifted Hamiltonian and MPS inward from both ends. Each
@@ -273,6 +305,58 @@ scalar boundaries, caller inputs and the final result.
 Environment counts include cached host tensors. The separate
 `peak_local_host_environment_bytes` reports each rank's maximum
 offloaded cache size at the sampled sweep boundaries.
+
+### Restart sharded Heisenberg sweeps
+
+By default the diagnostic runs one forward and reverse sweep in float64
+with the Gram driver, two Lanczos iterations per window and a fixed seed.
+Use a fresh directory on a shared local POSIX filesystem. Set the same
+directory, PyTorch version, device type, rank count and solver settings
+on restart. Only load checkpoints produced by a trusted run.
+
+```bash
+run_sweep() {
+    torchrun --nnodes=1 --nproc-per-node=2 --master-addr=127.0.0.1 --master-port=29401 \
+        -m benchmarks.runners.tn.dmrg_u1_resume --device cpu --bond 8 \
+        --output ./sweep-checkpoint "$@"
+}
+run_sweep --until 4
+run_sweep --resume --until 10
+run_sweep --resume
+run_sweep --resume --sweeps 2
+```
+
+Here `--until` is an absolute number of completed window updates. A bond
+cap of 8 gives eight sites and fourteen updates per sweep. The final
+command extends the completed first sweep to a total of two sweeps.
+Only the first forward pass perturbs the initial state. For the 36-site case,
+use `--bond 131072 --device cuda` with eight workers and allow space for
+all distributed site tensors plus both versions of the pair being updated.
+The checkpoint directory must survive the launcher and container.
+Budget host memory for the distributed MPS and offloaded environments.
+The runner keeps saved and reloaded site blocks on the host between
+updates. Each rank transfers only the blocks needed by the next operation.
+
+Each rank first saves its owned blocks for every site. Later commits
+write only the two updated sites and rank metadata. Rank zero replaces
+`latest.json` after all writers finish. An interrupted update resumes at
+the last published boundary, repeating any unfinished window. The rank
+metadata records site versions, shapes, ownership, RNG state and running
+solver statistics. MPO environments are rebuilt on demand. Restarting
+does not require collecting the full MPS on one rank.
+
+Follow `rank-0.jsonl` for progress. Each invocation produces one report
+per rank. Memory, communication and timing apply to that invocation.
+Iteration totals and split counts cover all completed updates.
+Each entry in `sweep_history` records the energy, squared norm, maximum
+local residual and sum of discarded weights for one completed sweep.
+Older single-sweep checkpoints can be extended. On the first such restart
+the runner remeasures the energy and norm from the saved sites.
+
+The diagnostic runs the requested budget. At a sweep boundary it reports
+`converged` if the last two energies differ by at most 1e-8 and the latest
+maximum local residual is at most 1e-9. It does not compute a final
+variance or certify global optimality. Public solver defaults are unchanged.
 
 ### Choose precision and factorization for a sharded sweep
 
@@ -328,7 +412,11 @@ holds two stripes of the projected matrix and the corresponding rows of
 the accumulated basis adjoint. A local eigensolve diagonalizes the Gram
 matrix of a stripe pair. The rank applies the same unitary rotation to
 both arrays and sends the stripes to their next partners. Each pass
-covers every unordered pair once in 2P − 1 rounds. For 48620 rows on
+covers every unordered pair once in 2P − 1 rounds. Alternating the rank
+assignment of adjacent pairs keeps one stripe on each rank between
+successive rounds within a pass. The final exchange restores the home
+layout. A single contiguous device stripe can be sent directly.
+For 48620 rows on
 eight ranks a pivot has at most 6078 rows.
 
 The initial pass rotates every pair. Later passes skip a pair when the
@@ -337,7 +425,8 @@ Frobenius norm of the off-diagonal part of its Gram matrix is at most
 requires a complete pass without rotations. Near convergence, ranks can
 freeze rotations for one pass and measure the global off-diagonal norm.
 Every cross block is counted once in each orientation and each internal
-stripe once. This allows a pair to exceed its local share if the total
+stripe once. After the first frozen round only the cross block needs
+a matrix product. This allows a pair to exceed its local share if the total
 norm stays within 1e-13 times the squared Frobenius norm of A. A failed
 check resumes ordinary passes. The global field
 `max_jacobi_relative_offdiagonal` records the maximum accepted relative

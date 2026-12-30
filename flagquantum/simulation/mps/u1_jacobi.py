@@ -22,12 +22,18 @@ _LOCAL_LIMIT = 24576
 def schedule(size: int) -> list[list[tuple[int, int]]]:
     """Round-robin disjoint pairs, with a fixed first stripe."""
     ring = list(range(2 * size))
-    rounds = []
+    rounds: list[list[tuple[int, int]]] = []
     for _ in range(2 * size - 1):
         pairs = []
         for i in range(size):
             a, b = ring[i], ring[-1 - i]
             pairs.append((min(a, b), max(a, b)))
+        # Adjacent slots in successive ring rounds share one stripe.
+        # Alternate their owners, leaving the last odd slot in place.
+        # The final round returns to the original slot order.
+        if len(rounds) % 2:
+            for slot in range(0, size - 1, 2):
+                pairs[slot], pairs[slot + 1] = pairs[slot + 1], pairs[slot]
         rounds.append(pairs)
         ring = [ring[0], ring[-1], *ring[1:-1]]
     return rounds
@@ -62,6 +68,10 @@ class Jacobi:
         self, pair: tuple[int, int], threshold: float, verify: bool, first: bool
     ) -> tuple[bool, float]:
         a, b = pair
+        if verify and not first:
+            # The first round already counted both diagonal blocks.
+            cross = self.blocks[a][:, : self.cols] @ self.blocks[b][:, : self.cols].mH
+            return False, math.sqrt(2.0) * float(cross.norm())
         data = torch.cat([self.blocks[a], self.blocks[b]])
         self.pivot = max(self.pivot, data.size(0))
         projected = data[:, : self.cols]
@@ -70,13 +80,7 @@ class Jacobi:
         if threshold >= 0:
             diagonal = gram.diagonal().clone()
             gram.diagonal().zero_()
-            # During a frozen pass every stripe's internal entries belong
-            # to its first pairing only. Each cross block occurs exactly once.
-            if verify and not first:
-                cut = self.heights[a]
-                error = math.sqrt(2.0) * float(gram[:cut, cut:].norm())
-            else:
-                error = float(gram.norm())
+            error = float(gram.norm())
             if verify or error <= threshold:
                 return False, error
             gram.diagonal().copy_(diagonal)

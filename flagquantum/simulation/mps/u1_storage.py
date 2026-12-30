@@ -124,6 +124,19 @@ class SweepStorage(Environments):
             local.join(first, second) if first else self.mesh.like.new_zeros(local.size)
         )
 
+    def offload_pair(self, i: int) -> None:
+        """The joined factors are cold until the split replaces them."""
+        if self.mesh.like.is_cuda:
+            size = 0
+            for site in self.state.blocks[i : i + 2]:
+                for key in site:
+                    site[key] = site[key].cpu()
+                    size += site[key].numel() * site[key].element_size()
+            memory = self.mesh.storage
+            memory["peak_local_host_pair_bytes"] = max(
+                size, memory.get("peak_local_host_pair_bytes", 0)
+            )
+
     def _extend(self, reverse: bool, depth: int) -> tuple[Environment, Layout]:
         stack, layouts = (
             (self.right, self.suffix) if reverse else (self.left, self.prefix)
