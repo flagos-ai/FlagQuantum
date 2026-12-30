@@ -15,7 +15,14 @@ import torch.multiprocessing as mp
 
 from flagquantum.algorithms.many_body.spin import heisenberg_chain_hamiltonian
 from flagquantum.algorithms.primitives.hamiltonian import Hamiltonian, pauli_term
-from flagquantum.simulation.mps import u1, u1_jacobi, u1_mpo, u1_storage, u1_tiles
+from flagquantum.simulation.mps import (
+    u1,
+    u1_jacobi,
+    u1_mpo,
+    u1_storage,
+    u1_stream,
+    u1_tiles,
+)
 from flagquantum.simulation.mps.dmrg import _coefficient, run_dmrg
 from flagquantum.simulation.mps.models import MPSConfig
 from flagquantum.simulation.mps.u1_residual import residual_norm_squared
@@ -117,14 +124,44 @@ def _check_streaming(group: dist.ProcessGroup, device: str) -> None:
         patch.object(u1_storage, "_BATCH_BYTES", 1),
         patch.object(u1_storage, "_PRODUCT_BYTES", 1),
         patch.object(u1_storage, "_CACHE_BYTES", 1),
+        patch.object(u1_stream, "_PRODUCT_BYTES", 1),
+        patch.object(u1_stream, "_TRANSFER_BYTES", 1),
     ):
         for i in (0, 3, 1, 0):
             torch.testing.assert_close(storage.outside(i), expected.outside(i))
+            window = u1.Window(bonds[i], bonds[i + 2])
+            shard = Shard(mesh, window)
+            action = u1_stream.StreamAction(shard, storage, i)
+            assert all(len(batch) == 1 for batch in action.batches)
+            reference = u1_mpo.Action(window, expected, i)
+            for _ in range(2):
+                x = like.new_empty(window.size).normal_(generator=gen)
+                local = like.new_empty(shard.vector.size)
+                for key in shard.vector.parts:
+                    shard.vector.view(local, key).copy_(window.view(x, key))
+                y = action(local)
+                full = reference(x)
+                for key in shard.vector.parts:
+                    torch.testing.assert_close(
+                        shard.vector.view(y, key), window.view(full, key)
+                    )
             for layer in storage.left[1:] + storage.right[1:]:
                 assert all(x.device.type == "cpu" for x in layer.values())
             storage.invalidate(i)
             expected.invalidate(i)
     assert (mesh.storage["peak_local_host_environment_bytes"] > 0) == like.is_cuda
+    assert (
+        mesh.sum(like.real.new_tensor(mesh.sent)).item()
+        == mesh.sum(like.real.new_tensor(mesh.received)).item()
+        > 0
+    )
+    with patch.object(u1_stream, "_WINDOW_BYTES", 1):
+        pair = shard.solve(storage, i, None, 2, 2, 1e-12)
+    assert math.isfinite(pair.residual)
+    if like.is_cuda:
+        assert mesh.storage["peak_local_host_pair_bytes"] > 0
+    for j in (i, i + 1):
+        torch.testing.assert_close(storage.site(j), blocks[j])
     storage.release()
     assert not storage.left and not storage.right
 

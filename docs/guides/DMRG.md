@@ -186,8 +186,8 @@ allows swaps with tiles on a destination rank. A change must lower the
 sum of remote payloads per application without raising the maximum local
 vector length. Multiple paths reading one source on the same rank count
 once. The global `estimated_halo_avoided_bytes` accumulates that reduction
-over the actual operator calls, relative to the initial layout of each
-window. Read it on one rank. It does not include factorization transfers
+over operator calls with a persistent binding, relative to the initial layout
+of each window. Streamed calls may repeat a read and contribute no estimated savings. Read it on one rank. It does not include factorization transfers
 or predict the traffic of a separate run.
 
 Each rank requests the site factors and exterior matrices needed for its
@@ -223,8 +223,24 @@ On CUDA, a completed boundary layer larger than 8 GiB globally moves
 to host memory, retaining its distributed ownership. Reads stage only
 the requested blocks back to the device. Allow enough host RAM for
 the sum of these cached layers. This trades additional copies for
-lower GPU residency. Binding the two-site action and exchanging
-Krylov vectors still require separate GPU buffers.
+lower GPU residency. The two-site action uses the following separate policy.
+
+When the global charge-compatible window exceeds 48 GiB, the solver
+streams the effective Hamiltonian on each Lanczos application. On CUDA,
+it first moves the two joined site factors to host memory until their
+replacement at the split. The maximum local size of this pair appears in
+`memory.peak_local_host_pair_bytes` when offloading is active.
+
+Ranks process at most one transition per output owner in a round.
+For each transition the planner counts the largest of the left boundary,
+right boundary and source vector block. It budgets 8 GiB for their sum
+across transitions, allowing one oversized transition to run alone.
+Each round reads the three inputs separately and updates the output
+in row tiles with a 128 MiB intermediate target. The three live inputs,
+communication buffers, Krylov basis and output require additional space.
+This policy trades repeated transfers for lower peak memory. Include both
+`action_sent_bytes` and `halo_sent_bytes` when measuring those transfers.
+The default smaller-window path binds the boundary matrices once per solve.
 
 After the last sweep, the solver releases the environment caches. It
 contracts the shifted Hamiltonian and MPS inward from both ends. Each

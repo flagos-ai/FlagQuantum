@@ -14,7 +14,7 @@ from ..numerics.matrix_free.lanczos import RitzPair, lowest_ritz_pair
 
 if TYPE_CHECKING:
     from .u1_storage import SweepStorage
-from . import u1_jacobi, u1_panels, u1_tiles
+from . import u1_jacobi, u1_panels, u1_stream, u1_tiles
 from .u1 import Bond, Pair, Site, Window
 from .u1_batch import FactoredAction
 from .u1_factorization import select_ranks
@@ -289,7 +289,12 @@ class Shard:
             noise.div_(self.mesh.sum(noise.norm().square()).sqrt())
             theta.add_(noise, alpha=0.01)
             del noise
-        action = Exchange(self, env, i)
+        action: Exchange | u1_stream.StreamAction
+        if self.full.size * theta.element_size() > u1_stream._WINDOW_BYTES:
+            env.offload_pair(i)
+            action = u1_stream.StreamAction(self, env, i)
+        else:
+            action = Exchange(self, env, i)
         return lowest_ritz_pair(
             action,
             theta,
