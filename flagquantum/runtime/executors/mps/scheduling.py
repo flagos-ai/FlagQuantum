@@ -126,6 +126,24 @@ def _center_projection_policy(
     return cap <= 512 or sectors or backend == "nccl", sectors
 
 
+def _shared_sweep_plan(
+    cuts: list[tuple[int, int]] | None,
+    sites: int,
+    ranks: int,
+    batch: int,
+    cap: int | None,
+) -> tuple[bool, bool]:
+    """Return stationary brickwork and sample sharing for default canonical runs.
+
+    Keep batched projections in the original orientation. Only the samples
+    of one boundary solve are independent, not consecutive projections.
+    """
+    if ranks != 2 or batch not in (2, 4) or cap not in (128, 256, 512):
+        return False, False
+    layers = _brickwork_sweeps(cuts, sites)
+    return layers, layers or _full_rotation_sweeps(cuts, sites)
+
+
 def _fits_exact_sweep(bonds: list[tuple[int, int]], sites: int, cap: int) -> bool:
     """Prove every original thin split fits before changing any factorization."""
     dimensions = [1] * (sites + 1)
