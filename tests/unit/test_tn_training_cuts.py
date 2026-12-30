@@ -1939,3 +1939,50 @@ def test_gate_capture_reserves_contraction_workspace(
     free.return_value += 1
     assert run(replay, angles, limit) is None
     capture.assert_called_once_with(replay.packing, replay.grid, replay.cone, angles)
+
+
+def test_single_grid_replay_batches_across_unit_axes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flagquantum.runtime.executors.tensor_network.compiled_execution import (
+        _compile_validated_forward,
+        _compile_validated_reverse,
+    )
+    from flagquantum.runtime.executors.tensor_network.slice_replay import _Snapshot
+    from flagquantum.runtime.executors.tensor_network.sliced_reverse import (
+        _slice_schedule,
+    )
+    from flagquantum.runtime.executors.tensor_network.training_cone import training_cone
+    from flagquantum.simulation.tensor_network.contraction import _slice_nodes
+
+    monkeypatch.setattr(torch, "are_deterministic_algorithms_enabled", lambda: False)
+    cone = training_cone(_dense_grid(16, 6, mixed=True), ((), (), tuple(range(256))), 8)
+    assert cone is not None
+    plan, _ = cone.bind_expectation()
+    labels = training._default_sliced_labels(plan, slice_count=2, world_size=8)
+    cuts = automatic_training_cuts(plan, labels, materialize=True)
+    nodes = _slice_nodes(plan.nodes, dict.fromkeys(cuts.sliced_labels, 0))
+    local = replace(plan, nodes=nodes, path=())
+    args = (local, cuts.contraction_path, 1, "quality_multistart")
+    original = _slice_schedule(*args)
+    replay = _slice_schedule(*args, single_grid=True)
+    compact = replay.compact
+    assert compact is not None and compact.outputs == ()
+    assert original.outputs == replay.outputs == (0,)
+    assert compact.layout.keys == replay.layout.keys
+    assert _slice_schedule(*args, single_grid=True) is replay
+    assert _slice_schedule(*args) is not replay
+    packed = torch.cat([x.tensor.detach().flatten() for x in nodes])
+    results = []
+    launches = []
+    for sch in (original, compact):
+        dag, reverse = sch.dag, sch.reverse
+        fwd = _compile_validated_forward(dag)
+        rev = _compile_validated_reverse(dag, reverse, 1)
+        launches.append(fwd.kernel_launch_count + rev.kernel_launch_count)
+        snapshot = _Snapshot(
+            sch.layout.keys, sch.layout.shapes, torch.Size(dag.values[-1].shape), rev
+        )
+        results.append(snapshot.execute(dag, reverse, packed))
+    assert launches[1] < launches[0]
+    torch.testing.assert_close(results[0], results[1], atol=1e-12, rtol=1e-11)
