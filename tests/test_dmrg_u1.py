@@ -263,3 +263,166 @@ def test_sector_cli(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assert row["reference_dimension"] == 6 and row["n_particles"] == 1
     assert row["absolute_error"] < 1e-9
     assert row["energy"] > heisenberg_chain_hamiltonian(6).ground_energy().item()
+
+
+@pytest.mark.parametrize("move_left", [False, True])
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+def test_untruncated_gauge_matches_input(
+    move_left: bool, dtype: torch.dtype, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def reject(*args: object, **kwargs: object) -> None:
+        pytest.fail("A full-rank zero-cutoff split should skip SVD.")
+
+    monkeypatch.setattr(torch.linalg, "svd", reject)
+    w = u1.Window({0: 2, 1: 5, 2: 1}, {1: 1, 2: 3, 3: 6, 4: 2})
+    x = torch.randn(w.size, dtype=dtype, generator=torch.Generator().manual_seed(11))
+    counts: dict[str, int] = {}
+    a, b, bond, loss = w.split(x, 100, 0.0, move_left, counts=counts)
+    assert counts == {"u1_exact": 1} and loss == 0
+    torch.testing.assert_close(w.join(a, b), x / x.norm())
+    for q, d in bond.items():
+        if move_left:
+            basis = torch.cat([t for (m, _), t in b.items() if m == q], dim=1).mH
+        else:
+            basis = torch.cat([t for (m, p), t in a.items() if m + p == q])
+        torch.testing.assert_close(basis.mH @ basis, torch.eye(d, dtype=dtype))
+
+
+@pytest.mark.parametrize("side", ["both", "left", "right", "neither"])
+def test_factored_action_keeps_nonidentity_overlaps(side: str) -> None:
+    from benchmarks.runners.tn.dmrg_u1_window import _initial_state
+    from flagquantum.simulation.mps.u1_batch import FactoredAction
+
+    state = _initial_state(8, "cpu", torch.complex128, centered=True)
+    h = _chiral(state.n_qubits)
+    cores, _ = u1_mpo.compile_mpo(
+        [(float(t.coefficient), t.ops) for t in h.terms], state.n_qubits
+    )
+    env = u1_mpo.Environments(state, cores)
+    i = 3
+    left, right = env.outside(i)
+    left_overlaps = [t for (ch, _), t in left.items() if ch == "start"]
+    right_overlaps = [t for (ch, _), t in right.items() if ch == "done"]
+    if side in ("both", "left"):
+        left_overlaps[1][0, 1] = 0.13j
+        left_overlaps[1][1, 0] = -0.13j
+    if side in ("both", "right"):
+        right_overlaps[1][0, 0] += 1e-8
+    w = u1.Window(state.bonds[i], state.bonds[i + 2])
+    direct = u1_mpo.Action(w, env, i)
+    assert direct.factored is None and direct.batch is None
+    fused = FactoredAction(w, direct.paths, left_overlaps, right_overlaps)
+    x = torch.randn(
+        w.size, dtype=torch.complex128, generator=torch.Generator().manual_seed(3)
+    )
+    torch.testing.assert_close(fused(x), direct(x), rtol=1e-13, atol=1e-13)
+
+
+def test_large_window_uses_factored_paths() -> None:
+    from benchmarks.runners.tn.dmrg_u1_window import _initial_state
+
+    state = _initial_state(128, "cpu", torch.complex128, centered=True)
+    h = heisenberg_chain_hamiltonian(state.n_qubits)
+    cores, _ = u1_mpo.compile_mpo(
+        [(float(t.coefficient), t.ops) for t in h.terms], state.n_qubits
+    )
+    env = u1_mpo.Environments(state, cores)
+    w = u1.Window(state.bonds[7], state.bonds[9])
+    action = u1_mpo.Action(w, env, 7)
+    assert action.factored is not None
+    x = torch.randn(
+        w.size, dtype=torch.complex128, generator=torch.Generator().manual_seed(13)
+    )
+    reference = torch.zeros_like(x)
+    for key, out, lhs, rhs, weight in action.paths:
+        w.view(reference, out).add_(lhs @ w.view(x, key) @ rhs.T, alpha=weight)
+    torch.testing.assert_close(action(x), reference, rtol=1e-12, atol=1e-12)
+
+
+@pytest.mark.parametrize("move_left", [False, True])
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
+def test_global_gram_projection(move_left: bool, dtype: torch.dtype) -> None:
+    # Mix two rectangular edge blocks with one square block above the guard.
+    w = u1.Window({0: 80, 1: 64}, {1: 72, 2: 72})
+    x = torch.randn(
+        w.size,
+        device="cuda",
+        dtype=dtype,
+        generator=torch.Generator(device="cuda").manual_seed(42),
+    )
+    x = x / x.norm()
+    counts: dict[str, int] = {}
+    a, b, bond, loss = w.split(
+        x, 85, 0.0, move_left, driver="gram_eigh_fp64", counts=counts
+    )
+    aa, bb, ref_bond, ref_loss = w.split(x, 85, 0.0, move_left)
+    assert counts == {"u1_gram_eigh_fp64": 1} and bond == ref_bond
+    single = dtype == torch.complex64
+    assert loss == pytest.approx(ref_loss, abs=1e-5 if single else 1e-11)
+    observed = w.join(a, b)
+    expected = w.join(aa, bb)
+    assert float((observed - expected).norm()) < (2e-3 if single else 1e-9)
+    assert float(observed.norm()) == pytest.approx(1.0, abs=1e-6 if single else 1e-11)
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
+def test_gram_numerical_failure_uses_standard_split(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flagquantum.simulation.mps import u1_factorization
+
+    def fail(*args: object, **kwargs: object) -> None:
+        raise torch.linalg.LinAlgError("Eigensolver failed")
+
+    monkeypatch.setattr(u1_factorization, "_gram_eigh_projected_svd", fail)
+    m = torch.eye(128, dtype=torch.complex128, device="cuda")
+    factors, loss, method = u1_factorization.factor_blocks(
+        [m], 32, 0.0, "gram_eigh_fp64"
+    )
+    assert method == "u1_svd" and loss == pytest.approx(96.0)
+    assert factors[0][0].shape == (128, 32)
+
+
+@pytest.mark.parametrize("sweep", [True, False])
+def test_window_cli(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sweep: bool
+) -> None:
+    from benchmarks.runners.tn import dmrg_u1_window
+
+    out = tmp_path / "u1.json"
+    args = ["dmrg_u1_window", "--bond", "2", "--iterations", "8", "--output", str(out)]
+    if sweep:
+        args.extend(["--sweeps", "3"])
+    monkeypatch.setattr(sys, "argv", args)
+    dmrg_u1_window.main()
+    row = json.loads(out.read_text())
+    assert not row["scalability_claim_allowed"]
+    exact = heisenberg_chain_hamiltonian(4).ground_energy().item()
+    if sweep:
+        assert row["initial_bond"] == 2 and row["final_center_bonds"] == [2, 2, 2]
+        assert row["split_counts"]["u1_exact"] > 0
+        assert row["peak_window_elements"] == 6
+        assert row["energy"] >= exact - 1e-10
+    else:
+        assert row["packed_elements"] == 6 and row["dense_elements"] == 16
+        assert row["left_bond"] == row["right_bond"] == row["retained_bond"] == 2
+        assert row["ritz_value"] == pytest.approx(exact, abs=1e-10)
+        assert row["discarded_weight"] == pytest.approx(
+            row["reconstruction_weight"], abs=1e-12
+        )
+        assert set(row["stages"]) == {
+            "environments",
+            "bind",
+            "action",
+            "lanczos",
+            "split",
+            "update",
+        }
+
+
+def test_window_requires_power_of_two() -> None:
+    from benchmarks.runners.tn.dmrg_u1_window import measure
+
+    with pytest.raises(ValueError, match="power-of-two"):
+        measure(12, "cpu")

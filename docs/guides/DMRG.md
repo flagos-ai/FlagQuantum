@@ -97,16 +97,20 @@ outgoing charge equals their sum. Initialization uses seeded paths with
 one vector per retained feasible charge. A two-site update includes all
 compatible intermediate charges, even ones absent from the previous bond.
 It solves only for the allowed blocks. On CUDA, bounded batches of small
-complex128 contractions can use padded matrix products. Larger cases and
-complex64 use individual block products. Environments, verification and
+complex128 contractions can use padded matrix products. Large complex128 windows group contributions that share an exterior
+overlap, applying it once per group. Only exact identity matrices are
+skipped. Complex64 uses individual block products. Environments, verification and
 the final QR variance contraction use complex128. The block iteration
 omits the additional local centering used by the unrestricted solver.
 
 Each middle charge has its own SVD. All singular values then compete for
 one global `max_bond` limit and cutoff. At least one value survives. A
 zero cutoff preserves zero singular values within the limit. The
-`gesvd` and `auto` settings both use standard block SVD. Explicit Gram
-splits are unsupported. The `u1_svd` count tracks two-site updates.
+`gesvd` and `auto` settings both use standard block SVD when truncation
+is possible. With zero cutoff and enough space for every block rank,
+the split uses an identity gauge or reduced QR. The `split_counts` keys
+`u1_exact`, `u1_svd` and `u1_gram_eigh_fp64` count two-site updates.
+The Gram count includes mixed updates with at least one Gram block.
 Small caps can remove physically important sectors from a virtual bond.
 Check the final energy variance even when the particle count is exact and
 the stopping test passes.
@@ -125,6 +129,57 @@ separate maxima over visited two-site windows. These counts exclude
 workspace and metadata. Compare benchmark `peak_allocated_bytes` and
 elapsed time separately. Many small blocks can cost more time than a
 single dense matrix product.
+
+### Measure a full U(1) window
+
+A bond cap alone says little about the work performed. For a reproducible
+capacity check, use a power-of-two bond B. The benchmark pairs complementary
+charge spaces around a central 01 on an open Heisenberg chain with
+`2 * log2(B) + 2` sites at half filling. Both external legs of the central
+window initially have dimension B. For B = 4096 this gives 26 sites and
+10,400,600 allowed coefficients, compared with 67,108,864 in the
+unrestricted two-site tensor. This particular window spans the full
+half-filled sector. The benchmark does not build its Hamiltonian matrix.
+
+Start with a small CPU run. For the GPU examples, expose one CUDA device
+and check free memory before increasing the size.
+
+```sh
+python -m benchmarks.runners.tn.dmrg_u1_window --bond 16 --output /tmp/u1-small.json
+python -m benchmarks.runners.tn.dmrg_u1_window --device cuda --bond 4096 --iterations 8 --output /tmp/u1-window.json
+python -m benchmarks.runners.tn.dmrg_u1_window --device cuda --bond 4096 --iterations 24 --sweeps 5 --output /tmp/u1-sweeps.json
+```
+
+Without `--sweeps`, the benchmark solves a single window from a random
+normalized vector with seed 143. The default precision is complex128.
+The six stages measure environment construction, binding, one probe
+action, Lanczos, the split and a left environment update. CUDA timings
+include synchronization. Peak bytes count live PyTorch allocations.
+Extra bytes exclude allocations live at stage entry. The reconstruction
+check projects the unsplit vector onto the normalized truncated vector
+and reports the squared residual. Compare this to the discarded weight.
+A short local run can exhaust its iteration budget before convergence.
+
+With `--sweeps`, the input is a normalized right-canonical block MPS.
+The solver uses seed 0 for the initial perturbation, an eight-vector
+Lanczos basis, zero cutoff and the requested per-window iteration budget.
+Preparation precedes timing. The full run includes validation, both
+directions of each sweep and the final variance. The reported
+`final_center_bonds` give the left, middle and right bond sizes around
+the central pair. Compare them to `initial_bond` and
+`peak_window_elements`. Even at zero cutoff, global truncation can
+redistribute charge multiplicities and reduce neighboring bonds.
+
+For an opt-in CUDA comparison, repeat either GPU command with
+`--svd-driver gram_eigh_fp64`. This driver uses a double-precision Gram
+projection on eligible blocks with 128 to 8192 rows and at least as
+many columns, up to 8192. Shapes refer to the sweep direction, with
+the orthonormal factor on the left. Tall and small blocks use standard
+SVD. The Gram path ranks the actual projected row norms before global
+truncation. This avoids treating a rounded Gram eigenvalue as a precise
+discarded weight. Squaring the condition number can still disturb the
+smallest directions. Check variance, retained charges and energy against
+the default. A different final shape changes the work in subsequent sweeps.
 
 ## Reproduce a reference check
 

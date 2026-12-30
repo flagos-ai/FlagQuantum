@@ -10,7 +10,7 @@ import torch
 
 from .mpo import LocalTerm
 from .u1 import Site, U1State, Window
-from .u1_batch import Batch, Path
+from .u1_batch import Batch, FactoredAction, Path
 
 # Charge of a bra prefix minus charge of the corresponding ket prefix.
 _FLOW = {"start": 0, "done": 0, "z": 0, "raise": 1, "lower": -1}
@@ -185,6 +185,18 @@ class Action:
             if env.state.device.type == "cuda" and env.state.dtype == torch.complex128
             else None
         )
+        self.factored = None
+        if (
+            self.batch is None
+            and env.state.dtype == torch.complex128
+            and window.size >= 4096
+        ):
+            self.factored = FactoredAction(
+                window,
+                self.paths,
+                [x for (ch, _), x in left.items() if ch == "start"],
+                [x for (ch, _), x in right.items() if ch == "done"],
+            )
         self.rounded: dict[int, torch.Tensor] = {}
         if env.state.dtype == torch.complex64:
             self.rounded = {
@@ -194,6 +206,8 @@ class Action:
     def __call__(self, x: torch.Tensor) -> torch.Tensor:
         if self.batch is not None:
             return self.batch(x)
+        if self.factored is not None:
+            return self.factored(x)
         y = torch.zeros_like(x)
         for key, out, lhs, rhs, weight in self.paths:
             if x.dtype == torch.complex64:
@@ -252,7 +266,13 @@ def variance(state: U1State, cores: list[Core], energy: float) -> float:
                         matrix[r : r + h, c : c + w] = group[bit, ch, q]
                     c += w
                 r += h
-            upper = torch.linalg.qr(matrix, mode="r").R
+            # A wide block already has the minimum row dimension. Keeping
+            # the identity gauge here preserves the residual norm exactly.
+            upper = (
+                matrix
+                if matrix.shape[0] <= matrix.shape[1]
+                else torch.linalg.qr(matrix, mode="r").R
+            )
             carry.update(
                 zip(cols, upper.split(list(cols.values()), dim=1), strict=True)
             )

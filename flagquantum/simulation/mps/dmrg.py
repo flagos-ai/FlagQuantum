@@ -326,12 +326,17 @@ def _sweep_blocks(
             iterations[-1] += pair.iterations
             residual = max(residual, pair.residual)
             first, second, bond, loss = window.split(
-                pair.vector, cap, state.config.cutoff, move_left
+                pair.vector,
+                cap,
+                state.config.cutoff,
+                move_left,
+                driver=state.config.svd_driver or "gesvd",
+                counts=split_counts,
             )
+            del pair
             state.blocks[i : i + 2] = [first, second]
             state.bonds[i + 1] = bond
             env.invalidate(i)
-            split_counts["u1_svd"] = split_counts.get("u1_svd", 0) + 1
             discarded += loss
             peak = max(peak, sum(bond.values()))
     return residual, discarded, peak
@@ -448,8 +453,6 @@ def run_dmrg(
             raise ValueError(
                 "n_particles must be an integer between zero and n_qubits."
             )
-        if svd_driver == "gram_eigh_fp64":
-            raise ValueError("U(1) blocks support only gesvd or auto.")
     automatic = svd_driver == "auto"
     hardware = (
         str(torch.get_device_module(target).get_device_name(target))

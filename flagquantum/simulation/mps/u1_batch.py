@@ -84,3 +84,70 @@ class Batch:
         values = torch.bmm(torch.bmm(self.left, blocks), self.right)
         flat = torch.cat((values.flatten(), x.new_zeros(1)))
         return flat[self.target].sum(1)
+
+
+def _identity_ids(overlaps: list[torch.Tensor]) -> set[int]:
+    """Check exact identities together, including overlaps of imperfect MPS bases."""
+    if not overlaps:
+        return set()
+    flags = torch.stack(
+        [
+            (t.diagonal() == 1).all() & (torch.count_nonzero(t) == t.shape[0])
+            for t in overlaps
+        ]
+    )
+    return {id(t) for t, flag in zip(overlaps, flags.tolist(), strict=True) if flag}
+
+
+class FactoredAction:
+    """Distribute one common overlap over a sum of local MPO paths.
+
+    Every nearest-neighbor path either starts inside or after the window,
+    or ends inside or before it. One exterior matrix therefore always
+    carries an overlap. Fuse paths sharing that matrix before applying it.
+    """
+
+    def __init__(
+        self,
+        window: Window,
+        paths: list[Path],
+        left: list[torch.Tensor],
+        right: list[torch.Tensor],
+    ) -> None:
+        self.window = window
+        identities = _identity_ids(left + right)
+        right_ids = {id(t) for t in right}
+        self.groups: dict[
+            tuple[Pair, bool],
+            tuple[torch.Tensor | None, list[tuple[Pair, torch.Tensor | None, complex]]],
+        ] = {}
+        for source, target, lhs, rhs, weight in paths:
+            on_right = id(rhs) in right_ids
+            shared, other = (rhs, lhs) if on_right else (lhs, rhs)
+            key = (target, on_right)
+            if key not in self.groups:
+                self.groups[key] = (None if id(shared) in identities else shared, [])
+            self.groups[key][1].append(
+                (source, None if id(other) in identities else other, weight)
+            )
+
+    def __call__(self, x: torch.Tensor) -> torch.Tensor:
+        y = torch.zeros_like(x)
+        inputs = {key: self.window.view(x, key) for key in self.window.parts}
+        for (key, on_right), (overlap, terms) in self.groups.items():
+            out = self.window.view(y, key)
+            acc = out if overlap is None else torch.zeros_like(out)
+            for source, operator, weight in terms:
+                block = inputs[source]
+                if operator is None:
+                    acc.add_(block, alpha=weight)
+                elif on_right:
+                    acc.addmm_(operator, block, alpha=weight)
+                else:
+                    acc.addmm_(block, operator.T, alpha=weight)
+            if overlap is not None:
+                if on_right:
+                    out.addmm_(acc, overlap.T)
+                else:
+                    out.addmm_(overlap, acc)
+        return y

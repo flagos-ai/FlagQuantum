@@ -8,6 +8,7 @@ import torch
 
 from .models import MPSConfig
 from .state import MPSState
+from .u1_factorization import factor_blocks
 
 # Each key is (incoming charge, physical bit). The outgoing charge is their sum.
 Site = dict[tuple[int, int], torch.Tensor]
@@ -186,11 +187,19 @@ class Window:
         return x
 
     def split(
-        self, x: torch.Tensor, cap: int, cutoff: float, move_left: bool
+        self,
+        x: torch.Tensor,
+        cap: int,
+        cutoff: float,
+        move_left: bool,
+        *,
+        driver: str = "gesvd",
+        counts: dict[str, int] | None = None,
     ) -> tuple[Site, Site, Bond, float]:
-        """SVD by middle charge with a single global singular value budget."""
+        """Split by middle charge with a single global singular value budget."""
         charges = sorted({q + p for q, p, _ in self.parts})
-        factors = []
+        matrices = []
+        layouts = []
         for m in charges:
             rows = [p for p in (0, 1) if m - p in self.left]
             cols = [r for r in (0, 1) if m + r in self.right]
@@ -200,50 +209,32 @@ class Window:
                     for p in rows
                 ]
             )
-            u, s, vh = torch.linalg.svd(
-                matrix, full_matrices=False, driver="gesvd" if x.is_cuda else None
-            )
-            factors.append((rows, cols, u, s, vh))
-        spectrum = torch.cat([f[3] for f in factors])
-        order = torch.argsort(spectrum, descending=True, stable=True)[:cap]
-        keep = (
-            torch.ones_like(order, dtype=torch.bool)
-            if cutoff == 0
-            else spectrum[order] > cutoff
-        )
-        keep[0] = True
-        mask = torch.zeros_like(spectrum, dtype=torch.bool)
-        mask[order] = keep
-        ranks = torch.stack(
-            [part.sum() for part in torch.split(mask, [f[3].numel() for f in factors])]
-        ).tolist()
-        weights = spectrum.double().square()
-        norm, loss = torch.stack(
-            (weights.masked_fill(~mask, 0).sum(), weights.masked_fill(mask, 0).sum())
-        ).tolist()
-        if not 0 < norm < float("inf"):
-            raise ValueError("Invalid retained U(1) norm.")
+            matrices.append(matrix.T if move_left else matrix)
+            layouts.append((rows, cols))
+        factors, loss, method = factor_blocks(matrices, cap, cutoff, driver)
+        del matrices
+        if counts is not None:
+            counts[method] = counts.get(method, 0) + 1
         first: Site = {}
         second: Site = {}
         bond: Bond = {}
-        for m, k, (rows, cols, u, s, vh) in zip(charges, ranks, factors, strict=True):
+        for m, (rows, cols), (basis, center) in zip(
+            charges, layouts, factors, strict=True
+        ):
+            k = basis.shape[1]
             if not k:
                 continue
             bond[m] = k
-            u = u[:, :k]
-            vh = vh[:k]
-            values = s[:k] / norm**0.5
-            if move_left:
-                u = u * values
-            else:
-                vh = values[:, None] * vh
+            u, vh = (center.T, basis.T) if move_left else (basis, center)
             # Copy slices so discarded singular vectors do not pin SVD buffers.
             for p, t in zip(
-                rows, u.split([self.left[m - p] for p in rows]), strict=True
+                rows, torch.split(u, [self.left[m - p] for p in rows]), strict=True
             ):
                 first[m - p, p] = t.clone(memory_format=torch.contiguous_format)
             for r, t in zip(
-                cols, vh.split([self.right[m + r] for r in cols], dim=1), strict=True
+                cols,
+                torch.split(vh, [self.right[m + r] for r in cols], dim=1),
+                strict=True,
             ):
                 second[m, r] = t.clone(memory_format=torch.contiguous_format)
         return first, second, bond, loss
