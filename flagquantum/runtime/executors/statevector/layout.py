@@ -124,7 +124,24 @@ def distributed_swap_rank_local_bits(
         ):
             raise ValueError("send_buffer must match the packed half-shard")
         send = send_buffer.reshape_as(send_view)
-    received = torch.empty_like(send) if receive_buffer is None else receive_buffer
+    # Copy the retained half while P2P is pending. A fresh result keeps
+    # this write disjoint from the send and receive buffers even for
+    # strided sectors. Only contiguous sectors can receive in place.
+    copy_retained = (
+        output is None
+        and receive_buffer is None
+        and collective_slots is None
+        and amplitudes.is_contiguous()
+        and not amplitudes.requires_grad
+    )
+    direct_output = copy_retained and send_view.is_contiguous()
+    result = torch.empty_like(amplitudes) if output is None else output
+    if direct_output:
+        received = _local_bit_view(
+            result, bit_position=local_bit_position, bit_value=send_value
+        )
+    else:
+        received = torch.empty_like(send) if receive_buffer is None else receive_buffer
     if (
         received.numel() != send.numel()
         or received.dtype != send.dtype
@@ -150,7 +167,20 @@ def distributed_swap_rank_local_bits(
         # A block must contain both members of every local butterfly.
         outer = send_view.shape[1]
         parts = 2 if outer % 2 == 0 else 1
-    result = amplitudes.clone() if output is None else output
+    # A contiguous send view remains live and unmodified through wait().
+    # Keep the exact slot pointers for the in-place AllGather protocol.
+    direct_send = (
+        send_buffer is not None
+        and collective_slots is None
+        and send_view.is_contiguous()
+        and not send_view.is_conj()
+        and not send_view.is_neg()
+        and not send_view.requires_grad
+        and received.untyped_storage().data_ptr()
+        != amplitudes.untyped_storage().data_ptr()
+    )
+    if direct_send:
+        send = send_view
     sources = send.chunk(parts, 1) if parts > 1 else (send,)
     targets = received.chunk(parts, 1) if parts > 1 else (received,)
     blocks = result.chunk(parts, 1) if parts > 1 else (result,)
@@ -159,7 +189,7 @@ def distributed_swap_rank_local_bits(
     # adding any compute-stream wait so the next receive can run during Triton.
     views = send_view.chunk(parts, 1) if parts > 1 else (send_view,)
     for source, target, view in zip(sources, targets, views, strict=True):
-        if send_buffer is not None:
+        if send_buffer is not None and not direct_send:
             source.copy_(view)
         if collective_slots is not None:
             # NCCL in-place AllGather reads rank r from output slot r.
@@ -186,9 +216,19 @@ def distributed_swap_rank_local_bits(
             dist.P2POp(dist.irecv, target, global_peer, process_group, tag),
         ]
         pending.append(dist.batch_isend_irecv(operations))
+    if copy_retained:
+        _local_bit_view(
+            result, bit_position=local_bit_position, bit_value=rank_value
+        ).copy_(
+            _local_bit_view(
+                amplitudes, bit_position=local_bit_position, bit_value=rank_value
+            )
+        )
     for block, incoming, requests in zip(blocks, targets, pending, strict=True):
         for request in requests:
             request.wait()
+        if direct_output:
+            continue
         if fused_gate is not None:
             apply_transpose(
                 block,
@@ -198,7 +238,7 @@ def distributed_swap_rank_local_bits(
                 exchanged_bit_value=send_value,
             )
         else:
-            if result.data_ptr() != amplitudes.data_ptr():
+            if not copy_retained and result.data_ptr() != amplitudes.data_ptr():
                 result.copy_(amplitudes)
             _local_bit_view(
                 result, bit_position=local_bit_position, bit_value=send_value

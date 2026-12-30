@@ -401,3 +401,14 @@ def test_cache_snapshot_counts_distinct_cubins_only(tmp_path):
         tmp_path / "first/control.cubin",
         tmp_path / "second/control.cubin",
     }
+
+
+@pytest.mark.parametrize("world", [4, 8])
+@pytest.mark.parametrize("depth,expected", [(7, False), (20, True), (80, True)])
+def test_transport_preflight_separates_local_and_remote_work(world, depth, expected):
+    from flagquantum.runtime.executors.statevector.sharding.communication.socket_policy import (
+        _requires_exchange,
+    )
+
+    circuit = MODULE.build_workload(26, depth, torch.device("cpu"), family="random")
+    assert _requires_exchange(circuit.to_ir(), world.bit_length() - 1) is expected
