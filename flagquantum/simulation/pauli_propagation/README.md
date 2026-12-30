@@ -204,3 +204,76 @@ The other cases add repeated rotations, CX and CZ. The output reports
 seven-call medians after two warmups and the final reservation in a fresh
 CuPy pool per case. These reservations exclude allocations outside the
 pool and do not measure peak device usage.
+
+## Experimental single-node sharded scalar readout
+
+Use the opt-in `ShardedPauliPlan` for an exact zero-state expectation
+when many independent rotations produce a dense Pauli expansion. Existing
+CPU and single-device sparse dispatch remain unchanged. Plans bind one
+observable at construction time.
+
+```python
+import math
+import flagquantum as fq
+from flagquantum.simulation.pauli_propagation.sharded import ShardedPauliPlan
+
+c = fq.Circuit(24)
+for q in range(24):
+    c.h(q).rz(q, 0.2)
+plan = ShardedPauliPlan(c.to_ir(), "X" * 24, devices=(0, 1))
+out = plan.readout()
+assert out.term_count == 2**24
+assert math.isclose(out.expectation, math.cos(0.2)**24)
+assert sum(r.stop - r.start for r in out.rank_placement) == plan.size
+```
+
+Each independent branching generator adds a binary coordinate. Clifford
+gates update the basis. A dependent rotation combines partners related
+by an XOR mask. The planner places frequently used coordinates in the low
+bits. Each device owns a disjoint interval of candidate coordinates. The
+interval can include zeros, so compare the nonzero term count separately.
+
+When every partner stays in its 256-thread tile, a single kernel exchanges
+contributions with warp shuffles or shared memory. A rotation crossing tile
+boundaries ends a kernel segment. The next segment reads the incoming
+coefficient at the XOR offset. If a partner is on another device, the high
+mask bits identify the peer rank. CUDA events order the two directions of
+the exchange and protect the outgoing buffer until its consumer finishes.
+Only branch coefficients move between devices. Keys remain on the owner.
+
+This is one process with one logical rank per selected device. Choose a
+power of two distinct visible CUDA ordinals, at most the number of
+coordinates. Off-device pairs require CUDA peer access. For small tests,
+`backend="cpu"` mirrors rank ownership and XOR routing in NumPy. Each
+rank emits a count and expectation for host reduction. The communication
+fields count logical sends, including 8 bytes per slot for each cross-rank
+rotation across the full plan and 16 bytes per CUDA rank for final readback.
+CPU transfer counts model the exchanges. They exclude setup, kernel launch
+parameters and runtime overhead.
+
+The segmented path needs 32 bytes per local slot for keys, coefficients
+and two alternating branch buffers, in addition to output reduction storage.
+The CPU mirror may also need large chunks to cover the local XOR span.
+The workspace field excludes plan data, temporaries and allocator overhead.
+The plan admits 1–32 qubits and up to 31 independent generators. Candidate
+count grows exponentially and can exceed available memory. Use
+`SparsePauliPlan` for sparse problems, pruning or full term export.
+This experimental path does not implement gradients, training or
+multi-node execution.
+
+Run `python benchmarks/internal/evidence/sharded_pauli.py` with CuPy and
+up to eight visible GPUs. The script measures a depth-one weighted MaxCut
+star edge correlation, a transverse-field Ising chain after one Trotter
+step, and repeated rotations with an analytic result. It reports prepared
+plan medians over nine timed readouts after two warmups, including host
+reduction. Pool reservations are measured after the calls and exclude
+allocations outside the pool. They are not peak device memory.
+
+For multi-layer weighted MaxCut on a star graph, run
+`python benchmarks/internal/evidence/multilayer_pauli.py`. The script
+measures the ZZ correlation of edge (0, 1) for two and three layers.
+It compares each readout with a circuit statevector and checks nonzero
+counts and expectations across device counts. It uses two warmups and
+seven timed calls per configuration. Inspect `p2p_counts` to distinguish
+block-only merges from actual peer exchanges. More devices can increase
+latency when transfers and launches dominate computation.

@@ -1,0 +1,346 @@
+"""Experimental exact single-node propagation over disjoint Pauli coordinates."""
+
+from __future__ import annotations
+
+import math
+import re
+from dataclasses import dataclass
+from typing import Any
+
+from flagquantum.core.ir import CircuitIR, ensure_circuit_ir
+from flagquantum.errors import CapabilityError, ValidationError
+
+from ._packed import _ALPHABET
+from ._sparse_rules import Rule, rules
+
+
+@dataclass(frozen=True)
+class RankSlice:
+    """Ownership of a half-open coefficient interval and its partial readout."""
+
+    rank: int
+    device: int
+    start: int
+    stop: int
+    term_count: int
+    expectation: float
+    workspace_bytes: int
+
+
+@dataclass(frozen=True)
+class ShardedReadout:
+    """Scalar forward result and single-node ownership evidence."""
+
+    expectation: float
+    term_count: int
+    world_size: int
+    local_world_size: int
+    node_count: int
+    rank_placement: tuple[RankSlice, ...]
+    distribution_semantics: str
+    intra_node_communication_bytes: int
+    inter_node_communication_bytes: int
+    collective_counts: dict[str, int]
+    p2p_counts: dict[str, int]
+    network_backend: str
+    claim_evidence_type: str = "development_evidence"
+    scalability_claim_allowed: bool = False
+    scalability_blockers: tuple[str, ...] = (
+        "forward_readout_only",
+        "single_node_only",
+        "no_capacity_gate",
+    )
+
+
+def _index(key: int, r: Rule) -> int:
+    return ((key >> r.a) & 3) | (((key >> r.b) & 3) << 2)
+
+
+def _image(key: int, r: Rule) -> int:
+    d = r.delta[_index(key, r)]
+    return key ^ ((d & 3) << r.a) ^ ((d >> 2) << r.b)
+
+
+def _coordinates(key: int, basis: list[int]) -> int | None:
+    """Express a rotation generator in the current binary Pauli basis."""
+    pivots: dict[int, tuple[int, int]] = {}
+    for i, vector in enumerate(basis):
+        mask = 1 << i
+        while vector:
+            pivot = vector.bit_length() - 1
+            if pivot not in pivots:
+                pivots[pivot] = vector, mask
+                break
+            old, coeff = pivots[pivot]
+            vector ^= old
+            mask ^= coeff
+    result = 0
+    while key:
+        pivot = key.bit_length() - 1
+        if pivot not in pivots:
+            return None
+        vector, coeff = pivots[pivot]
+        result ^= coeff
+        key ^= vector
+    return result
+
+
+def _compile(
+    steps: tuple[Rule, ...], key: int
+) -> tuple[list[Rule], list[int], list[int], int]:
+    """Track the affine support through Clifford maps and local rotations."""
+    basis: list[int] = []
+    gates: list[Rule] = []
+    splits: list[int] = []
+    peers: list[int] = []
+    for r in steps:
+        split = peer = 0
+        if r.generator:
+            # Anticommutation is linear in the Pauli bits. Checking the
+            # origin and each translated basis vector covers the entire span.
+            if not r.branch[_index(key, r)] and not any(
+                r.branch[_index(key ^ v, r)] for v in basis
+            ):
+                continue
+            mask = _coordinates(r.generator, basis)
+            if mask is None:
+                if len(basis) >= 31:
+                    raise CapabilityError(
+                        "At most 31 independent rotation generators are supported"
+                    )
+                split = 1 << len(basis)
+                basis.append(r.generator)
+            else:
+                peer = mask
+        else:
+            key = _image(key, r)
+            basis = [_image(v, r) for v in basis]
+        gates.append(r)
+        splits.append(split)
+        peers.append(peer)
+    # Place frequently exchanged coordinates in low positions so that
+    # most partners remain in the same warp, block or device.
+    order = sorted(range(len(basis)), key=lambda i: -sum((p >> i) & 1 for p in peers))
+
+    def permute(x: int) -> int:
+        return sum(((x >> old) & 1) << new for new, old in enumerate(order))
+
+    return (
+        gates,
+        list(map(permute, splits)),
+        list(map(permute, peers)),
+        1 << len(basis),
+    )
+
+
+class ShardedPauliPlan:
+    """Prepare one exact Pauli readout. CPU mode mirrors the CUDA rank slices."""
+
+    def __init__(
+        self,
+        program: CircuitIR,
+        label: str,
+        *,
+        devices: tuple[int, ...],
+        backend: str = "cuda",
+    ) -> None:
+        ir = ensure_circuit_ir(program)
+        if not 1 <= ir.n_wires <= 32:
+            raise CapabilityError("Sharded readout supports 1 to 32 qubits")
+        if (
+            not isinstance(label, str)
+            or len(label) != ir.n_wires
+            or not re.fullmatch("[IXZY]+", label)
+        ):
+            raise ValidationError("Expected one uppercase Pauli letter per qubit")
+        if backend not in ("cpu", "cuda"):
+            raise ValidationError("Expected cpu or cuda backend")
+        ranks = len(devices)
+        if (
+            not ranks
+            or ranks & (ranks - 1)
+            or any(type(d) is not int or d < 0 for d in devices)
+            or len(set(devices)) != ranks
+        ):
+            raise ValidationError(
+                "Expected a power of two distinct nonnegative device indices"
+            )
+        if backend == "cpu":
+            try:
+                import numpy
+            except ImportError as exc:
+                raise CapabilityError("The CPU mirror requires NumPy") from exc
+            self._np = numpy
+        self.devices = tuple(devices)
+        self.backend = backend
+        self.initial = sum(_ALPHABET.index(c) << (2 * i) for i, c in enumerate(label))
+        steps = tuple(reversed(tuple(rules(ir))))
+        gates, split, peer, size = _compile(steps, self.initial)
+        if size < ranks:
+            raise CapabilityError(
+                "Rank boundaries would create empty coordinate intervals"
+            )
+        self.size = size
+        self.local = size // ranks
+        self._cuts = tuple(
+            (i, p) for i, p in enumerate(peer, 1) if p >= min(256, self.local)
+        )
+        self._transfers = sum(p >= self.local for p in peer)
+        # Local XOR offsets never cross a power-of-two chunk of this size.
+        local_bits = max((p & (self.local - 1) for p in peer), default=0).bit_length()
+        self._chunk = min(self.local, max(65536, 1 << local_bits))
+        self._gates = gates
+        self._split = split
+        self._peer = peer
+        self._cuda: list[tuple[Any, tuple[Any, ...]]] = []
+        if backend == "cuda":
+            try:
+                import cupy as cp
+            except ImportError as exc:
+                raise CapabilityError("CUDA sharding requires CuPy") from exc
+            from flagquantum.simulation.kernels.pauli_sharded import (
+                staged_kernel,
+                tile_kernel,
+            )
+
+            if max(devices) >= cp.cuda.runtime.getDeviceCount():
+                raise CapabilityError("A requested CUDA device is unavailable")
+            for partner in {p // self.local for _, p in self._cuts if p >= self.local}:
+                for rank, d in enumerate(devices):
+                    if not cp.cuda.runtime.deviceCanAccessPeer(
+                        d, devices[rank ^ partner]
+                    ):
+                        raise CapabilityError(
+                            "CUDA peer access is required between XOR partners"
+                        )
+            for d in devices:
+                with cp.cuda.Device(d):
+                    args = (
+                        cp.asarray([(g.a, g.b) for g in gates], dtype=cp.int32),
+                        cp.asarray([g.delta for g in gates], dtype=cp.uint8),
+                        cp.asarray([g.factor for g in gates], dtype=cp.float64),
+                        cp.asarray([g.branch for g in gates], dtype=cp.float64),
+                        cp.asarray([g.generator for g in gates], dtype=cp.uint64),
+                        cp.asarray(split, dtype=cp.uint32),
+                        cp.asarray(peer, dtype=cp.uint32),
+                    )
+                    self._cuda.append(
+                        (staged_kernel() if self._cuts else tile_kernel(), args)
+                    )
+                    cp.cuda.get_current_stream().synchronize()
+
+    def _mirror(self) -> list[tuple[float, int]]:
+        """Keep separate rows for each simulated rank and exchange XOR slices."""
+        np = self._np
+        ranks = np.arange(len(self.devices), dtype=np.uint64)[:, None]
+        columns = np.arange(self._chunk, dtype=np.uint64)[None, :]
+        count = np.zeros(len(self.devices), dtype=np.int64)
+        total = np.zeros(len(self.devices), dtype=np.float64)
+        for lo in range(0, self.local, self._chunk):
+            slots = ranks * self.local + lo + columns
+            keys = np.full(slots.shape, self.initial, dtype=np.uint64)
+            values = np.ones(slots.shape, dtype=np.float64)
+            for g, split, peer in zip(
+                self._gates, self._split, self._peer, strict=True
+            ):
+                index = ((keys >> g.a) & 3) | (((keys >> g.b) & 3) << 2)
+                primary = values * np.asarray(g.factor)[index]
+                if peer:
+                    extra = values * np.asarray(g.branch)[index]
+                    values = (
+                        primary
+                        + extra[
+                            ranks ^ (peer // self.local),
+                            columns ^ (peer & (self.local - 1)),
+                        ]
+                    )
+                elif split:
+                    second = (slots & split) != 0
+                    values = np.where(
+                        second, values * np.asarray(g.branch)[index], primary
+                    )
+                    keys[second] ^= np.uint64(g.generator)
+                else:
+                    values = primary
+                    delta = np.asarray(g.delta, dtype=np.uint64)[index]
+                    keys ^= ((delta & 3) << g.a) ^ ((delta >> 2) << g.b)
+            count += np.count_nonzero(values, axis=1)
+            total += np.where((keys & 0x5555555555555555) == 0, values, 0.0).sum(axis=1)
+        return [(float(v), int(c)) for v, c in zip(total, count, strict=True)]
+
+    def readout(self) -> ShardedReadout:
+        """Launch all local shards before reducing their scalar pairs on the host."""
+        ranks = len(self.devices)
+        slices = []
+        pending: list[Any] = []
+        mirror = self._mirror() if self.backend == "cpu" else []
+        blocks = (self.local + 255) // 256
+        if self.backend == "cuda":
+            import cupy as cp
+        if self.backend == "cuda" and self._cuts:
+            from flagquantum.simulation.kernels.pauli_sharded import run_segments
+
+            pending = run_segments(
+                self.devices,
+                self._cuda,
+                self.initial,
+                self.local,
+                len(self._gates),
+                self._cuts,
+            )
+        elif self.backend == "cuda":
+            for rank, d in enumerate(self.devices):
+                with cp.cuda.Device(d):
+                    kernel, args = self._cuda[rank]
+                    partial = cp.empty((blocks, 2), dtype=cp.float64)
+                    kernel(
+                        (blocks,),
+                        (256,),
+                        (
+                            cp.uint64(self.initial),
+                            cp.uint32(rank * self.local),
+                            cp.uint32(self.local),
+                            *args,
+                            cp.int32(len(self._gates)),
+                            partial,
+                        ),
+                    )
+                    pending.append(partial.sum(axis=0))
+        for rank, d in enumerate(self.devices):
+            start = rank * self.local
+            if self.backend == "cuda":
+                with cp.cuda.Device(d):
+                    val, num = pending[rank].get()
+                total, count = float(val), int(num)
+                workspace = blocks * 16 + 16 + (32 * self.local if self._cuts else 0)
+            else:
+                total, count = mirror[rank]
+                workspace = self._chunk * 24
+            slices.append(
+                RankSlice(rank, d, start, start + self.local, count, total, workspace)
+            )
+        return ShardedReadout(
+            expectation=math.fsum(s.expectation for s in slices),
+            term_count=sum(s.term_count for s in slices),
+            world_size=ranks,
+            local_world_size=ranks,
+            node_count=1,
+            rank_placement=tuple(slices),
+            distribution_semantics=(
+                "sharded_across_ranks" if ranks > 1 else "single_device_fast_path"
+            ),
+            intra_node_communication_bytes=(16 * ranks if self.backend == "cuda" else 0)
+            + 8 * self.size * self._transfers,
+            inter_node_communication_bytes=0,
+            collective_counts={"host_sum": 1},
+            p2p_counts=(
+                {"coefficient_vectors": ranks * self._transfers}
+                if self._transfers
+                else {}
+            ),
+            network_backend=(
+                ("cuda_peer_copy" if self._transfers else "cuda_host_readback")
+                if self.backend == "cuda"
+                else "cpu_mirror"
+            ),
+        )
