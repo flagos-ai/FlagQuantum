@@ -5,13 +5,16 @@ from __future__ import annotations
 import hashlib
 import os
 from collections import defaultdict
+from typing import TYPE_CHECKING
 
 import torch
 import torch.distributed as dist
 
 from ..numerics.matrix_free.lanczos import RitzPair, lowest_ritz_pair
-from . import u1_mpo
-from .u1 import Bond, Pair, Site, U1State, Window
+
+if TYPE_CHECKING:
+    from .u1_storage import SweepStorage
+from .u1 import Bond, Pair, Site, Window
 from .u1_batch import FactoredAction
 from .u1_factorization import select_ranks
 
@@ -25,6 +28,7 @@ class Mesh:
         self.size = dist.get_world_size(group)
         self.like = like
         self.calls = self.reduced = self.sent = self.received = 0
+        self.transfers: dict[str, int] = defaultdict(int)
         self.storage: dict[str, int] = {}
         self.peak = 0
         self.ownership: dict[int, int] = {}
@@ -44,20 +48,6 @@ class Mesh:
         mismatch = int(not torch.equal(total, check * self.size))
         if self.sum(check.new_tensor(mismatch)).item():
             raise ValueError("DMRG settings must agree across ranks.")
-
-    def synchronize_start(self, state: U1State) -> None:
-        """Use group rank zero's validated warm start on all devices."""
-        self.agree((state.bonds, [sorted(site) for site in state.blocks]))
-        for i, site in enumerate(state.blocks):
-            keys = sorted(site)
-            packed = torch.cat([site[k].reshape(-1) for k in keys])
-            if self.rank:
-                packed.zero_()
-            self.sum(packed)
-            blocks = torch.split(packed, [site[k].numel() for k in keys])
-            state.blocks[i] = {
-                k: block.view_as(site[k]) for k, block in zip(keys, blocks, strict=True)
-            }
 
     def sum(self, x: torch.Tensor) -> torch.Tensor:
         value = x.resolve_conj().contiguous()
@@ -81,13 +71,14 @@ class Mesh:
                 **self.storage,
             },
             communication={
+                **self.transfers,
                 "collectives": self.calls,
                 "all_reduce_input_bytes": self.reduced,
                 "halo_sent_bytes": self.sent,
                 "halo_received_bytes": self.received,
             },
             blockers=[
-                "Replicated input, active boundaries, returned MPS and final variance",
+                "Replicated input and returned MPS",
                 "Single-node complex128 Lanczos only",
             ],
         )
@@ -154,11 +145,11 @@ class Shard:
     ) -> tuple[float, float, list[int]]:
         packed = self.mesh.like.real.new_zeros(self.full_rank)
         source = iter(spectra)
-        for m, part in zip(self.charges, torch.split(packed, self.widths), strict=True):
+        for m, part in zip(self.charges, packed.split(self.widths), strict=True):
             if self.owner[m] == self.mesh.rank:
                 part.copy_(next(source))
         norm, loss, ranks = select_ranks(
-            list(torch.split(self.mesh.sum(packed), self.widths)), cap, cutoff
+            list(self.mesh.sum(packed).split(self.widths)), cap, cutoff
         )
         self.bond = {m: k for m, k in zip(self.charges, ranks, strict=True) if k}
         return (
@@ -186,14 +177,14 @@ class Shard:
 
     def solve(
         self,
-        env: u1_mpo.Environments,
+        env: SweepStorage,
         i: int,
         perturb: torch.Generator | None,
         iterations: int,
         dim: int | None,
         tolerance: float,
     ) -> RitzPair:
-        theta = self.local.join(env.site(i), env.site(i + 1))
+        theta = env.join(i, self.local, self.owner)
         if perturb is not None:
             noise = torch.empty_like(theta).normal_(generator=perturb)
             theta.add_(0.01 * noise / self.mesh.sum(noise.norm().square()).sqrt())
@@ -212,20 +203,9 @@ class Shard:
 class Exchange:
     """Exchange each remote source block once per destination and matvec."""
 
-    def __init__(self, shard: Shard, env: u1_mpo.Environments, i: int):
+    def __init__(self, shard: Shard, env: SweepStorage, i: int):
         self.mesh = mesh = shard.mesh
-        self.size = shard.local.size
-        left, right = env.outside(i)
-        paths = u1_mpo.paths(shard.full, env, i, left, right)
-        routes: dict[tuple[int, int], set[Pair]] = defaultdict(set)
-        targets = []
-        for path in paths:
-            source, target = path[:2]
-            a, b = shard.owner[_middle(source)], shard.owner[_middle(target)]
-            if a != b:
-                routes[a, b].add(source)
-            if b == mesh.rank:
-                targets.append(path)
+        left, right, targets, routes = env.bind(i, shard.full, shard.owner)
         self.exchange = bool(routes)
         self.send: list[slice] = []
         ghosts: list[Pair] = []
@@ -243,9 +223,9 @@ class Exchange:
                     for k in incoming
                 )
             )
-        layout = _pack(shard.full, list(shard.local.parts) + ghosts)
+        self.ghosts = _pack(shard.full, ghosts)
         self.apply = FactoredAction(
-            layout,
+            shard.local,
             targets,
             [x for (ch, _), x in left.items() if ch == "start"],
             [x for (ch, _), x in right.items() if ch == "done"],
@@ -266,4 +246,4 @@ class Exchange:
         self.mesh.sent += send.numel() * send.element_size()
         self.mesh.received += recv.numel() * recv.element_size()
         self.mesh.calls += 1
-        return self.apply(torch.cat([x, recv]))[: self.size]
+        return self.apply(x, {k: self.ghosts.view(recv, k) for k in self.ghosts.parts})

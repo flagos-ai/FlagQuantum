@@ -317,7 +317,9 @@ def _sweep_blocks(
             )
             if mesh is not None:
                 from .u1_sharded import Shard
+                from .u1_storage import SweepStorage
 
+                assert isinstance(env, SweepStorage)
                 shard = Shard(mesh, window)
                 pair = shard.solve(
                     env,
@@ -362,6 +364,9 @@ def _sweep_blocks(
             state.blocks[i : i + 2] = [first, second]
             state.bonds[i + 1] = bond
             env.invalidate(i)
+            if mesh is not None:
+                assert isinstance(env, SweepStorage)
+                env.assign(i, shard.owner)
             discarded += loss
             peak = max(peak, sum(bond.values()))
     return residual, discarded, peak
@@ -550,8 +555,6 @@ def run_dmrg(
         block_cores, offset = u1_mpo.compile_mpo(terms, n_qubits)
         if isinstance(initial_state, u1.U1State):
             state = initial_state.copy_for_sweep(n_qubits, n_particles, like, config)
-            if mesh is not None:
-                mesh.synchronize_start(state)
         elif isinstance(initial_state, str) and initial_state == "random":
             state = u1.random_state(n_qubits, n_particles, like, config, generator)
         else:
@@ -560,7 +563,9 @@ def run_dmrg(
             generator.manual_seed((seed + mesh.rank + 1) % (1 << 63))
             from .u1_storage import SweepStorage
 
-            env = SweepStorage(state, block_cores, mesh)
+            env = SweepStorage(
+                state, block_cores, mesh, warm=isinstance(initial_state, u1.U1State)
+            )
         else:
             env = u1_mpo.Environments(state, block_cores)
     energies: list[float] = []
@@ -641,8 +646,16 @@ def run_dmrg(
     state.config = config
     if isinstance(state, u1.U1State):
         assert isinstance(env, u1_mpo.Environments)
-        env.finish()
-        variance = u1_mpo.variance(state, env.cores, energies[-1]) / norm_squared
+        if mesh is not None:
+            from .u1_residual import residual_norm_squared
+
+            assert isinstance(env, SweepStorage)
+            env.release()
+            variance = residual_norm_squared(env, energies[-1]) / norm_squared
+            env.restore()
+        else:
+            env.release()
+            variance = u1_mpo.variance(state, env.cores, energies[-1]) / norm_squared
     else:
         assert isinstance(env, MPOEnvironment)
         variance = _variance(state, tuple(env.cores), energies[-1]) / norm_squared

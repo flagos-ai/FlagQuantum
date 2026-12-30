@@ -131,9 +131,13 @@ class FactoredAction:
                 (source, None if id(other) in identities else other, weight)
             )
 
-    def __call__(self, x: torch.Tensor) -> torch.Tensor:
+    def __call__(
+        self, x: torch.Tensor, remote: dict[Pair, torch.Tensor] | None = None
+    ) -> torch.Tensor:
         y = torch.zeros_like(x)
         inputs = {key: self.window.view(x, key) for key in self.window.parts}
+        if remote:
+            inputs.update(remote)
         for (key, on_right), (overlap, terms) in self.groups.items():
             out = self.window.view(y, key)
             acc = out if overlap is None else torch.zeros_like(out)
