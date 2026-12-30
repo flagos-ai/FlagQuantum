@@ -114,6 +114,22 @@ coefficient comparison includes plan construction and host output for both
 FlagQuantum paths. The expectation comparison reports prepared plans and
 a separate GPU timing including construction. All timings exclude first JIT.
 
+### Scalar readout dispatch
+
+The packaged CPU extension runs scalar readouts in C++ with the GIL released.
+It packs only wires touched by the circuit, preserving their relative order.
+Idle X or Y letters force a zero expectation while leaving term counts and
+pruning losses intact. Fixed-size keys allow vectorized XOR. The final run
+of one-wire Clifford gates becomes a diagonal test and a sign mask. Source
+trees without the extension and CPU calls with `return_terms=True` use NumPy.
+Rebuild the native extension after updating the source.
+
+CUDA plans with 1 to 16 branching rotations, at most 256 gates and provably
+disjoint branches can evaluate one path per thread in one kernel launch for
+unpruned scalar readout. The host sums one count and value per block. Work
+scales with the number of possible paths, even if some paths have zero weight.
+Other CUDA calls retain the general sparse algorithm.
+
 ### Wide-register benchmarks
 
 Run from the repository root with FlagQuantum installed. For Julia, clone
@@ -127,6 +143,7 @@ julia --project="$PP" -t1 benchmarks/internal/evidence/wide_pauli.jl
 python benchmarks/internal/evidence/wide_pauli.py
 python benchmarks/internal/evidence/wide_pauli.py --device cuda
 python benchmarks/internal/evidence/wide_pauli.py --device cuda --scaling
+python benchmarks/internal/evidence/wide_pauli.py --full-width
 ```
 
 Compare the term counts and zero-state expectations first. The paired
@@ -136,3 +153,29 @@ a gate vector and then overlapwithzero. GPU timings include scalar readback.
 The 8 to 18 active wires span the register. Register width does not imply
 a dense circuit. The separate scaling run measures seven warm calls per
 case and reports discarded L1 mass alongside latency.
+
+The full-width run applies H on every wire, a nearest-neighbor CNOT ladder
+and 12 evenly spaced RZ rotations. Compare the same script with and without
+the CPU extension. Verify the native entry point before timing a built wheel
+with `from flagquantum.simulation.kernels.native_cpu import _C` followed by
+`assert callable(_C.sparse_readout)`.
+
+### Mixed rotation workloads on CUDA
+
+For plans with at most 512 compiled gates and at least one branching
+rotation, a single CUDA block can process the initial expansion across
+multiple rotations. The disjoint scalar path above still takes precedence.
+Each step reads at most 1024 terms and may produce up to 2048 candidates.
+The block compares every word when matching XOR partners, applies pruning
+after merging, and compacts in primary-then-secondary order. Two 2048-row
+buffers alternate. If more than 1024 terms survive, the general algorithm
+resumes at the next gate with the current loss and remaining rotation count.
+A cap of 1024 or less keeps the entire propagation in the block. Output
+reduction, optional dictionary conversion and status readback are separate.
+
+Run `python benchmarks/internal/evidence/mixed_pauli.py --device cuda`
+on both revisions using the same script. It interleaves CX, CZ and RZ
+with repeated generators on 9, 14 and 19 active qubits. Each case reports
+the median of nine warm readouts, retained count, zero-state expectation
+and discarded L1 mass. Compare each pruning mode against the same mode.
+The hard cap of 512 terms does not enforce the adaptive budget of 0.01.

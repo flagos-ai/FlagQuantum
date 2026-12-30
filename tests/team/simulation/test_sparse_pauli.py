@@ -243,3 +243,112 @@ def test_cuda_selection_matches_stable_reference(size: int) -> None:
     keep[order] = np.cumsum(magnitude[order]) > 1.25
     adaptive = select_terms(cp.asarray(values), 0.0, None, 1.25)
     np.testing.assert_array_equal(adaptive.get(), keep)
+
+
+@pytest.mark.parametrize("device", _DEVICES)
+@pytest.mark.parametrize("width", [3, 33, 65, 129, 257, 1024])
+def test_scalar_paths_match_explicit_expansion(device: str, width: int) -> None:
+    if device == "cuda":
+        pytest.importorskip("cupy")
+    q = width - 1
+    circuit = fq.Circuit(width).x(q).h(q).s(q).h(0).cx(0, q).ry(1, 0.21).rzz(0, q, 0.43)
+    plan = SparsePauliPlan(circuit.to_ir(), device=device)
+    for letters in itertools.product("IXZY", repeat=3):
+        label = "".join(letters[:2]) + "I" * (width - 3) + letters[-1]
+        expected = plan.readout(label, return_terms=True)
+        actual = plan.readout(label)
+        assert actual.term_count == expected.term_count
+        assert actual.expectation == pytest.approx(expected.expectation, abs=1e-14)
+
+
+@pytest.mark.unit
+def test_native_merge_and_truncation() -> None:
+    pytest.importorskip("flagquantum.simulation.kernels.native_cpu._C")
+    circuit = fq.Circuit(65).x(64).h(64).s(64).h(0)
+    for angle in (0.31, -0.13, 0.13):
+        circuit.ry(0, angle).rz(64, angle).rxx(0, 64, angle)
+    plan = SparsePauliPlan(circuit.to_ir())
+    assert plan._native is not None
+    for letters in itertools.product("IXZY", repeat=2):
+        label = letters[0] + "I" * 63 + letters[1]
+        for cap, cutoff, budget in (
+            (None, 0.0, None),
+            (3, 1e-7, None),
+            (None, 0.0, 0.1),
+        ):
+            results = [
+                plan.readout(
+                    label,
+                    max_terms=cap,
+                    cutoff=cutoff,
+                    error_budget=budget,
+                    return_terms=terms,
+                )
+                for terms in (False, True)
+            ]
+            actual, expected = results
+            assert actual.term_count == expected.term_count
+            assert actual.expectation == pytest.approx(expected.expectation, abs=1e-13)
+            assert actual.discarded_l1 == pytest.approx(
+                expected.discarded_l1, abs=1e-13
+            )
+
+
+@pytest.mark.unit
+def test_idle_letters_and_native_limb_boundaries() -> None:
+    for width in (33, 65, 129, 257, 513, 1024):
+        circuit = fq.Circuit(width)
+        for q in range(width):
+            circuit.h(q)
+        plan = SparsePauliPlan(circuit.rzz(0, width - 1, 0.3).to_ir())
+        label = "X" * (width - 1) + "I"
+        assert plan.readout(label).expectation == pytest.approx(math.cos(0.3))
+        assert plan.readout(label).term_count == 2
+
+    plan = SparsePauliPlan(fq.Circuit(1024).ry(1023, 0.2).to_ir())
+    for letter in "IXZY":
+        result = plan.readout(letter + "I" * 1022 + "X")
+        assert result.term_count == 2
+        expected = math.sin(0.2) if letter in "IZ" else 0.0
+        assert result.expectation == pytest.approx(expected)
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize("active", [9, 10, 11, 13])
+def test_cuda_frontier_handoff(active: int) -> None:
+    pytest.importorskip("cupy")
+    circuit = fq.Circuit(65)
+    for i in range(active):
+        circuit.h(i)
+    for i in range(4):
+        circuit.cz(i, 64).rz(i, 0.23).rz(64, -0.17)
+    sites = [*range(active - 1), 64]
+    for i, q in enumerate(sites):
+        circuit.rz(q, 0.15 + 0.003 * i)
+    label = "".join("X" if i in sites else "I" for i in range(65))
+    plan = SparsePauliPlan(circuit.to_ir(), device="cuda")
+    reference = SparsePauliPlan(circuit.to_ir(), device="cuda")
+    assert plan._frontier is not None
+    reference._frontier = None
+    for cap, cutoff, budget in (
+        (None, 0.0, None),
+        (None, 1e-5, None),
+        (None, 0.0, 0.01),
+        (512, 0.0, None),
+        (1024, 1e-6, None),
+        (1025, 0.0, None),
+    ):
+        actual, expected = [
+            p.readout(
+                label,
+                max_terms=cap,
+                cutoff=cutoff,
+                error_budget=budget,
+                return_terms=True,
+            )
+            for p in (plan, reference)
+        ]
+        assert actual.term_count == expected.term_count
+        assert actual.expectation == pytest.approx(expected.expectation, abs=1e-12)
+        assert actual.discarded_l1 == pytest.approx(expected.discarded_l1, abs=1e-12)
+        assert actual.terms == pytest.approx(expected.terms, abs=1e-12)

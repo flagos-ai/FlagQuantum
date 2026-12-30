@@ -113,7 +113,7 @@ def merge_partners(
 # matching a stable sort. A positive allowance removes a prefix of ascending
 # magnitudes. A cap keeps a prefix of descending magnitudes instead.
 _SELECT = r"""
-extern "C" __global__ void select_terms(
+__device__ void select_block(
     const double* values, unsigned char* keep, int n, int padded,
     double cutoff, int cap, double allowance) {
     __shared__ double mag[2048];
@@ -164,6 +164,12 @@ extern "C" __global__ void select_terms(
         keep[row[i]] = sum > allowance;
     }
 }
+
+extern "C" __global__ void select_terms(
+    const double* values, unsigned char* keep, int n, int padded,
+    double cutoff, int cap, double allowance) {
+    select_block(values, keep, n, padded, cutoff, cap, allowance);
+}
 """
 
 
@@ -193,3 +199,86 @@ def select_terms(
         ),
     )
     return keep
+
+
+# With disjoint branches no intermediate key can cancel another. A path is
+# one bit per rotation, even when a commuting term has a zero branch.
+_PATHS = r"""
+extern "C" __global__ void paths(
+    const unsigned long long* initial, const int* shifts,
+    const unsigned char* delta, const double* factor, const double* branch,
+    const unsigned long long* change, const unsigned char* rotations,
+    int words, int gates, int paths, double* partial) {
+    typedef unsigned long long Word;
+    const int t = threadIdx.x;
+    int path = blockIdx.x * 256 + t;
+    double w = path < paths ? 1.0 : 0.0;
+    Word key[32];
+    for (int k = 0; k < words; ++k) key[k] = initial[k];
+    for (long long g = 0; g < gates && w != 0; ++g) {
+        const int a = shifts[2*g], b = shifts[2*g+1];
+        const int x = (key[a/64] >> (a%64)) & 3;
+        const int y = (key[b/64] >> (b%64)) & 3;
+        const long long j = 16*g + x + 4*y;
+        if (rotations[g] && (path & 1)) {
+            w *= branch[j];
+            for (int k = 0; k < words; ++k) key[k] ^= change[g*words+k];
+        } else {
+            w *= factor[j];
+            const Word d = delta[j];
+            key[a/64] ^= (d & 3) << (a%64);
+            key[b/64] ^= (d >> 2) << (b%64);
+        }
+        path >>= rotations[g];
+    }
+    Word bits = 0;
+    for (int k = 0; k < words; ++k) bits |= key[k];
+    __shared__ double value[256];
+    __shared__ int count[256];
+    value[t] = (bits & 0x5555555555555555ULL) ? 0 : w;
+    count[t] = w != 0;
+    for (int stride = 128; stride; stride /= 2) {
+        __syncthreads();
+        if (t < stride) {
+            value[t] += value[t+stride];
+            count[t] += count[t+stride];
+        }
+    }
+    if (!t) {
+        partial[2*blockIdx.x] = value[0];
+        partial[2*blockIdx.x+1] = count[0];
+    }
+}
+"""
+
+
+def path_kernel() -> cp.RawKernel:
+    """Run one bounded disjoint expansion in a single CUDA launch."""
+    import cupy as cp
+
+    return cp.RawKernel(_PATHS, "paths")
+
+
+def gather_terms(
+    rows: cp.ndarray, keys: cp.ndarray, change: cp.ndarray, weights: cp.ndarray
+) -> tuple[cp.ndarray, cp.ndarray]:
+    """Collect surviving keys and coefficients without intermediate index arrays."""
+    import cupy as cp
+
+    n, words = keys.shape
+    out = cp.empty((len(rows), words), dtype=cp.uint64)
+    values = cp.empty(len(rows), dtype=cp.float64)
+    gather = cp.ElementwiseKernel(
+        "int64 index, raw uint64 keys, raw uint64 change, raw float64 weights, "
+        "int64 n, int32 words",
+        "raw uint64 out, float64 value",
+        """
+        const long long src = (index < n ? index : index-n) * words;
+        for (int k = 0; k < words; ++k)
+            out[(long long)i*words+k] = keys[src+k] ^ (index < n ? 0ULL : change[k]);
+        value = weights[index];
+        """,
+        "fq_sparse_gather",
+    )
+    gather(rows, keys, change, weights, cp.int64(n), cp.int32(words), out, values)
+    return out, values
