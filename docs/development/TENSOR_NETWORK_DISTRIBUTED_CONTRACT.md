@@ -73,6 +73,18 @@ The first and last matchings must be complete. Interior layers may omit links
 while retaining their orientation and order. The planner checks the resulting
 contraction tree against the same storage limits as the complete grid.
 
+For complete six-layer square grids with odd side lengths from 7 through 17,
+four or eight ranks can also use the folded global Z path. Each layer applies
+one RX, RY or RZ rotation per wire in row-major order. CX matchings alternate
+between horizontal and vertical lines. Start at offset zero for the first two
+layers, one for the next two and zero for the last two. Each line leaves one
+site unmatched. Its rotation remains independent of the fused CX pairs.
+
+The planner can group more compatible contractions during single-slice CUDA
+replay by dropping size-one axes internally. The public result retains its
+original shape. On shallow grids, adding ranks may leave most small products
+on every rank, so compare synchronized step times at both rank counts.
+
 ## Scope of the recorded probe
 
 The two-node probe below declares its cut explicitly. Its summaries retain
