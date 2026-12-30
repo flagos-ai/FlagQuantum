@@ -184,3 +184,70 @@ def test_split_binds_complete_waves_only(
             context.layout_receive_buffer = buffer[: buffer.numel() // 2]
             compact = joint.bind_joint(sweep, swaps, fuse=True)
             assert compact is not None and compact.consumed == 0
+
+
+@pytest.mark.parametrize("prefix", [None, 0, 1])
+def test_split_replay_only_prefetches_independent_tail(
+    monkeypatch: pytest.MonkeyPatch, prefix: int | None
+) -> None:
+    """A receive can consume the entire local interval before a rank gate."""
+    from unittest.mock import Mock
+
+    from flagquantum.runtime.executors.statevector.sharding.communication.joint import (
+        JointExchange,
+    )
+    from flagquantum.runtime.executors.statevector.sharding.communication.split import (
+        SplitReceive,
+    )
+    from flagquantum.runtime.executors.statevector.sharding.execution.replay import (
+        Replay,
+        Step,
+        _execute,
+    )
+    from flagquantum.simulation.statevector.triton.sharding import Batch
+
+    state = torch.zeros(1, 16, dtype=torch.complex64)
+    sweep = cast(
+        _ShardedForwardSweep,
+        SimpleNamespace(
+            ir=SimpleNamespace(instructions=(None,) * 4),
+            index=0,
+            local_count=0,
+            peak_scratch=0,
+            shard_state=SimpleNamespace(amplitudes=state),
+            cx_segment_scratch=None,
+        ),
+    )
+    plan = Replay(())
+    plan.exchanges[0] = JointExchange(
+        (),
+        (),
+        (),
+        0,
+        False,
+        first_half=0,
+        split=SplitReceive(ctypes.c_void_p(1), ()),
+    )
+    receive = Mock(return_value=True)
+    monkeypatch.setattr(JointExchange, "submit", receive)
+    batch = Batch()
+    submit = Mock()
+    monkeypatch.setattr(batch, "submit", submit)
+    if prefix is None:
+        # The next gate needs its own communication boundary.
+        next_exchange = Mock(return_value=False)
+        plan.exchanges[3] = cast(JointExchange, SimpleNamespace(submit=next_exchange))
+        plan.tails[3] = Step(4, batch, ())
+    else:
+        batch.half_prefix = prefix
+        plan.steps[3] = Step(4, batch, ())
+    _execute(sweep, plan, 17)
+    assert sweep.index == sweep.local_count == 4
+    if prefix:
+        receive.assert_called_once_with(sweep, batch=batch, stream=17)
+        submit.assert_called_once_with(state, None, 17, skip_prefix=True)
+    else:
+        receive.assert_called_once_with(sweep)
+        submit.assert_called_once_with(state, None, 17)
+    if prefix is None:
+        next_exchange.assert_called_once_with(sweep)
