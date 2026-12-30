@@ -61,13 +61,16 @@ def factor_blocks(
     used_gram = False
     for matrix in matrices:
         rows, cols = matrix.shape
-        # Keep tall blocks on SVD. Forming their left basis via Gram would
-        # need another QR, and wide blocks already expose the correct basis.
+        # Distributed frontiers can become slightly tall after truncation.
+        # The Gram helper reorthogonalizes their projected basis with QR.
+        # Preserve the existing single-device dispatch limits.
         gram = (
             driver == "gram_eigh_fp64"
             and matrix.is_cuda
-            and 128 <= rows <= cols <= 8192
+            and min(rows, cols) >= 128
+            and ((rows <= cols <= 8192) if group is None else max(rows, cols) <= 24576)
         )
+        permutation = None
         if gram:
             try:
                 u, _, v = _gram_eigh_projected_svd(matrix, use_fp64=True)
@@ -77,9 +80,6 @@ def factor_blocks(
                 s, permutation = torch.sort(
                     torch.linalg.vector_norm(v, dim=1), descending=True, stable=True
                 )
-                retained = permutation[:cap]
-                u = u.index_select(1, retained)
-                v = v.index_select(0, retained)
             except RuntimeError as exc:
                 if not _is_linalg_error(exc):
                     raise
@@ -89,14 +89,21 @@ def factor_blocks(
                 matrix, full_matrices=False, driver="gesvd" if matrix.is_cuda else None
             )
         used_gram |= gram
-        factors.append((u, s, v, gram))
+        factors.append((u, s, v, permutation if gram else None))
         spectra.append(s)
     norm, loss, ranks = (group.select if group else select_ranks)(spectra, cap, cutoff)
     result = []
-    for (u, s, v, gram), rank in zip(factors, ranks, strict=True):
+    for (u, s, v, permutation), rank in zip(factors, ranks, strict=True):
         k = int(rank)
-        right = v[:k] if gram else s[:k, None] * v[:k]
-        result.append((u[:, :k], right / norm**0.5))
+        if permutation is not None:
+            # Materialize only the columns retained by the global charge budget.
+            indices = permutation[:k]
+            left = u.index_select(1, indices)
+            right = v.index_select(0, indices)
+        else:
+            left = u[:, :k]
+            right = s[:k, None] * v[:k]
+        result.append((left, right / norm**0.5))
     return result, loss, "u1_gram_eigh_fp64" if used_gram else "u1_svd"
 
 

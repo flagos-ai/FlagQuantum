@@ -330,7 +330,12 @@ def _sweep_blocks(
                     local_tolerance,
                 )
                 first, second, bond, loss = shard.split(
-                    pair.vector, cap, state.config.cutoff, move_left, split_counts
+                    pair.vector,
+                    cap,
+                    state.config.cutoff,
+                    move_left,
+                    split_counts,
+                    driver=state.config.svd_driver or "gesvd",
                 )
             else:
                 theta = window.join(state.blocks[i], state.blocks[i + 1])
@@ -418,11 +423,13 @@ def run_dmrg(
 
     Pass a caller-owned single-node process_group on all ranks with identical
     inputs to shard U(1) Lanczos vectors and charge factorizations. This mode
-    requires complex128 and gesvd. The returned MPS is complete on each rank.
+    requires double precision, Lanczos and an explicit split driver. The
+    returned MPS is complete on each rank. For real Hamiltonians use
+    dtype=torch.float64 to keep distributed work in real arithmetic.
 
     Each sweep includes both directions. Convergence requires an absolute energy
     change within tolerance and every local residual within local_tolerance.
-    Energy and variance use normalized complex128 contractions on the same
+    Energy and variance use normalized double-precision contractions on the same
     device. For complex64 states the local basis and repeated operator
     applications use complex64, with complex128 environments and verification.
     On CUDA, svd_driver="gram_eigh_fp64" opts into a projected split using
@@ -468,8 +475,13 @@ def run_dmrg(
     if target.type not in ("cpu", "cuda") or dtype not in (
         torch.complex64,
         torch.complex128,
+        torch.float64,
     ):
-        raise ValueError("DMRG requires CPU or CUDA and complex64 or complex128.")
+        raise ValueError(
+            "DMRG requires CPU or CUDA and complex64, complex128 or sharded float64."
+        )
+    if dtype == torch.float64 and process_group is None:
+        raise ValueError("float64 requires a sharded U(1) solve.")
     validate_krylov_dim(krylov_dim)
     if solver not in ("lanczos", "thick_restart", "davidson"):
         raise ValueError("Unknown DMRG solver.")
@@ -534,11 +546,11 @@ def run_dmrg(
         if (
             n_particles is None
             or solver != "lanczos"
-            or dtype != torch.complex128
-            or svd_driver != "gesvd"
+            or dtype not in (torch.float64, torch.complex128)
+            or automatic
         ):
             raise ValueError(
-                "Sharding requires n_particles, complex128, lanczos and gesvd."
+                "Sharding requires n_particles, double precision, lanczos and an explicit split driver."
             )
     # Accumulate environments and measure the original coefficients in double
     # precision. Single-precision solves cast only the centered local operator.
@@ -553,6 +565,15 @@ def run_dmrg(
         env = MPOEnvironment(state.tensors, cores)
     else:
         block_cores, offset = u1_mpo.compile_mpo(terms, n_qubits)
+        if dtype == torch.float64:
+            if any(edge.weight.imag for core in block_cores for edge in core):
+                raise ValueError(
+                    "float64 requires a real Hamiltonian. Use complex128 for imaginary hopping."
+                )
+            block_cores = [
+                tuple(edge._replace(weight=edge.weight.real) for edge in core)
+                for core in block_cores
+            ]
         if isinstance(initial_state, u1.U1State):
             state = initial_state.copy_for_sweep(n_qubits, n_particles, like, config)
         elif isinstance(initial_state, str) and initial_state == "random":

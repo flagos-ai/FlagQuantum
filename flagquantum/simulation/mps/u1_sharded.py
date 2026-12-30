@@ -79,7 +79,7 @@ class Mesh:
             },
             blockers=[
                 "Replicated input and returned MPS",
-                "Single-node complex128 Lanczos only",
+                "Single-node double-precision Lanczos only",
             ],
         )
 
@@ -145,11 +145,11 @@ class Shard:
     ) -> tuple[float, float, list[int]]:
         packed = self.mesh.like.real.new_zeros(self.full_rank)
         source = iter(spectra)
-        for m, part in zip(self.charges, packed.split(self.widths), strict=True):
+        for m, part in zip(self.charges, torch.split(packed, self.widths), strict=True):
             if self.owner[m] == self.mesh.rank:
                 part.copy_(next(source))
         norm, loss, ranks = select_ranks(
-            list(self.mesh.sum(packed).split(self.widths)), cap, cutoff
+            list(torch.split(self.mesh.sum(packed), self.widths)), cap, cutoff
         )
         self.bond = {m: k for m, k in zip(self.charges, ranks, strict=True) if k}
         return (
@@ -169,9 +169,11 @@ class Shard:
         cutoff: float,
         move_left: bool,
         counts: dict[str, int],
+        *,
+        driver: str = "gesvd",
     ) -> tuple[Site, Site, Bond, float]:
         first, second, _, loss = self.local.split(
-            x, cap, cutoff, move_left, counts=counts, group=self
+            x, cap, cutoff, move_left, counts=counts, group=self, driver=driver
         )
         return first, second, self.bond, loss
 
@@ -187,7 +189,9 @@ class Shard:
         theta = env.join(i, self.local, self.owner)
         if perturb is not None:
             noise = torch.empty_like(theta).normal_(generator=perturb)
-            theta.add_(0.01 * noise / self.mesh.sum(noise.norm().square()).sqrt())
+            noise.div_(self.mesh.sum(noise.norm().square()).sqrt())
+            theta.add_(noise, alpha=0.01)
+            del noise
         action = Exchange(self, env, i)
         return lowest_ritz_pair(
             action,
@@ -207,6 +211,7 @@ class Exchange:
         self.mesh = mesh = shard.mesh
         left, right, targets, routes = env.bind(i, shard.full, shard.owner)
         self.exchange = bool(routes)
+        self.units = 2 if mesh.like.is_complex() else 1
         self.send: list[slice] = []
         ghosts: list[Pair] = []
         self.inputs: list[int] = []
@@ -214,12 +219,12 @@ class Exchange:
         for peer in range(mesh.size):
             outgoing = [shard.local.parts[k] for k in sorted(routes[mesh.rank, peer])]
             self.send.extend(outgoing)
-            self.inputs.append(sum(2 * (s.stop - s.start) for s in outgoing))
+            self.inputs.append(sum(self.units * (s.stop - s.start) for s in outgoing))
             incoming = sorted(routes[peer, mesh.rank])
             ghosts.extend(incoming)
             self.outputs.append(
                 sum(
-                    2 * (shard.full.parts[k].stop - shard.full.parts[k].start)
+                    self.units * (shard.full.parts[k].stop - shard.full.parts[k].start)
                     for k in incoming
                 )
             )
@@ -235,10 +240,10 @@ class Exchange:
         if not self.exchange:
             return self.apply(x)
         send = torch.cat([x[s] for s in self.send]) if self.send else x.new_empty(0)
-        recv = x.new_empty(sum(self.outputs) // 2)
+        recv = x.new_empty(sum(self.outputs) // self.units)
         dist.all_to_all_single(
-            torch.view_as_real(recv).flatten(),
-            torch.view_as_real(send).flatten(),
+            torch.view_as_real(recv).flatten() if self.units == 2 else recv,
+            torch.view_as_real(send).flatten() if self.units == 2 else send,
             self.outputs,
             self.inputs,
             group=self.mesh.group,
@@ -246,4 +251,5 @@ class Exchange:
         self.mesh.sent += send.numel() * send.element_size()
         self.mesh.received += recv.numel() * recv.element_size()
         self.mesh.calls += 1
+        del send
         return self.apply(x, {k: self.ghosts.view(recv, k) for k in self.ghosts.parts})

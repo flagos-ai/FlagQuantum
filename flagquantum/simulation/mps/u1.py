@@ -112,7 +112,9 @@ class U1State:
                     or q + n - i < particles
                 ):
                     raise ValueError("Invalid U(1) virtual charge.")
-                rows = torch.cat(pieces, dim=1).to(torch.complex128)
+                rows = torch.cat(pieces, dim=1).to(
+                    torch.complex128 if like.is_complex() else torch.float64
+                )
                 errors.append(
                     (rows @ rows.mH - torch.eye(d, device=like.device)).abs().max()
                 )

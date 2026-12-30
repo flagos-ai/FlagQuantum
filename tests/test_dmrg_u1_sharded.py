@@ -214,6 +214,34 @@ def _worker(rank: int, url: str) -> None:
             )
             dist.all_reduce(balance)
             assert int(balance) == 0
+        from benchmarks.runners.tn.dmrg_u1_window import _initial_state
+
+        warm = _initial_state(4, "cpu", torch.float64)
+        real = run_dmrg(
+            h,
+            n_qubits=6,
+            n_particles=3,
+            dtype=torch.float64,
+            initial_state=warm,
+            process_group=group,
+            max_bond=8,
+            krylov_dim=4,
+        )
+        assert isinstance(real.state, u1.U1State)
+        assert real.converged and real.energy_variance < 1e-16
+        assert real.energy == pytest.approx(-9.974308535551707, abs=1e-9)
+        assert all(
+            x.dtype == torch.float64
+            for site in real.state.blocks
+            for x in site.values()
+        )
+        assert real.precision == "float64"
+        memory = real.to_dict()["memory"]
+        assert isinstance(memory, dict) and memory["peak_local_vector_bytes"] % 8 == 0
+        with pytest.raises(ValueError, match="explicit split driver"):
+            run_dmrg(
+                h, n_qubits=6, n_particles=3, process_group=group, svd_driver="auto"
+            )
         # Both ranks begin with the same valid layout but different gauges.
         # Rank zero supplies a single shared warm start.
         chiral = Hamiltonian(
@@ -224,6 +252,14 @@ def _worker(rank: int, url: str) -> None:
                 for c, op in [(1, "XX"), (1, "YY"), (0.2, "XY"), (-0.2, "YX")]
             ]
         )
+        with pytest.raises(ValueError, match="real Hamiltonian"):
+            run_dmrg(
+                chiral,
+                n_qubits=6,
+                n_particles=2,
+                dtype=torch.float64,
+                process_group=group,
+            )
         initial = run_dmrg(h, n_qubits=6, n_particles=2, max_sweeps=1, cutoff=0).state
         assert isinstance(initial, u1.U1State)
         if rank:
@@ -252,3 +288,82 @@ def _worker(rank: int, url: str) -> None:
 def test_sharded_sweeps(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("LOCAL_WORLD_SIZE", "2")
     mp.spawn(_worker, args=((tmp_path / "store").as_uri(),), nprocs=2)
+
+
+@pytest.mark.parametrize("bond", [8, 16, 32])
+def test_compact_real_start(bond: int) -> None:
+    from benchmarks.runners.tn.dmrg_u1_window import _initial_state
+
+    real = _initial_state(bond, "cpu", torch.float64)
+    reference = _initial_state(bond, "cpu", torch.complex128)
+    torch.testing.assert_close(
+        real.to_mps().to_statevector().to(torch.complex128),
+        reference.to_mps().to_statevector(),
+    )
+    for site in real.blocks:
+        for block in site.values():
+            assert (
+                block.untyped_storage().nbytes()
+                <= 2 * max(block.shape) * block.element_size()
+            )
+
+
+def test_real_path_requires_group() -> None:
+    h = heisenberg_chain_hamiltonian(4)
+    with pytest.raises(ValueError, match="sharded"):
+        run_dmrg(h, n_qubits=4, n_particles=2, dtype=torch.float64)
+
+
+def _cuda_split_worker(rank: int, url: str) -> None:
+    torch.cuda.set_device(rank)
+    dist.init_process_group(
+        "nccl",
+        rank=rank,
+        world_size=2,
+        init_method=url,
+        timeout=timedelta(seconds=90),
+        device_id=torch.device("cuda", rank),
+    )
+    try:
+        group = dist.group.WORLD
+        assert group is not None
+        # The two ranks own different shapes, and reversing the sweep
+        # exchanges the tall and wide projection cases.
+        window = u1.Window({0: 135, 1: 145}, {1: 140, 2: 150})
+        for dtype in (torch.float64, torch.complex128):
+            x = torch.randn(
+                window.size,
+                device="cuda",
+                dtype=dtype,
+                generator=torch.Generator(device="cuda").manual_seed(31),
+            )
+            x = x / x.norm()
+            mesh = Mesh(group, x[0], "projection")
+            for move_left in (False, True):
+                shard = Shard(mesh, window)
+                local = torch.cat([x[window.parts[k]] for k in shard.local.parts])
+                counts: dict[str, int] = {}
+                a, b, bond, loss = shard.split(
+                    local, 251, 0.0, move_left, counts, driver="gram_eigh_fp64"
+                )
+                aa, bb, expected, discarded = window.split(x, 251, 0.0, move_left)
+                assert counts == {"u1_gram_eigh_fp64": 1}
+                assert bond == expected
+                assert loss == pytest.approx(discarded, abs=1e-11)
+                torch.testing.assert_close(
+                    mesh.sum(window.join(a, b)),
+                    window.join(aa, bb),
+                    atol=1e-10,
+                    rtol=1e-9,
+                )
+    finally:
+        dist.destroy_process_group()
+
+
+@pytest.mark.skipif(
+    not dist.is_nccl_available() or torch.cuda.device_count() < 2,
+    reason="requires two CUDA devices and NCCL",
+)
+def test_cuda_projected_shards(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("LOCAL_WORLD_SIZE", "2")
+    mp.spawn(_cuda_split_worker, args=((tmp_path / "store").as_uri(),), nprocs=2)

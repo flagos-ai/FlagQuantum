@@ -92,7 +92,9 @@ def _reorthogonalize(
         coeff = (active @ w.conj()).conj() if large else active.conj() @ w
         if reduce_sum is not None:
             coeff = reduce_sum(coeff)
-        w = w - coeff @ active
+            w.addmv_(active.T, coeff, alpha=-1)
+        else:
+            w = w - coeff @ active
     return w
 
 
@@ -143,8 +145,11 @@ def lowest_ritz_pair(
     validate_krylov_dim(krylov_dim)
     if (reduce_sum is None) != (global_size is None):
         raise ValueError("Sharded Lanczos requires both reduction and global size.")
-    if reduce_sum is not None and initial.dtype != torch.complex128:
-        raise ValueError("Sharded Lanczos requires complex128.")
+    if reduce_sum is not None and initial.dtype not in (
+        torch.complex128,
+        torch.float64,
+    ):
+        raise ValueError("Sharded Lanczos requires double precision.")
     limit = min(max_iterations, initial.numel() if global_size is None else global_size)
     budget = limit
     if krylov_dim is not None and krylov_dim < limit:
@@ -182,7 +187,7 @@ def _cycle(
     if not 0 < float(norm) < math.inf:
         raise ValueError("Expected a finite nonzero seed.")
     basis = initial.new_empty((count, initial.numel()))
-    basis[0] = initial.reshape(-1) / norm
+    torch.div(initial.reshape(-1), norm, out=basis[0])
     single = initial.dtype in (
         torch.float32,
         torch.complex64,
@@ -235,14 +240,22 @@ def _cycle(
                 alpha = reduce_sum(alpha)
 
         tri[j, j] = alpha.real
-        w = y - alpha.real * q
+        # The action may return a view of the basis. Only overwrite our
+        # private recurrence buffer and release the action before projection.
+        scale = torch.linalg.vector_norm(y)
+        w = alpha.real * q
+        torch.sub(y, w, out=w)
+        del y
         if j:
-            w = w - tri[j, j - 1] * basis[j - 1]
+            w.sub_(tri[j, j - 1] * basis[j - 1])
         active = basis[: j + 1]
         w = _reorthogonalize(active, w, reduce_sum)
-        beta = length(w)
-        scale = length(y)
-        del y
+        if reduce_sum is None:
+            beta = length(w)
+        else:
+            # Both squared norms are ready after reorthogonalization.
+            local = torch.stack((w.norm(), scale))
+            beta, scale = reduce_sum(local.square()).sqrt().unbind()
         skip = False
         if beta.is_cuda:
             breakdown, coupling, entry = _cuda_step(alpha, beta, scale, eps)
@@ -267,7 +280,7 @@ def _cycle(
                 coeff = vectors[:, 0]
             if stop or bool(beta * coeff[-1].abs() <= tolerance):
                 x = coeff.to(initial.dtype) @ active
-                x = x / length(x)
+                x.div_(length(x))
                 if stop:
                     # Verification can need a second, wider two-site workspace.
                     del q, active, basis, w
@@ -280,6 +293,9 @@ def _cycle(
                         j + 1,
                         residual <= tolerance,
                     )
+                del x
         tri[j + 1, j] = tri[j, j + 1] = beta
-        basis[j + 1] = w / beta
+        # Avoid carrying a full window through the next operator exchange.
+        torch.div(w, beta, out=basis[j + 1])
+        del w
     raise RuntimeError("Lanczos iteration did not return a Ritz pair.")
