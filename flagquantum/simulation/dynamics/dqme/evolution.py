@@ -15,6 +15,7 @@ from ..problem import _error, _solve_max_iterations
 from .generator import Generator, Operator, SearchWorkspace
 from .graded import block_count, edge_count
 from .packing import HermitianPacking
+from .parity import ParityAction, ParityLayout
 
 
 @dataclass(frozen=True)
@@ -115,7 +116,7 @@ Capture = Callable[[Step, torch.Tensor, torch.Tensor], Step]
 class PreparedRK4:
     """Reusable numerical data only. The state and trajectory are fresh per call."""
 
-    generator: Generator | None = None
+    generator: Generator | ParityAction | None = None
     indices: torch.Tensor | None = None
     replay: Step | None = None
 
@@ -124,6 +125,7 @@ def propagate(
     problem: Problem,
     *,
     capture: Capture | None = None,
+    parity: bool = False,
     prepared: PreparedRK4 | None = None,
     local_kernel: str | None = None,
     reduce_max: Callable[[torch.Tensor], torch.Tensor] | None = None,
@@ -133,6 +135,7 @@ def propagate(
     physical, defect, snapshots, finite = propagate_tensors(
         problem,
         capture=capture,
+        parity=parity,
         prepared=prepared,
         rk_steps=rk_steps,
         local_kernel=local_kernel,
@@ -155,6 +158,7 @@ def propagate_tensors(
     problem: Problem,
     *,
     capture: Capture | None = None,
+    parity: bool = False,
     prepared: PreparedRK4 | None = None,
     local_kernel: str | None = None,
     reduce_max: Callable[[torch.Tensor], torch.Tensor] | None = None,
@@ -162,7 +166,11 @@ def propagate_tensors(
 ) -> tuple[torch.Tensor, float, tuple[torch.Tensor, ...], torch.Tensor]:
     """Keep finite checks on device until the mapped parameter chunk is complete."""
     rho = problem.initial
-    blocks = initial_blocks(problem)
+    if parity:
+        blocks = rho.new_zeros(problem.auxiliary_count, 2)
+        blocks[0] = rho.diagonal()
+    else:
+        blocks = initial_blocks(problem)
     generator: Callable[[torch.Tensor], torch.Tensor]
     if not problem.couplings:
         from ..lindblad.generator import Liouvillian
@@ -175,7 +183,9 @@ def propagate_tensors(
         if prepared is not None and prepared.generator is not None:
             generator = prepared.generator
         else:
-            gen = problem.generator(local_kernel=local_kernel)
+            raw = problem.generator(local_kernel=local_kernel)
+            gen = ParityAction(raw, ParityLayout.tiers(problem)) if parity else raw
+            del raw
             if prepared is not None:
                 prepared.generator = gen
             generator = gen
@@ -192,7 +202,7 @@ def propagate_tensors(
         generator = packed_derivative
     keep_all = problem.store_hierarchy == "all" and bool(problem.couplings)
     snapshots = [state] if keep_all else []
-    trajectory = [rho]
+    trajectory = [rho.diagonal() if parity else rho]
     del blocks
     defect = 0.0
     intervals = problem.times.diff()
@@ -272,9 +282,15 @@ def propagate_tensors(
         else:
             trajectory.append(state[0].clone() if problem.couplings else state)
     physical = torch.stack(trajectory)
+    if parity:
+        physical = torch.diag_embed(physical)
     finite = torch.isfinite(physical).all() & torch.isfinite(state).all()
     if problem.couplings and problem.store_hierarchy == "final":
-        snapshots.append(state)
+        if parity:
+            assert isinstance(generator, ParityAction)
+            snapshots.append(generator.layout.unpack(state))
+        else:
+            snapshots.append(state)
     return physical, defect, tuple(snapshots), finite
 
 

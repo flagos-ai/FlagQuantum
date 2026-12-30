@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 import torch
 
 from flagquantum.simulation.dynamics.dqme.evolution import PreparedRK4
+from flagquantum.simulation.dynamics.dqme.parity import preserves_parity
 
 if TYPE_CHECKING:
     from .dqme import DQMEPlan
@@ -79,3 +80,22 @@ class PlanCache:
             entry = (key, PreparedRK4())
             self._entry = entry
         return entry[1]
+
+
+def uses_parity(plan: DQMEPlan) -> bool:
+    """Keep full storage for history, continuations and adaptive trials."""
+    if plan.shard is not None:
+        return plan.shard.parity is not None
+    p = plan.problem
+    return (
+        plan.solver == "direct"
+        and plan.tier_search is None
+        and plan.accuracy_policy is None
+        and plan.memory_limit_bytes is None
+        and p.store_hierarchy != "all"
+        and p.workspace is None
+        and p.method == "runge-kutta"
+        and not p.compression
+        and not p.times.requires_grad
+        and preserves_parity(p)
+    )

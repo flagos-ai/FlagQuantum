@@ -13,7 +13,7 @@ import torch.distributed as dist
 from flagquantum.errors import CapabilityError, PlanningError
 from flagquantum.simulation.dynamics.dqme.evolution import PreparedRK4, Problem
 from flagquantum.simulation.dynamics.dqme.generator import Domain, can_fuse
-from flagquantum.simulation.dynamics.dqme.parity import ParityHalo, preserves_parity
+from flagquantum.simulation.dynamics.dqme.parity import ParityLayout, preserves_parity
 from flagquantum.simulation.dynamics.dqme.shard import (
     Partition,
     evolve_local,
@@ -88,7 +88,7 @@ def select_candidate(
     scalar = p.initial.element_size()
     size = p.initial.numel() * scalar
     dense = direct_storage(blocks, edges, scalar, size, 1, bool(p.fermionic))
-    projected = False
+    projected = paired = False
     if (
         p.fermionic
         and ctx.backend == "nccl"
@@ -97,9 +97,13 @@ def select_candidate(
         and plan.memory_limit_bytes is None
     ):
         eligible = p.initial.shape == (2, 2) and plan.local_kernel == "triton_csr"
-        flag = torch.tensor(int(eligible), device=ctx.device)
+        # Negotiate both capabilities with the existing planning collective.
+        flag = torch.tensor(
+            int(eligible) + int(eligible and preserves_parity(p)), device=ctx.device
+        )
         dist.all_reduce(flag, op=dist.ReduceOp.MIN, group=ctx.process_group)
-        projected = bool(flag.item())
+        level = int(flag.item())
+        projected, paired = level >= 1, level == 2
     use, reason, estimate = select_distribution(
         modes=sum(p.mode_counts),
         tier=p.max_tier,
@@ -112,6 +116,7 @@ def select_candidate(
         graded=bool(p.fermionic),
         budget=plan.memory_limit_bytes,
         projected=projected,
+        paired=paired,
         cuda_graph=plan.cuda_graph,
     )
     estimate["dense_bytes"] = dense
@@ -131,10 +136,12 @@ def select_distribution(
     budget: int | None,
     graded: bool = False,
     projected: bool = False,
+    paired: bool = False,
     cuda_graph: bool = False,
 ) -> tuple[bool, str, dict[str, int]]:
     """Compare per-stage work and halo bounds without constructing a partition."""
-    halo, saved = _traffic(modes, tier, blocks, edges, block_bytes, ranks, graded)
+    wire = block_bytes // 2 if paired else block_bytes
+    halo, saved = _traffic(modes, tier, blocks, edges, wire, ranks, graded)
     # H800 fixed RK4 crossover was marginal at 27,132 blocks and clear
     # at 77,520. Avoid splitting below one CSR tile per CUDA rank.
     floor = max(32768, 1024 * ranks) if cuda else 1024
@@ -143,7 +150,14 @@ def select_distribution(
     # the local work even with graph replay.
     if projected:
         floor = max(floor, 96 * 1024 if cuda_graph and ranks >= 4 else 192 * 1024)
+    if paired:
+        # Compact local stages leave less compute to amortize the exchange.
+        if not cuda_graph or ranks < 4:
+            floor = max(floor, 256 * 1024)
+        elif ranks < 8:
+            floor = max(floor, 128 * 1024)
     info = dict(
+        parity_eligible=int(paired),
         two_level_projection=int(projected),
         cuda_graph=int(cuda_graph),
         ranks=ranks,
@@ -190,6 +204,8 @@ def choose_workers(
     blocks = estimate["blocks"]
     edges = estimate["edges"]
     size = p.initial.numel() * p.initial.element_size()
+    if estimate.get("parity_eligible"):
+        size //= 2
     # Heuristic for narrow CUDA matrices. Reverse halo exchange and the
     # gradient reductions require more work per rank to amortize launch cost.
     training = p.require_gradients or has_live_inputs(p)
@@ -230,22 +246,22 @@ class Shard:
     fused_bytes: int
     policy: TierSearch | None = None
     probing: bool = False
-    parity: ParityHalo | None = None
+    parity: ParityLayout | None = None
+
+    @property
+    def storage_bytes(self) -> int:
+        return self.block_bytes if self.parity is None else self.block_bytes // 2
 
     @property
     def local_bytes(self) -> int:
-        return self.part.size * self.block_bytes
+        return self.part.size * self.storage_bytes
 
     @property
     def minimum_bytes(self) -> int:
         return (
-            _storage(self.part, self.block_bytes, self.scalar_bytes)
+            _storage(self.part, self.storage_bytes, self.scalar_bytes)
             + self.fused_bytes
-            + (
-                0
-                if self.parity is None
-                else self.parity.send.nbytes + self.parity.receive.nbytes
-            )
+            + (0 if self.parity is None else self.parity.bits.nbytes)
             + max(0, self.checkpoint_intervals - 1) * self.local_bytes
         )
 
@@ -259,7 +275,7 @@ class Shard:
         replay = max(0, self.checkpoint_intervals * stages - saved)
         if c.rank >= self.workers:
             calls = saved = replay = warmup = 0
-        wire = self.block_bytes if self.parity is None else self.block_bytes // 2
+        wire = self.storage_bytes
         info: dict[str, Any] = dict(
             halo_encoding="dense" if self.parity is None else "fermion_parity",
             halo_block_bytes=wire,
@@ -273,7 +289,7 @@ class Shard:
             rank_ownership=[p.start, p.stop],
             block_order="occupation_prefix",
             local_state_bytes=self.local_bytes,
-            halo_bytes=sum(p.incoming) * self.block_bytes,
+            halo_bytes=sum(p.incoming) * wire,
             halo_exchange="async_overlap_local_generator",
             coupling_kernel=(
                 ("triton_csr" if self.fused_bytes else "torch_index_add")
@@ -460,7 +476,7 @@ def prepare(
         p.initial.element_size(),
         fused_bytes,
         policy,
-        parity=None if dense else ParityHalo.build(p, local),
+        parity=None if dense else ParityLayout.build(p, local),
     )
 
 

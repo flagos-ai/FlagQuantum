@@ -140,7 +140,11 @@ def test_parity_halo_roundtrip(world):
     from dataclasses import replace
     from itertools import product
 
-    from flagquantum.simulation.dynamics.dqme.parity import ParityHalo, preserves_parity
+    from flagquantum.simulation.dynamics.dqme.parity import (
+        ParityAction,
+        ParityLayout,
+        preserves_parity,
+    )
 
     dot = fq.Register(1, name="dot")
     n = fq.fermion.number(dot)
@@ -175,12 +179,13 @@ def test_parity_halo_roundtrip(world):
         odd = (sum(digits) - digits[2]) % 2
         state[row, 0, 1 - odd] = state[row, 1, odd] = 0
     parts = [partition(p, i, world, align=True) for i in range(world)]
-    codecs = [ParityHalo.build(p, part) for part in parts]
+    layouts = [ParityLayout.build(p, part) for part in parts]
+    pairs = state.sum(-1)
     sends = [
-        codec.pack(state[part.start : part.stop]).split(part.outgoing)
-        for codec, part in zip(codecs, parts, strict=True)
+        pairs[part.start : part.stop][list(part.indices)].split(part.outgoing)
+        for part in parts
     ]
-    for rank, codec in enumerate(codecs):
+    for rank, layout in enumerate(layouts):
         payload = torch.cat([send[rank] for send in sends])
         expected = []
         for part in parts:
@@ -190,4 +195,73 @@ def test_parity_halo_roundtrip(world):
                 for i in part.indices[offset : offset + part.outgoing[rank]]
             )
         assert payload.numel() == 2 * len(expected)
-        assert torch.equal(codec.unpack(payload), state[expected])
+        shard = parts[rank]
+        owned = pairs[shard.start : shard.stop]
+        full = torch.cat((state[shard.start : shard.stop], state[expected]))
+        assert torch.equal(layout.unpack(torch.cat((owned, payload))), full)
+        gen = Generator(
+            p.hamiltonian,
+            p.couplings,
+            p.mode_counts,
+            p.coefficients,
+            p.max_tier,
+            p.collapse,
+            shard.domain,
+            fermionic=p.fermionic,
+        )
+        actual = ParityAction(gen, layout).local_derivative(
+            owned, lambda payload=payload: payload
+        )
+        torch.testing.assert_close(actual, gen(full).sum(-1), atol=1e-12, rtol=0)
+
+
+@pytest.mark.parametrize("mixed", [False, True])
+@pytest.mark.parametrize("tier", [1, 3, 6])
+def test_parity_action_and_checkpoint(mixed, tier):
+    from dataclasses import replace
+
+    from flagquantum.simulation.dynamics.dqme.parity import ParityAction, ParityLayout
+
+    dot = fq.Register(1, name="dot")
+    n = fq.fermion.number(dot)
+    lead = d.FermionicBath(
+        eta_plus=[0.2 + 0.03j, 0.04],
+        eta_minus=[0.1, 0.03],
+        gamma_plus=[0.8, 1.1 - 0.1j],
+        gamma_minus=[0.8, 1.1 + 0.1j],
+    )
+    items = [d.Interaction(operator=fq.fermion.annihilate(dot), bath=lead)]
+    if mixed:
+        items.append(
+            d.Interaction(
+                operator=n, bath=d.BosonicBath([0.2 - 0.01j, 0.1], [0.7, 1.2])
+            )
+        )
+    system = d.OpenQuantumSystem(
+        registers=[dot], hamiltonian=0.33 * n, interactions=items
+    )
+    opts = dict(initial_state={dot: 1}, times=[0.0, 0.04, 0.11, 0.15])
+    plan = fq.plan(system, solver=d.DQME(max_tier=tier), **opts)
+    p = plan.problem
+    layout = ParityLayout.tiers(p)
+    gen = p.generator()
+    pairs = torch.randn(p.auxiliary_count, 2, dtype=torch.complex128)
+    action = ParityAction(gen, layout)
+    torch.testing.assert_close(
+        layout.unpack(action(pairs)), gen(layout.unpack(pairs)), atol=1e-12, rtol=0
+    )
+    ref = fq.run(system, solver=d.DQME(max_tier=tier, store_hierarchy="all"), **opts)
+    assert plan.state_bytes * 2 == ref.plan.state_bytes
+    assert plan.to_dict()["state_encoding"] == "fermion_parity"
+    assert ref.plan.to_dict()["state_encoding"] == "dense"
+    assert (
+        replace(plan, memory_limit_bytes=10**9).to_dict()["state_encoding"] == "dense"
+    )
+    for _ in range(2):
+        result = fq.run(plan)
+        torch.testing.assert_close(
+            result.density_matrices, ref.density_matrices, atol=1e-12, rtol=0
+        )
+        torch.testing.assert_close(
+            result.checkpoint().blocks, ref.checkpoint().blocks, atol=1e-12, rtol=0
+        )

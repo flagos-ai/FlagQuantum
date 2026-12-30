@@ -45,6 +45,7 @@ class Transfer:
     csr: tuple[torch.Tensor, ...] | None = None
 
     projection: torch.Tensor | None = None
+    odd: bool = False
 
     def fuse(self, blocks: int, initial: torch.Tensor) -> Transfer:
         """Group all incoming links by destination for FlagQuantum's CSR kernel."""
@@ -73,6 +74,7 @@ class Transfer:
             self.right,
             (offsets, self.source[order], weights, rows),
             projection,
+            self.odd,
         )
 
     def project(self, flat: torch.Tensor) -> torch.Tensor:
@@ -91,12 +93,10 @@ class Transfer:
         *,
         rows: int | None = None,
         interior: torch.Tensor | None = None,
-        products: torch.Tensor | None = None,
     ) -> torch.Tensor:
         shape = (len(out) if rows is None else rows, *out.shape[1:])
         if self.projection is not None:
-            if products is None:
-                products = self.project(flat.flatten(1))
+            products = self.project(flat.flatten(1))
             if interior is None:
                 left, right = (x.reshape(shape) for x in products.chunk(2, dim=-1))
             else:
@@ -113,6 +113,12 @@ class Transfer:
         else:
             left = (self.operator @ flat).reshape(shape)
             right = (flat @ self.operator).reshape(shape)
+        return self.reduce(out, left, right)
+
+    def reduce(
+        self, out: torch.Tensor, left: torch.Tensor, right: torch.Tensor
+    ) -> torch.Tensor:
+        """Accumulate incoming links for full or parity-restricted products."""
         if self.csr is not None:
             from ...kernels.triton.numerics.dqme import accumulate
 
@@ -251,6 +257,7 @@ def transfers(
             torch.cat([x.source for x in items]),
             torch.cat([x.left for x in items]),
             torch.cat([x.right for x in items]),
+            odd=statistics[owner],
         )
-        for items in groups.values()
+        for (owner, _), items in groups.items()
     ]

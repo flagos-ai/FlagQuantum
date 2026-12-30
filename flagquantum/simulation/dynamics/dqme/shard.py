@@ -14,7 +14,7 @@ from ..integrators.adaptive import RK4Interval, adaptive_interval
 from .evolution import Capture, PreparedRK4, Problem, Step
 from .generator import Domain, Generator
 from .graded import block_count
-from .parity import ParityHalo
+from .parity import ParityAction, ParityLayout
 
 
 @dataclass(frozen=True)
@@ -295,13 +295,14 @@ def evolve_local(
     exchange: Callable[[torch.Tensor], Callable[[], torch.Tensor]],
     *,
     capture: Capture | None = None,
-    parity: ParityHalo | None = None,
+    parity: ParityLayout | None = None,
     prepared: PreparedRK4 | None = None,
     checkpoint_intervals: int = 0,
     error_norm: Callable[[torch.Tensor], torch.Tensor] | None = None,
     rk_steps: list[RK4Interval] | None = None,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """Integrate owned rows only. Boundary data are refreshed at every RK stage."""
+    gen: Generator | ParityAction
     if prepared is not None and prepared.generator is not None:
         gen = prepared.generator
         assert prepared.indices is not None
@@ -328,12 +329,15 @@ def evolve_local(
             gen.prepare_overlap(p.initial)
         elif capture is None:
             gen.eager_shard = True
+        if parity is not None:
+            gen = ParityAction(gen, parity)
         indices = torch.tensor(part.indices, device=p.initial.device, dtype=torch.long)
         if prepared is not None:
             prepared.generator, prepared.indices = gen, indices
-    state = p.initial.new_zeros(part.size, *p.initial.shape)
+    initial = p.initial.diagonal() if parity is not None else p.initial
+    state = initial.new_zeros(part.size, *initial.shape)
     if part.start == 0:
-        state[0] = p.initial
+        state[0] = initial
     elif p.initial.requires_grad:
         # The first reverse exchange must participate even on non-vacuum ranks.
         state[0] = p.initial * 0
@@ -345,15 +349,10 @@ def evolve_local(
                 # Sorted halo row zero is the only possible nonzero input at
                 # initialization. Every rank already has the physical state.
                 first = False
-                halo = current.new_zeros(sum(part.incoming), *p.initial.shape)
+                halo = current.new_zeros(sum(part.incoming), *initial.shape)
                 if part.needs_vacuum:
-                    halo[0] = p.initial
+                    halo[0] = initial
                 return gen.local_derivative(current, lambda: halo)
-            if parity is not None:
-                received = exchange(parity.pack(current))
-                if gen.graded[0].csr is not None and 0 < len(parity.receive) < 2**28:
-                    return gen.local_derivative(current, received, parity=parity)
-                return gen.local_derivative(current, lambda: parity.unpack(received()))
             finish = exchange(current.index_select(0, indices))
             return gen.local_derivative(current, finish)
 
@@ -418,4 +417,6 @@ def evolve_local(
             state = execute(state, dt)
         physical.append(state[0].clone())
     trajectory = torch.stack(physical)
+    if parity is not None:
+        trajectory = torch.diag_embed(trajectory)
     return trajectory, torch.isfinite(state).all() & torch.isfinite(trajectory).all()

@@ -61,7 +61,7 @@ from flagquantum.simulation.dynamics.problem import (
 from . import _execution_settings, _infer_n_qubits, _observables
 from .accuracy import AccuracyPolicy, mode_limits, refine
 from .graph import capture_interval
-from .prepared import PlanCache, direct_storage
+from .prepared import PlanCache, direct_storage, uses_parity
 from .tiers import TierConvergence, TierSearch, search
 
 if TYPE_CHECKING:
@@ -230,7 +230,7 @@ class DQMEPlan:
         size = (
             rho.real.element_size() if self.problem.compression else rho.element_size()
         )
-        return self.auxiliary_count * rho.numel() * size
+        return self.auxiliary_count * (2 if uses_parity(self) else rho.numel()) * size
 
     def to_dict(self) -> dict[str, object]:
         """Report execution properties without serializing the live graph."""
@@ -239,6 +239,7 @@ class DQMEPlan:
         selection: dict[str, object] = {}
         if p.fermionic:
             selection.update(
+                state_encoding="fermion_parity" if uses_parity(self) else "dense",
                 fermionic_modes=p.fermion_modes,
                 bath_statistics=["fermionic" if f else "bosonic" for f in p.fermionic],
             )
@@ -1212,6 +1213,7 @@ def _execute(plan: DQMEPlan) -> DQMEResult:
     states, defect, snapshots = propagate(
         plan.problem,
         capture=capture_interval if plan.cuda_graph else None,
+        parity=uses_parity(plan),
         local_kernel=plan.local_kernel,
         prepared=prepared,
         reduce_max=reduce_max,

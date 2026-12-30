@@ -580,19 +580,36 @@ def test_two_level_projection(width, dtype):
     reason="requires NVIDIA CUDA",
 )
 @pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
-def test_unpack_project_fermion_halo(dtype):
+def test_parity_csr_projection(dtype):
     pytest.importorskip("triton")
-    from flagquantum.simulation.kernels.triton.numerics.dqme import unpack_project
+    from flagquantum.simulation.dynamics.dqme.parity import ParityAction, ParityLayout
 
+    dot = fq.Register(1, name="dot")
+    n = fq.fermion.number(dot)
+    d = fq.dynamics
+    bath = d.FermionicBath(
+        eta_plus=[0.03] * 6,
+        eta_minus=[0.02] * 6,
+        gamma_plus=list(range(1, 7)),
+        gamma_minus=list(range(1, 7)),
+    )
+    model = d.OpenQuantumSystem(
+        registers=[dot],
+        hamiltonian=0.2 * n,
+        coupling=fq.fermion.annihilate(dot),
+        bath=bath,
+    )
+    p = fq.plan(
+        model,
+        solver=d.DQME(max_tier=5),
+        initial_state={dot: 1},
+        times=[0.0, 0.01],
+        options=fq.ExecutionOptions(device="cuda", precision=str(dtype).split(".")[-1]),
+    ).problem
+    layout = ParityLayout.tiers(p)
     rng = torch.Generator(device="cuda").manual_seed(31)
-    payload = torch.randn(1031, 2, device="cuda", dtype=dtype, generator=rng)
-    matrix = torch.randn(4, 8, device="cuda", dtype=dtype, generator=rng)
-    row = torch.arange(len(payload), device="cuda")
-    odd = row % 2
-    positions = torch.stack((4 * row + odd, 4 * row + 3 - odd), 1).flatten()
-    restored, products = unpack_project(payload, positions, matrix)
-    expected = payload.new_zeros(len(row), 2, 2)
-    expected[row, 0, odd] = payload[:, 0]
-    expected[row, 1, 1 - odd] = payload[:, 1]
-    torch.testing.assert_close(restored, expected, atol=0, rtol=0)
-    torch.testing.assert_close(products, expected.flatten(1) @ matrix)
+    pairs = torch.randn(p.auxiliary_count, 2, device="cuda", dtype=dtype, generator=rng)
+    gen = p.generator(local_kernel="triton_csr")
+    assert gen.graded[0].csr is not None
+    actual = ParityAction(gen, layout)(pairs)
+    torch.testing.assert_close(layout.unpack(actual), gen(layout.unpack(pairs)))

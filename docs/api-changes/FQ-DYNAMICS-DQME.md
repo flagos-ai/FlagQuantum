@@ -299,28 +299,38 @@ Inspect `distribution_estimate` for `minimum_work_blocks`,
 `peak_rows_with_halo` and `peak_local_links`. These are separate maxima
 over ranks after partitioning, so they need not occur on the same rank.
 
-### Parity-preserving halo exchange
+### Parity-preserving hierarchy evolution
 
-For a single two-level system with fermionic or mixed reservoirs, the
-sharded solver can send two complex entries per boundary block. Even
-fermion occupation preserves the diagonal pattern of the initial density.
-Odd occupation places the entries on the other diagonal. The receiving
-rank infers this pattern from its hierarchy links. There is no precision
-conversion, tolerance cutoff or change in RK stages.
+For eligible two-level fermionic and mixed reservoirs, direct RK4 stores
+two complex numbers per auxiliary block throughout the solve. For even
+fermion occupation they are the diagonal entries. For odd occupation they
+are the off-diagonal entries in row order. The same layout applies to RK
+stages and to rows exchanged between ranks. No tolerance cutoff or
+precision change is involved.
 
-This optimization requires fixed-tier inference from a diagonal initial
-density, a diagonal Hamiltonian, diagonal bosonic operators and purely
-off-diagonal fermionic operators. The planner checks exact zeros in the
-dense operators. All ranks must qualify. Training, collapse operators,
-explicit memory budgets and unsupported layouts retain dense exchange.
-Rebuild the plan after changing the model or initial state.
+This path requires fixed-tier inference from a diagonal initial density,
+a diagonal Hamiltonian, diagonal bosonic operators and purely off-diagonal
+fermionic operators. The planner checks exact zeros in the dense operators.
+All ranks must qualify for sharded execution. Gradients, collapse operators,
+explicit memory limits, continuation from a checkpoint, adaptive searches,
+full history and unsupported layouts retain dense evolution.
 
-Inspect a sharded plan with `plan.to_dict()`. The `halo_encoding` field is
-`"fermion_parity"` or `"dense"`. The `halo_block_bytes` field and the
-communication byte counts describe payloads. The `halo_bytes` field
-continues to describe the full reconstructed input buffer. On eligible
-Triton shards, the first coupling projection restores these inputs in
-the same kernel for use by the remaining interactions.
+Automatic placement accounts for the lower work per block when deciding
+whether to shard. Explicit sharding still uses the entire process group.
+
+The default final checkpoint is expanded back to the public tier order.
+Physical density matrices, expectation values and checkpoint shapes are
+unchanged. Use `store_hierarchy="none"` to avoid retaining a final checkpoint
+when only the physical trajectory is needed. Sharded plans still only
+return the physical trajectory.
+
+For fermionic plans, `plan.to_dict()["state_encoding"]` reports
+`"fermion_parity"` or `"dense"`. The `state_bytes` field counts one working
+state, local to the rank for distributed execution. It excludes operator
+tables, RK temporaries and expanded checkpoints. On sharded plans,
+`halo_bytes` counts the received input buffer in the selected encoding,
+`halo_block_bytes` counts one exchanged block and `halo_encoding`
+identifies the payload layout.
 
 ## Fermionic reservoirs in the direct hierarchy
 

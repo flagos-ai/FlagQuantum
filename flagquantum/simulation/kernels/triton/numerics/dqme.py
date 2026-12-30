@@ -24,9 +24,6 @@ def _project(
     rows: tl.tensor,
     width: tl.constexpr,
     batch: tl.constexpr,
-    positions: tl.tensor,
-    restored: tl.tensor,
-    packed: tl.constexpr,
 ) -> None:
     row = tl.program_id(0) * batch + tl.arange(0, batch)
     col = tl.arange(0, width)
@@ -36,20 +33,8 @@ def _project(
     imag = tl.full((batch, width), 0.0, data.dtype.element_ty)
     for i in tl.static_range(4):
         pos = 2 * (row * 4 + i)
-        if packed:
-            # The first selected column is zero for even rows, one for odd.
-            bit = tl.load(positions + 2 * row, valid, 0) % 4
-            active = valid & ((i == bit) | (i == 3 - bit))
-            src = 2 * (2 * row + i // 2)
-            x = tl.load(data + src, active, 0.0)
-            y = tl.load(data + src + 1, active, 0.0)
-            tl.store(restored + pos, x, valid)
-            tl.store(restored + pos + 1, y, valid)
-        else:
-            x = tl.load(data + pos, valid, 0.0)
-            y = tl.load(data + pos + 1, valid, 0.0)
-        x = x[:, None]
-        y = y[:, None]
+        x = tl.load(data + pos, valid, 0.0)[:, None]
+        y = tl.load(data + pos + 1, valid, 0.0)[:, None]
         k = 2 * (i * width + col)
         a = tl.load(matrix + k)[None, :]
         b = tl.load(matrix + k + 1)[None, :]
@@ -92,35 +77,9 @@ def project(data: torch.Tensor, matrix: torch.Tensor) -> torch.Tensor:
         rows,
         width,
         batch,
-        None,
-        None,
-        False,
         num_warps=4,
     )
     return result
-
-
-def unpack_project(
-    data: torch.Tensor, positions: torch.Tensor, matrix: torch.Tensor
-) -> tuple[torch.Tensor, torch.Tensor]:
-    """Restore the two-level halo and project its first interaction in one pass."""
-    rows = len(data)
-    restored = data.new_empty(rows, 2, 2)
-    products = data.new_empty(rows, 8)
-    batch = 64
-    _project[(triton.cdiv(rows, batch),)](
-        torch.view_as_real(data),
-        torch.view_as_real(matrix),
-        torch.view_as_real(products),
-        rows,
-        8,
-        batch,
-        positions,
-        torch.view_as_real(restored),
-        True,
-        num_warps=4,
-    )
-    return restored, products
 
 
 @jit

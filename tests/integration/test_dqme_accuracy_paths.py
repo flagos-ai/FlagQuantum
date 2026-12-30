@@ -245,3 +245,36 @@ def test_projected_distribution_crossover(ranks, blocks, graph, expected):
     assert estimate["cuda_graph"] == int(graph)
     assert decide(10**7)[:2] == (True, "local_storage_exceeds_budget")
     assert decide(projected=False)[0]
+
+
+@pytest.mark.parametrize(
+    "ranks,blocks,graph,shard",
+    [
+        (2, 216860, True, False),
+        (4, 110056, True, False),
+        (8, 110056, True, True),
+        (4, 216860, True, True),
+        (8, 216860, True, True),
+        (4, 216860, False, False),
+    ],
+)
+def test_compact_parity_work_threshold(ranks, blocks, graph, shard):
+    from flagquantum.runtime.evolution.sharded import select_distribution
+
+    use, _, estimate = select_distribution(
+        modes=22,
+        tier=6,
+        blocks=blocks,
+        edges=5 * blocks,
+        block_bytes=64,
+        ranks=ranks,
+        cuda=True,
+        dense_bytes=10**8,
+        budget=None,
+        graded=True,
+        projected=True,
+        paired=True,
+        cuda_graph=graph,
+    )
+    assert use == shard
+    assert estimate["parity_eligible"] == 1
