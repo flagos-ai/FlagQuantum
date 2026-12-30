@@ -40,6 +40,9 @@ def exchange_buffers(
     state = sweep.shard_state.amplitudes
     from ..communication.joint import compact_joint_buffers
 
+    reserved = getattr(sweep, "joint_reservation", None)
+    if reserved is not None:
+        return reserved[0], reserved[1], None
     divisor = 4 if sweep.auto_layout and compact_joint_buffers(sweep) else 2
     shape = (state.shape[0], state.shape[1] // divisor)
     if (
@@ -298,6 +301,7 @@ def _key(sweep: _ShardedForwardSweep) -> tuple[object, ...] | None:
         sweep.cx_segment_decision,
         sweep.auto_cx_segment,
         sweep.exchange_buffer_bytes,
+        getattr(sweep, "joint_reservation", None) is not None,
         sweep.layout_slots is not None,
         get_bool("FQ_STATEVECTOR_SHARD_PIPELINE", False),
         joint_mode(),

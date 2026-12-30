@@ -61,7 +61,18 @@ def _axis(ir: CircuitIR, plan: PersistentStatevectorLayoutPlan) -> int:
     chosen = min(range(3), key=cost.__getitem__)
     # A split adds peer messages. Require two more remote boundaries
     # whose exchanged positions leave the leading axis free.
-    return chosen if remote[0] - remote[chosen] >= 2 else 0
+    if remote[0] - remote[chosen] < 2:
+        return 0
+    if local == 29:
+        # Keep the compact fallback legal at every subsequent boundary.
+        # Only the initial projection may occupy the split axis.
+        first = plan.swaps[0].before_instruction
+        if any(
+            s.local_physical_qubit == chosen and s.before_instruction != first
+            for s in plan.swaps
+        ):
+            return 0
+    return chosen
 
 
 def place_pipeline_axis(
@@ -69,10 +80,10 @@ def place_pipeline_axis(
     order: tuple[int, ...],
     plan: PersistentStatevectorLayoutPlan,
 ) -> tuple[CircuitIR, tuple[int, ...], PersistentStatevectorLayoutPlan]:
-    """Keep the measured 27-bit shard geometry below compact buffer selection."""
+    """Restrict changes to measured two-host shard geometries."""
     if (
         plan.rank_bits != 3
-        or plan.n_qubits - plan.rank_bits != 27
+        or plan.n_qubits - plan.rank_bits not in (27, 29)
         or ir.dtype != "complex64"
         or not get_bool("FQ_STATEVECTOR_JOINT_PIPELINE", True)
         or not get_bool("FQ_STATEVECTOR_SECTOR_COPY", True)

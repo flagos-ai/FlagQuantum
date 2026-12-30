@@ -136,6 +136,31 @@ def wide_layout_fits(device: torch.device, group: dist.ProcessGroup | None) -> b
     return bool(vote.item())
 
 
+def _reserve_joint_halves(
+    state: torch.Tensor, group: dist.ProcessGroup | None
+) -> tuple[torch.Tensor, torch.Tensor] | None:
+    """Use two half-shard buffers only if every worker can hold both."""
+    # Allocate the vote before trying optional storage. A failed allocation
+    # must still participate in the same collective as successful peers.
+    vote = torch.zeros((), device=state.device, dtype=torch.int32)
+    buffers = None
+    try:
+        # Keep another shard free for scratch, NCCL and allocator overhead.
+        enough = cuda_free_bytes(state.device) >= 2 * state.nbytes
+    except RuntimeError:
+        enough = False
+    if enough:
+        shape = (1, state.numel() // 2)
+        try:
+            buffers = (state.new_empty(shape), state.new_empty(shape))
+        except torch.OutOfMemoryError:
+            buffers = None
+        if buffers is not None:
+            vote.fill_(1)
+    dist.all_reduce(vote, op=dist.ReduceOp.MIN, group=group)
+    return buffers if vote.item() else None
+
+
 def prepare_storage(sweep: _ShardedForwardSweep, *, fresh: bool = False) -> None:
     """Borrow only private graph buffers. Rebuild caller-visible indices."""
     from ...local_execution import (
@@ -173,6 +198,27 @@ def prepare_storage(sweep: _ShardedForwardSweep, *, fresh: bool = False) -> None
         sweep.shard_state = _wrap_shard(
             sweep.plan, sweep.rank, graph.buffers[0], compact
         )
+    # Vote once per sweep, including replay cache hits. A fresh restart
+    # can be rank-local and must reuse the original transport decision.
+    state = sweep.shard_state.amplitudes
+    if (
+        not fresh
+        and scope is None
+        and sweep.auto_layout
+        and sweep.forward_only
+        and sweep.world_size == 8
+        and sweep.local_world_size == 4
+        and state.is_cuda
+        and state.shape == (1, 1 << 29)
+        and state.dtype == torch.complex64
+        and sweep.swaps_before
+        and get_bool("FQ_STATEVECTOR_SECTOR_COPY", True)
+        and not cuda_stream_is_capturing(state.device)
+    ):
+        from ..communication.joint import compact_joint_buffers
+
+        if compact_joint_buffers(sweep):
+            sweep.joint_reservation = _reserve_joint_halves(state, sweep.process_group)
     sweep.layout_send_buffer = sweep.layout_receive_buffer = sweep.layout_slots = None
     sweep.hierarchical_send_buffer = sweep.hierarchical_receive_buffer = None
     sweep.hierarchical_quant_buffers = None

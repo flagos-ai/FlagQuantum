@@ -41,8 +41,9 @@ def _route(
     return CircuitIR(n, tuple(gates)), identity, plan
 
 
-def test_pipeline_axis_preserves_logical_program_and_rank_addresses() -> None:
-    source, order, plan = _route()
+@pytest.mark.parametrize("n", [30, 32])
+def test_pipeline_axis_preserves_logical_program_and_rank_addresses(n: int) -> None:
+    source, order, plan = _route(n)
     ir, placed, mapped = place_pipeline_axis(source, order, plan)
     assert placed[:3] == (1, 0, 2)
     assert ir.metadata["statevector_logical_to_physical_wires"] == placed
@@ -66,7 +67,7 @@ def test_pipeline_axis_preserves_logical_program_and_rank_addresses() -> None:
         )
 
 
-@pytest.mark.parametrize("n,rounds", [(30, 2), (29, 4), (31, 4), (32, 4)])
+@pytest.mark.parametrize("n,rounds", [(30, 2), (29, 4), (31, 4), (32, 2), (33, 4)])
 def test_unmeasured_or_single_remote_opportunity_keeps_original(
     n: int, rounds: int
 ) -> None:
@@ -102,3 +103,50 @@ def test_precision_and_direct_pair_keep_original_slots() -> None:
         ),
     )
     assert place_pipeline_axis(source, order, direct)[2] is direct
+
+
+@pytest.mark.parametrize("outcome", ["enough", "low", "unknown", "allocation", "peer"])
+def test_joint_reservation_requires_unanimous_capacity(
+    monkeypatch: pytest.MonkeyPatch, outcome: str
+) -> None:
+    import torch
+    import torch.distributed as dist
+
+    from flagquantum.runtime.executors.statevector.sharding.execution import graph
+
+    state = torch.empty(1, 64, dtype=torch.complex64)
+    votes: list[int] = []
+
+    def free(device: torch.device) -> int:
+        assert device == state.device
+        if outcome == "unknown":
+            raise RuntimeError("memory query unavailable")
+        return 2 * state.nbytes - int(outcome == "low")
+
+    def agree(vote: torch.Tensor, *, op: object, group: object) -> None:
+        assert group is None and op == dist.ReduceOp.MIN
+        votes.append(int(vote.item()))
+        if outcome == "peer":
+            vote.zero_()
+
+    monkeypatch.setattr(graph, "cuda_free_bytes", free)
+    monkeypatch.setattr(dist, "all_reduce", agree)
+    if outcome == "allocation":
+        original = state.new_empty
+        requests: list[tuple[int, ...]] = []
+
+        def allocate(shape: tuple[int, ...]) -> torch.Tensor:
+            requests.append(shape)
+            if len(requests) == 2:
+                raise torch.OutOfMemoryError("second half unavailable")
+            return original(shape)
+
+        monkeypatch.setattr(state, "new_empty", allocate)
+    result = graph._reserve_joint_halves(state, None)
+    assert votes == [int(outcome in ("enough", "peer"))]
+    if outcome == "enough":
+        assert result is not None
+        assert all(t.shape == (1, 32) and t.dtype == state.dtype for t in result)
+        assert result[0].data_ptr() != result[1].data_ptr()
+    else:
+        assert result is None

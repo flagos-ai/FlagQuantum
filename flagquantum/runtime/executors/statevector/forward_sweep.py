@@ -144,6 +144,7 @@ class _ShardedForwardSweep:
     shard_state: StatevectorShardState
     borrowed_graph: bool
     joint_staging: torch.Tensor | None = None
+    joint_reservation: tuple[torch.Tensor, torch.Tensor] | None = None
     layout_send_buffer: torch.Tensor | None
     layout_receive_buffer: torch.Tensor | None
     layout_slots: torch.Tensor | None
