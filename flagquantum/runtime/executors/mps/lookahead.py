@@ -86,7 +86,7 @@ def _advance_disjoint_layer(
         completed[pos] = info
 
 
-def _advance_right_tail(
+def _advance_sweep_tail(
     state: RankOwnedMPSState,
     instructions: Sequence[Instruction],
     index: int,
@@ -94,35 +94,38 @@ def _advance_right_tail(
     rotations: dict[int, torch.Tensor],
     completed: dict[int, Mapping[str, Any]],
 ) -> None:
-    """Run commuting exact gates while the left owner projects the boundary.
+    """Run commuting exact gates while waiting for the other boundary owner.
 
     Leave every intervening projection and the first exact neighbor
     pending. Later same-axis rotations commute with that neighbor and
-    preserve the right isometry seen by the projections.
+    preserve the exterior isometry seen by the projections.
     """
-    start = max(instructions[index].wires)
+    start = min(instructions[index].wires)
     local = state.local_tensors
+    step = -1 if start in local else 1
     cap = state.config.max_bond
+    assert cap is not None
     pending = None
     for pos in range(index + 1, len(instructions)):
         gate = instructions[pos]
-        left = start + pos - index - 1
-        if left + 1 not in local or gate.wires not in (
-            (left, left + 1),
-            (left + 1, left),
+        left = start + step * (pos - index)
+        if (
+            left not in local
+            or left + 1 not in local
+            or gate.wires
+            not in (
+                (left, left + 1),
+                (left + 1, left),
+            )
         ):
             break
-        # In the saturated interior the next projection keeps the
-        # existing bond size. Never consume its inputs ahead of time.
-        if (
-            pending is None
-            and dimensions[left] == dimensions[left + 1] == dimensions[left + 2] == cap
-        ):
+        rows, bond, cols = dimensions[left : left + 3]
+        # A saturated projection leaves its bond unchanged, even when
+        # the exterior dimension is smaller than a non-power-of-two cap.
+        if pending is None and bond == cap and 2 * min(rows, cols) > cap:
             continue
-        if (
-            dimensions[left + 1] != 2 * dimensions[left + 2]
-            or dimensions[left] <= dimensions[left + 2]
-        ):
+        outer, inner = (cols, rows) if step > 0 else (rows, cols)
+        if bond != 2 * outer or inner <= outer:
             break
         if pending is None:
             pending = gate.name
@@ -167,7 +170,10 @@ def _projected_layer_work(
     if 2 * min(dims[left], dims[left + 2]) <= sweep.cap:
         return None
     if adjacent is not None:
-        if left != start - 1:
+        if left not in (start - 1, end) or index + 1 == len(instructions):
+            return None
+        nxt = left + (1 if left < start else -1)
+        if instructions[index + 1].wires not in ((nxt, nxt + 1), (nxt + 1, nxt)):
             return None
         return partial(adjacent, state, instructions, index, dims, rotations, completed)
     # Boundary work runs after prepare. At a local cut the exterior must

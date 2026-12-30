@@ -79,7 +79,7 @@ from .factorization import (
 )
 from .lookahead import (
     _advance_disjoint_layer,
-    _advance_right_tail,
+    _advance_sweep_tail,
     _projected_layer_work,
 )
 from .metadata_transport import all_gather_json
@@ -803,7 +803,7 @@ def execute_torch_distributed_mps_forward(
                         ir.instructions,
                         instruction_index,
                         *advance_args,
-                        adjacent=_advance_right_tail if full_sweeps else None,
+                        adjacent=_advance_sweep_tail if full_sweeps else None,
                     )
                 if shard_order:
                     sweep.select_block(shard_order, two_site_gate_index, state)

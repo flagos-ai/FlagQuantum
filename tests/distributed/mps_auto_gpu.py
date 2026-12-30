@@ -21,6 +21,57 @@ from flagquantum.simulation.mps.factorization import (
 )
 
 
+from flagquantum.simulation.mps.rank_local import apply_rank_local_mps_instruction
+
+
+def previous_tail(state, instructions, index, dimensions, rotations, completed):
+    if min(instructions[index].wires) in state.local_tensors:
+        return
+    start = max(instructions[index].wires)
+    local = state.local_tensors
+    cap = state.config.max_bond
+    pending = None
+    for pos in range(index + 1, len(instructions)):
+        gate = instructions[pos]
+        left = start + pos - index - 1
+        if left + 1 not in local or gate.wires not in (
+            (left, left + 1),
+            (left + 1, left),
+        ):
+            break
+        # In the saturated interior the next projection keeps the
+        # existing bond size. Never consume its inputs ahead of time.
+        if (
+            pending is None
+            and dimensions[left] == dimensions[left + 1] == dimensions[left + 2] == cap
+        ):
+            continue
+        if (
+            dimensions[left + 1] != 2 * dimensions[left + 2]
+            or dimensions[left] <= dimensions[left + 2]
+        ):
+            break
+        if pending is None:
+            pending = gate.name
+            continue
+        if gate.name != pending:
+            break
+        ref = local[left]
+        pair, info = apply_rank_local_mps_instruction(
+            gate,
+            (ref, local[left + 1]),
+            state.config,
+            bsz=1,
+            dtype=ref.dtype,
+            device=ref.device,
+            matrix=rotations.pop(pos, None),
+            identity=True,
+        )
+        assert info is not None
+        local[left], local[left + 1] = pair
+        completed[pos] = info
+
+
 def inner(x, y):
     acc = torch.ones(1, 1, dtype=torch.complex128)
     for a, b in zip(x, y, strict=True):
@@ -37,36 +88,42 @@ def compare(device):
     batch = 1
     if world != 2:
         return
-    order = forward.parity_order
-    original = forward._center_projection_policy
+    original = forward._forward_svd_policy
+    tail = forward._advance_sweep_tail
+    advanced = [0]
+
+    def measured(*args):
+        count = len(args[-1])
+        tail(*args)
+        advanced[0] += len(args[-1]) - count
+
+    def baseline(device, **kw):
+        kw["sweep_layout"] = None
+        return original(device, **kw)
+
     for n, depth, cap, direction in [
-        (22, 24, 1024, "alternate"),
+        (15, 12, 96, "descending"),
+        (19, 13, 320, "descending"),
+        (21, 13, 640, "ascending"),
+        (22, 13, 768, "alternate"),
+        (23, 13, 1024, "descending"),
+        (32, 10, 128, "descending"),
     ]:
-        parity = True
         circuit = Circuit(n, device=device, dtype=torch.complex64)
         rng = random.Random(407)
         for layer in range(depth):
             for q in range(n):
-                if parity:
-                    circuit.rz(q, torch.tensor(rng.uniform(-3, 3), device=device))
-                else:
-                    circuit.rx(q, torch.tensor(rng.uniform(-1.5, 1.5), device=device))
-                    circuit.ry(q, torch.tensor(rng.uniform(-3, 3), device=device))
-            for q in (
-                reversed(range(n - 1))
-                if direction == "descending" or layer % 2
-                else range(n - 1)
-            ):
-                gate = (
-                    (circuit.rxx if layer % 2 == 0 else circuit.ryy)
-                    if parity
-                    else circuit.rzz
+                circuit.rx(q, torch.tensor(rng.uniform(-1.5, 1.5), device=device))
+                circuit.ry(q, torch.tensor(rng.uniform(-3, 3), device=device))
+            cuts = range(n - 1)
+            if direction == "descending" or (direction == "alternate" and layer % 2):
+                cuts = reversed(cuts)
+            for q in cuts:
+                circuit.rzz(
+                    q + 1, q, torch.tensor(rng.uniform(1.1, 2.0), device=device)
                 )
-                if parity and (layer + q) % 5 == 0 and layer > 1:
-                    gate = circuit.rzz
-                gate(q, q + 1, torch.tensor(rng.uniform(1.1, 2.0), device=device))
         ir = circuit.to_ir()
-        modes = ("direct", "ordered", "parallel") if parity else ("direct", "parallel")
+        modes = ("direct", "ordered", "parallel")
         samples = {m: [] for m in modes}
         states = {}
         stats = {}
@@ -75,12 +132,11 @@ def compare(device):
         for i in range(6 if gpu else 2):
             for m in (modes if i % 2 == 0 else modes[::-1]):
                 dist.barrier()
-                forward._center_projection_policy = {
-                    "direct": lambda *args: (False, False),
-                    "ordered": original,
-                    "parallel": original,
-                }[m]
-                forward.parity_order = (lambda *args: None) if m == "ordered" else order
+                forward._forward_svd_policy = baseline if m == "direct" else original
+                advanced[0] = 0
+                forward._advance_sweep_tail = (
+                    measured if m == "parallel" else previous_tail
+                )
                 reset_mps_gram_eigh_stats()
                 if gpu:
                     torch.cuda.synchronize(device)
@@ -112,6 +168,7 @@ def compare(device):
                             s["communication_bytes"],
                             counts["selected_fp64"],
                             counts["fallbacks"],
+                            advanced[0],
                         ],
                         device=device,
                     )
@@ -151,6 +208,13 @@ def compare(device):
                             residual=r.canonicalization.residual,
                             policy=r.instruction_schedule_policy,
                             shared=r.parity_boundary_splits,
+                            projected_cuts=sorted(
+                                {
+                                    rec["bond"]
+                                    for rec in r.truncation_records
+                                    if rec.get("original_rank", 0) > cap
+                                }
+                            ),
                             discarded=sum(
                                 a["discarded_weight"] for a in r.truncation_records
                             ),
@@ -185,12 +249,12 @@ def compare(device):
                         direction=direction,
                         stats=stats,
                         infidelity={m: loss("direct", m) for m in modes[1:]},
-                        same_solver=loss("ordered", "parallel") if parity else [],
+                        same_solver=loss("ordered", "parallel"),
                     ),
                     allow_nan=False,
                 ),
                 flush=True,
             )
         dist.barrier()
-    forward._center_projection_policy = original
-    forward.parity_order = order
+    forward._forward_svd_policy = original
+    forward._advance_sweep_tail = tail

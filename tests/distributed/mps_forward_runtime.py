@@ -777,7 +777,7 @@ def check_boundary_gauges(device: torch.device, *, sites: int = 14) -> None:
         canonical_truncation=True,
     )
     advances = []
-    advance = mps_forward._advance_right_tail
+    advance = mps_forward._advance_sweep_tail
 
     def observe(*args):
         advance(*args)
@@ -790,7 +790,7 @@ def check_boundary_gauges(device: torch.device, *, sites: int = 14) -> None:
     ownership = mps_forward.initial_mps_ownership(sites, world)
     with (
         patch.object(mps_forward, "_balance_sweep_storage", return_value=ownership),
-        patch.object(mps_forward, "_advance_right_tail", observe),
+        patch.object(mps_forward, "_advance_sweep_tail", observe),
     ):
         actual = execute_torch_distributed_mps_forward(circuit, **opts)
     reference = execute_torch_distributed_mps_forward(
