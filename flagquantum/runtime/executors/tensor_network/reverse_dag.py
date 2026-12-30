@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 import torch
@@ -47,6 +47,8 @@ class DistributedTNReverseDAG:
     def validate(self, forward: DistributedTNContractionDAG) -> None:
         forward.validate()
         self._validate_records(forward)
+        if self.identity != _reverse_identity(self._payload()):
+            raise ValueError("reverse TN DAG identity does not match its contents")
 
     def _validate_records(self, forward: DistributedTNContractionDAG) -> None:
         """Check the reverse schedule against an already validated forward DAG."""
@@ -64,8 +66,6 @@ class DistributedTNReverseDAG:
                 raise ValueError("reverse TN DAG sequence is not contiguous")
             if record.forward_operation_id != operation.operation_id:
                 raise ValueError("reverse TN DAG order does not invert the forward DAG")
-        if self.identity != _reverse_identity(self._payload()):
-            raise ValueError("reverse TN DAG identity does not match its contents")
 
     def _payload(self) -> dict[str, Any]:
         return {
@@ -136,21 +136,15 @@ def _plan_validated_reverse(
         for value in forward.values
         if value.value_id != forward.output_value_id
     )
-    payload = {
-        "version": TN_REVERSE_DAG_VERSION,
-        "forward_dag_identity": forward.identity,
-        "records": tuple(vars(record).copy() for record in records),
-        "checkpoint_value_ids": checkpoints,
-    }
     reverse = DistributedTNReverseDAG(
-        identity=_reverse_identity(payload),
+        identity="",
         records=records,
         checkpoint_value_ids=checkpoints,
         version=TN_REVERSE_DAG_VERSION,
         forward_dag_identity=forward.identity,
     )
     reverse._validate_records(forward)
-    return reverse
+    return replace(reverse, identity=_reverse_identity(reverse._payload()))
 
 
 def execute_tn_forward_with_tape(
