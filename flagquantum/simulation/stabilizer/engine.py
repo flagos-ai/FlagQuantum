@@ -367,7 +367,10 @@ def _embedded_pauli_adjoint(ir: CircuitIR, letters: str) -> tuple[str, int]:
     else:
         plan = native.prepare_pauli(_clifford_instructions(ir))
         _pauli_plan = (ref(ir, _release_pauli_plan), plan)
-    return native.pauli_before(plan, letters)
+    output, phase = native.pauli_before(plan, letters)
+    if not isinstance(output, str) or not isinstance(phase, int):
+        raise RuntimeError("Invalid native Pauli readout")
+    return output, phase
 
 
 def pauli_readout(

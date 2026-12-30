@@ -154,6 +154,6 @@ def _propagate_adjoint(
             if first == second == "I":
                 continue
             pair, power = _ADJOINT_TABLES[gate][first + second]
-            tracked[a], tracked[b] = pair
+            tracked[a], tracked[b] = pair[0], pair[1]
         phase ^= power  # Hermitian local images contribute only 0 or 2.
     return "".join(tracked), phase
