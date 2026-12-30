@@ -301,6 +301,45 @@ Environment counts include cached host tensors. The separate
 `peak_local_host_environment_bytes` reports each rank's maximum
 offloaded cache size at the sampled sweep boundaries.
 
+### Restart one sharded Heisenberg sweep
+
+The diagnostic below runs a single forward and reverse sweep in float64
+with the Gram driver, two Lanczos iterations per window and a fixed seed.
+Use a fresh directory on a shared local POSIX filesystem. Set the same
+directory, PyTorch version, device type, rank count and solver settings
+on restart. Only load checkpoints produced by a trusted run.
+
+```bash
+run_sweep() {
+    torchrun --nnodes=1 --nproc-per-node=2 --master-addr=127.0.0.1 --master-port=29401 \
+        -m benchmarks.runners.tn.dmrg_u1_resume --device cpu --bond 8 \
+        --output ./sweep-checkpoint "$@"
+}
+run_sweep --until 4
+run_sweep --resume --until 10
+run_sweep --resume
+```
+
+Here `--until` is an absolute number of completed window updates. A bond
+cap of 8 gives eight sites and fourteen updates. For the 36-site case,
+use `--bond 131072 --device cuda` with eight workers and allow space for
+all distributed site tensors plus both versions of the pair being updated.
+The checkpoint directory must survive the launcher and container.
+
+Each rank first saves its owned blocks for every site. Later commits
+write only the two updated sites and rank metadata. Rank zero replaces
+`latest.json` after all writers finish. An interrupted update resumes at
+the last published boundary, repeating any unfinished window. The rank
+metadata records site versions, shapes, ownership, RNG state and running
+solver statistics. MPO environments are rebuilt on demand. Restarting
+does not require collecting the full MPS on one rank.
+
+Follow `rank-0.jsonl` for progress. Each invocation produces one report
+per rank. Memory, communication and timing apply to that invocation.
+Iteration totals and discarded weights span the sweep. A completed
+sweep reports energy and norm. This diagnostic does not check ground-state
+convergence or variance. It has no effect on the public solver defaults.
+
 ### Choose precision and factorization for a sharded sweep
 
 The defaults remain `torch.complex128` and `svd_driver="gesvd"`. For a

@@ -302,6 +302,8 @@ def _sweep_blocks(
     iterations: list[int],
     peaks: list[int],
     mesh: Mesh | None,
+    start_step: int = 0,
+    progress: Callable[[int, int, float, float, int], bool] | None = None,
 ) -> tuple[float, float, int]:
     residual = discarded = 0.0
     peak = state.max_bond
@@ -310,6 +312,9 @@ def _sweep_blocks(
     for move_left in (False, True):
         bonds = range(state.n_qubits - 1)
         for i in (reversed(bonds) if move_left else iter(bonds)):
+            step = 2 * len(bonds) - 1 - i if move_left else i
+            if step < start_step:
+                continue
             window = u1.Window(state.bonds[i], state.bonds[i + 2])
             peaks[0] = max(peaks[0], window.size)
             peaks[1] = max(
@@ -374,6 +379,8 @@ def _sweep_blocks(
                 env.assign(i, shard.owner)
             discarded += loss
             peak = max(peak, sum(bond.values()))
+            if progress is not None and progress(step + 1, i, residual, discarded, peak):
+                return residual, discarded, peak
     return residual, discarded, peak
 
 
