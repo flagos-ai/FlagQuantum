@@ -194,7 +194,11 @@ def prepare_branches(
             # actual payload after all ranks agree on its shape, even when
             # cached graphs are rebound to a different process group.
             elements = 2 * sum(shape.numel() for shape in plan.shapes)
-            if not _fast_stage_link(device, group, 0.5, elements=elements):
+            # Large H800 grids can amortize two socket reductions even
+            # when the link misses the budget for smaller contractions.
+            large_grid = three_m and world == 16 and slicing.per_slice_cost >= 1 << 28
+            budget_ms = 2.5 if large_grid else 0.5
+            if not _fast_stage_link(device, group, budget_ms, elements=elements):
                 return fallback
         if graphs is None:
             # Segment capture precedes the training loop and fixes all GEMMs.

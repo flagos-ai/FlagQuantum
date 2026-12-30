@@ -245,7 +245,7 @@ def test_branch_capture_tracks_arithmetic_and_restores_context(
 
     monkeypatch.setattr(br, "_capture_segments", capture)
 
-    def prepare(mode: bool) -> None:
+    def prepare(mode: bool, world: int = 8, nodes: int = 1) -> None:
         out = br.prepare_branches(
             grid,
             Mock(),
@@ -254,10 +254,10 @@ def test_branch_capture_tracks_arithmetic_and_restores_context(
             batch,
             (((3, 0),),),
             0,
-            8,
+            world,
             None,
             torch.device("cpu"),
-            node_count=1,
+            node_count=nodes,
             three_m=mode,
         )
         assert out is not None and out.branches is not None
@@ -271,6 +271,20 @@ def test_branch_capture_tracks_arithmetic_and_restores_context(
     assert not _grid_three_m.get()
     prepare(False)
     assert modes == [False, True, False]
+
+    probe = Mock(return_value=True)
+    monkeypatch.setattr(br, "_fast_stage_link", probe)
+    plan = Mock()
+    plan.shapes = (torch.Size([16]),)
+    monkeypatch.setattr(br, "plan_branches", Mock(return_value=plan))
+    slicing.per_slice_cost = (1 << 28) - 1
+    prepare(True, 16, 2)
+    slicing.per_slice_cost += 1
+    prepare(True, 16, 2)
+    prepare(False, 16, 2)
+    prepare(True, 8, 2)
+    assert [c.args[2] for c in probe.call_args_list] == [0.5, 2.5, 0.5, 0.5]
+    prepare(False)
     monkeypatch.setattr(
         br, "_capture_segments", Mock(side_effect=RuntimeError("capture"))
     )
