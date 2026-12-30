@@ -443,13 +443,7 @@ def check_initial_sweep_placement(device: torch.device) -> None:
     assert sum(placed.rank_tensor_bytes) == sum(migrated.rank_tensor_bytes)
     assert placed.rebalance_count == placed.rebalance_bytes == 0
     assert placed.canonicalization.residual < 1e-9
-    actual = gather_mps_for_validation(placed)
-    reference = gather_mps_for_validation(migrated)
-    if dist.get_rank() == 0:
-        assert actual is not None and reference is not None
-        torch.testing.assert_close(
-            actual.to_statevector(), reference.to_statevector(), atol=1e-9, rtol=1e-9
-        )
+    _compare_states(placed, migrated)
 
     if dist.get_world_size() == 4:
         opts["max_bond"] = 4
@@ -461,38 +455,31 @@ def check_initial_sweep_placement(device: torch.device) -> None:
         assert max(balanced.rank_tensor_bytes) < max(uniform.rank_tensor_bytes)
         assert sum(balanced.rank_tensor_bytes) == sum(uniform.rank_tensor_bytes)
         assert balanced.boundary_bytes == uniform.boundary_bytes
-        actual = gather_mps_for_validation(balanced)
-        reference = gather_mps_for_validation(uniform)
-        if dist.get_rank() == 0:
-            assert actual is not None and reference is not None
-            torch.testing.assert_close(
-                actual.to_statevector(),
-                reference.to_statevector(),
-                atol=1e-9,
-                rtol=1e-9,
-            )
+        _compare_states(balanced, uniform)
 
 
 @torch.no_grad()
-def check_exact_tail_gauges(device: torch.device) -> None:
+def check_exact_tail_gauges(
+    device: torch.device, sites: int = 16, cap: int = 64
+) -> None:
     """Compare both sweep directions with QR under identical ownership."""
 
     if dist.get_world_size() != 2:
         return
     rng = random.Random(53)
-    circuit = Circuit(16, device=device, dtype=torch.complex128)
-    for layer in range(9):
-        for q in range(16):
+    circuit = Circuit(sites, device=device, dtype=torch.complex128)
+    for layer in range(cap.bit_length() + 2):
+        for q in range(sites):
             circuit.rx(q, rng.uniform(-2, 2))
-        for i in range(15):
-            left = 14 - i if layer == 7 else i
+        for i in range(sites - 1):
+            left = sites - 2 - i if layer == cap.bit_length() else i
             gate = circuit.ryy if layer % 2 else circuit.rzz
             gate(left + 1, left, rng.uniform(-2, 2))
     for center in (None, 3):
         opts = dict(
             device=device,
             dtype=torch.complex128,
-            max_bond=64,
+            max_bond=cap,
             canonical_center=center,
             canonical_truncation=True,
         )
@@ -508,6 +495,16 @@ def check_exact_tail_gauges(device: torch.device) -> None:
         assert not any(
             r["method"].startswith("identity") for r in baseline.truncation_records
         )
+        if cap >= 128:
+            if sites == 19:
+                assert actual.alignment_steps == 2
+            for a, b in zip(
+                actual.truncation_records, baseline.truncation_records, strict=True
+            ):
+                assert (a["bond"], a["rank"]) == (b["bond"], b["rank"])
+                assert abs(a["discarded_weight"] - b["discarded_weight"]) < 1e-9
+                if b["method"] == "svd":
+                    assert abs(a["singular_value_gap"] - b["singular_value_gap"]) < 1e-9
         _compare_states(actual, baseline)
 
 
@@ -988,6 +985,8 @@ def main() -> None:
         check_canonical_truncation(device)
         check_initial_sweep_placement(device)
         check_exact_tail_gauges(device)
+        check_exact_tail_gauges(device, 19, 256)
+        check_exact_tail_gauges(device, 20, 256)
         check_boundary_gauges(device)
         check_boundary_gauges(device, sites=16)
         check_boundary_gauges(device, sites=16, reverse=True)

@@ -705,3 +705,46 @@ complex128 overlaps were outside timing. Maximum normalized infidelity
 was below 1.9e-11 against the old pair and 9.2e-12 against the singleton
 at the same cap. These measurements cover one host and two adjacent
 truncating bonds. They do not establish scaling for dense rotations.
+
+### Dense sweeps with several central cuts
+
+For bond cap `D = 2^e`, a cut with at most `e` sites on either side
+cannot require truncation. Numbering sites from zero, only cuts with
+left endpoints from `e` through `n - e - 2` can bind. On a complete
+sweep with RX or RY, keep the exact outer gauges and put the singular
+values on the inner site at each end of this interval. For two adjacent
+cuts both projections now leave the center on their shared site, even
+when the next sweep reverses. This preserves the order of projections.
+The dense solves still depend on one another.
+
+Automatic selection requires single-sample canonical inference with
+default workspace and rebalancing, zero cutoff, no global error budget,
+and one or two Gloo or NCCL ranks. It covers two through seven possible
+cuts at caps 128, 256 and 512. Cap 1024 is limited to 23 sites on NCCL.
+
+[Two A100s](https://github.com/flagos-ai/FlagQuantum/actions/runs/52705470925)
+ran the [comparison](https://github.com/flagos-ai/FlagQuantum/blob/fd630c8663f186422486cdf5df793568129618ec/tests/distributed/mps_auto_gpu.py)
+with complex64 RX/RY layers and complete RZZ sweeps. Times are medians
+of four synchronized maximum-rank calls after warmup, alternating order.
+They include final canonicalization and exclude validation. One uses
+the updated singleton. Gauges keeps the balanced placement and square
+gauges with the old projection directions.
+
+Sites/depth/cap | Direction | One ms | Old pair ms | Gauges ms | New pair ms | One/new | Alignment steps old → new
+---|---|---:|---:|---:|---:|---:|---:
+17/16/128 | Forward | 136.13 | 119.85 | 113.98 | 110.85 | 1.228× | 16 → 2
+19/16/256 | Forward | 205.75 | 193.04 | 185.35 | 176.10 | 1.168× | 16 → 2
+19/16/256 | Reverse | 205.32 | 228.36 | 191.09 | 182.53 | 1.125× | 72 → 2
+19/16/256 | Alternating | 205.76 | 198.34 | 186.20 | 186.20 | 1.105× | 9 → 2
+21/16/512 | Forward | 418.78 | 399.75 | 388.43 | 368.16 | 1.137× | 16 → 2
+23/14/1024 | Forward | 812.63 | 803.25 | 776.95 | 752.75 | 1.080× | 14 → 2
+20/14/256 | Forward | 224.95 | 213.62 | 205.99 | 199.16 | 1.130× | 20 → 8
+22/14/512 | Forward | 436.88 | 418.42 | 406.73 | 394.73 | 1.107× | 19 → 7
+24/13/256 | Forward | 431.07 | 389.61 | 382.36 | 376.81 | 1.144× | 38 → 27
+
+At equal cap the maximum normalized infidelity from complex128 overlaps
+was below 4.2e-11 against the old pair and 2.4e-11 against one GPU.
+Peak allocation grew by up to 3 MiB per rank. Reverse traffic fell from
+20.5 to 16.5 MiB, counting each transfer once. On Gloo with one CPU
+thread per process, the eight cases through cap 512 measured 1.007–1.105×
+against the old pair and 0.985–1.144× against the updated singleton.

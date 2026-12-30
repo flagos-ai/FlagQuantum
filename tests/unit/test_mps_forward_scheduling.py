@@ -818,3 +818,45 @@ def test_two_parity_cuts_require_ascending_sweeps_and_aligned_ownership(
         assert plan(cuts[::-1], layout, cap, names, "nccl") == (False, False)
     shifted = (sites[: half + 1], sites[half + 1 :])
     assert plan(cuts, shifted, cap, names, "gloo") == (False, False)
+
+
+def test_dense_projection_span_limits() -> None:
+    span = scheduling._dense_projection_span
+    for cap in (128, 256, 512, 1024):
+        edge = cap.bit_length() - 1
+        sites = 2 * edge + 3
+        for ranks in (1, 2):
+            assert span(sites, ranks, cap, {"ry", "rzz"}, "nccl") == (edge, edge + 1)
+        assert span(sites - 1, 2, cap, {"rx"}, "nccl") is None
+        assert span(sites + 6, 2, cap, {"rx"}, "nccl") is None
+    assert span(23, 2, 1024, {"rx"}, "gloo") is None
+    assert span(24, 2, 1024, {"rx"}, "nccl") is None
+    assert span(24, 2, 256, {"rx"}, "gloo") == (8, 14)
+    assert span(19, 3, 256, {"rx"}, "gloo") is None
+    assert span(19, 2, 256, {"rz", "ryy"}, "gloo") is None
+    assert span(19, 2, 256, {"rx"}, "custom") is None
+    for limit in (None, 64, 192):
+        assert span(19, 2, limit, {"rx"}, "gloo") is None
+
+
+def test_dense_sweeps_keep_center_on_shared_site() -> None:
+    from unittest.mock import Mock
+
+    from flagquantum.runtime.executors.mps.canonicalization import _TruncationSweep
+    from flagquantum.runtime.executors.mps.p2p_transport import TORCH_DISTRIBUTED_P2P
+
+    state = Mock(spec=forward.RankOwnedMPSState)
+    state.rank = 0
+    state.ownership = (tuple(range(19)),)
+    sweep = _TruncationSweep(19, 256, TORCH_DISTRIBUTED_P2P)
+    sweep.square_gauges = sweep.bidirectional = True
+    sweep.inward = (8, 9)
+    sweep.bonds = [min(256, 1 << min(i, 19 - i)) for i in range(20)]
+    sweep.first = sweep.last = 9
+    for left in [*range(18), *reversed(range(18))]:
+        sweep.prepare(state, left, local_exact=True)
+        assert sweep.projecting == (left in (8, 9))
+        if sweep.projecting:
+            assert sweep.weights_left == (left == 9)
+        assert sweep.first == sweep.last == 9
+        assert sweep.steps == 0
