@@ -74,8 +74,8 @@ protected_paths = [
     # evidence rather than what one team implements -- the same class as
     # `capability-maturity.toml` above.
     "setup.py",
-    # Attribution and source provenance for the native fermionic migration.
-    "third_party/openfermion/**",
+    # Third-party licenses and source provenance.
+    "third_party/**",
     # Released version metadata, in the same class as `pyproject.toml`: a change
     # is a release decision rather than a development-team change.
     "flagquantum/version.py",

@@ -1,0 +1,6 @@
+repository = "https://github.com/oscarhiggott/PyMatching"
+source_lock = "flagquantum/qec/decoders/csrc/sparse-blossom-source-lock.json"
+license = "Apache-2.0"
+license_file = "flagquantum/qec/decoders/csrc/vendor/pymatching-2.4.0/LICENSE"
+sources = ["flagquantum/qec/decoders/csrc/vendor/pymatching-2.4.0"]
+changes = "Selected sparse blossom translation units for the native decoder. The source lock records the version, revision and file inventory."

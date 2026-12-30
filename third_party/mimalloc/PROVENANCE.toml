@@ -1,0 +1,8 @@
+repository = "https://github.com/microsoft/mimalloc"
+bindings = "https://github.com/purpleprotocol/mimalloc_rust"
+source_lock = "tools/reference/native_pipeline/Cargo.lock"
+crates = ["mimalloc", "libmimalloc-sys"]
+license = "MIT"
+license_file = "tools/reference/native_pipeline/LICENSE-mimalloc.txt"
+sources = ["tools/reference/native_pipeline/Cargo.toml"]
+changes = "Enabled the allocator via the wheel-mimalloc feature. Cargo.lock pins the Rust crates and their checksums."
