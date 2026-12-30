@@ -87,13 +87,12 @@ def _coordinates(key: int, basis: list[int]) -> int | None:
 
 def _compile(
     steps: tuple[Rule, ...], key: int
-) -> tuple[list[Rule], list[int], list[int], int, int]:
+) -> tuple[list[Rule], list[int], list[int], int]:
     """Track the affine support through Clifford maps and local rotations."""
     basis: list[int] = []
     gates: list[Rule] = []
     splits: list[int] = []
     peers: list[int] = []
-    coupled = 0
     for r in steps:
         split = peer = 0
         if r.generator:
@@ -113,19 +112,15 @@ def _compile(
                 basis.append(r.generator)
             else:
                 peer = mask
-                coupled |= peer
         else:
             key = _image(key, r)
             basis = [_image(v, r) for v in basis]
         gates.append(r)
         splits.append(split)
         peers.append(peer)
-    # Put every coordinate changed by a merge in the low eight bits.
-    # Each 256-lane tile is therefore closed under all partner lookups.
-    bits = coupled.bit_count()
-    if bits > 8:
-        raise CapabilityError("Partner rotations couple more than eight coordinates")
-    order = sorted(range(len(basis)), key=lambda i: not (coupled & (1 << i)))
+    # Place frequently exchanged coordinates in low positions so that
+    # most partners remain in the same warp, block or device.
+    order = sorted(range(len(basis)), key=lambda i: -sum((p >> i) & 1 for p in peers))
 
     def permute(x: int) -> int:
         return sum(((x >> old) & 1) << new for new, old in enumerate(order))
@@ -135,7 +130,6 @@ def _compile(
         list(map(permute, splits)),
         list(map(permute, peers)),
         1 << len(basis),
-        1 << bits,
     )
 
 
@@ -181,11 +175,20 @@ class ShardedPauliPlan:
         self.backend = backend
         self.initial = sum(_ALPHABET.index(c) << (2 * i) for i, c in enumerate(label))
         steps = tuple(reversed(tuple(rules(ir))))
-        gates, split, peer, size, tile = _compile(steps, self.initial)
-        if size < ranks * tile:
-            raise CapabilityError("Rank boundaries would split a partner group")
+        gates, split, peer, size = _compile(steps, self.initial)
+        if size < ranks:
+            raise CapabilityError(
+                "Rank boundaries would create empty coordinate intervals"
+            )
         self.size = size
         self.local = size // ranks
+        self._cuts = tuple(
+            (i, p) for i, p in enumerate(peer, 1) if p >= min(256, self.local)
+        )
+        self._transfers = sum(p >= self.local for p in peer)
+        # Local XOR offsets never cross a power-of-two chunk of this size.
+        local_bits = max((p & (self.local - 1) for p in peer), default=0).bit_length()
+        self._chunk = min(self.local, max(65536, 1 << local_bits))
         self._gates = gates
         self._split = split
         self._peer = peer
@@ -195,10 +198,21 @@ class ShardedPauliPlan:
                 import cupy as cp
             except ImportError as exc:
                 raise CapabilityError("CUDA sharding requires CuPy") from exc
-            from flagquantum.simulation.kernels.pauli_sharded import tile_kernel
+            from flagquantum.simulation.kernels.pauli_sharded import (
+                staged_kernel,
+                tile_kernel,
+            )
 
             if max(devices) >= cp.cuda.runtime.getDeviceCount():
                 raise CapabilityError("A requested CUDA device is unavailable")
+            for partner in {p // self.local for _, p in self._cuts if p >= self.local}:
+                for rank, d in enumerate(devices):
+                    if not cp.cuda.runtime.deviceCanAccessPeer(
+                        d, devices[rank ^ partner]
+                    ):
+                        raise CapabilityError(
+                            "CUDA peer access is required between XOR partners"
+                        )
             for d in devices:
                 with cp.cuda.Device(d):
                     args = (
@@ -210,18 +224,22 @@ class ShardedPauliPlan:
                         cp.asarray(split, dtype=cp.uint32),
                         cp.asarray(peer, dtype=cp.uint32),
                     )
-                    self._cuda.append((tile_kernel(), args))
+                    self._cuda.append(
+                        (staged_kernel() if self._cuts else tile_kernel(), args)
+                    )
                     cp.cuda.get_current_stream().synchronize()
 
-    def _mirror(self, start: int) -> tuple[float, int]:
-        """Evaluate the same indexed transitions in bounded NumPy tiles."""
+    def _mirror(self) -> list[tuple[float, int]]:
+        """Keep separate rows for each simulated rank and exchange XOR slices."""
         np = self._np
-        count = 0
-        total = 0.0
-        for lo in range(start, start + self.local, 65536):
-            slots = np.arange(lo, min(lo + 65536, start + self.local), dtype=np.uint64)
-            keys = np.full(len(slots), self.initial, dtype=np.uint64)
-            values = np.ones(len(slots), dtype=np.float64)
+        ranks = np.arange(len(self.devices), dtype=np.uint64)[:, None]
+        columns = np.arange(self._chunk, dtype=np.uint64)[None, :]
+        count = np.zeros(len(self.devices), dtype=np.int64)
+        total = np.zeros(len(self.devices), dtype=np.float64)
+        for lo in range(0, self.local, self._chunk):
+            slots = ranks * self.local + lo + columns
+            keys = np.full(slots.shape, self.initial, dtype=np.uint64)
+            values = np.ones(slots.shape, dtype=np.float64)
             for g, split, peer in zip(
                 self._gates, self._split, self._peer, strict=True
             ):
@@ -229,7 +247,13 @@ class ShardedPauliPlan:
                 primary = values * np.asarray(g.factor)[index]
                 if peer:
                     extra = values * np.asarray(g.branch)[index]
-                    values = primary + extra[(slots - lo) ^ peer]
+                    values = (
+                        primary
+                        + extra[
+                            ranks ^ (peer // self.local),
+                            columns ^ (peer & (self.local - 1)),
+                        ]
+                    )
                 elif split:
                     second = (slots & split) != 0
                     values = np.where(
@@ -240,19 +264,31 @@ class ShardedPauliPlan:
                     values = primary
                     delta = np.asarray(g.delta, dtype=np.uint64)[index]
                     keys ^= ((delta & 3) << g.a) ^ ((delta >> 2) << g.b)
-            count += int(np.count_nonzero(values))
-            total += float(values[(keys & 0x5555555555555555) == 0].sum())
-        return total, count
+            count += np.count_nonzero(values, axis=1)
+            total += np.where((keys & 0x5555555555555555) == 0, values, 0.0).sum(axis=1)
+        return [(float(v), int(c)) for v, c in zip(total, count, strict=True)]
 
     def readout(self) -> ShardedReadout:
         """Launch all local shards before reducing their scalar pairs on the host."""
         ranks = len(self.devices)
         slices = []
-        pending = []
+        pending: list[Any] = []
+        mirror = self._mirror() if self.backend == "cpu" else []
         blocks = (self.local + 255) // 256
         if self.backend == "cuda":
             import cupy as cp
+        if self.backend == "cuda" and self._cuts:
+            from flagquantum.simulation.kernels.pauli_sharded import run_segments
 
+            pending = run_segments(
+                self.devices,
+                self._cuda,
+                self.initial,
+                self.local,
+                len(self._gates),
+                self._cuts,
+            )
+        elif self.backend == "cuda":
             for rank, d in enumerate(self.devices):
                 with cp.cuda.Device(d):
                     kernel, args = self._cuda[rank]
@@ -276,10 +312,10 @@ class ShardedPauliPlan:
                 with cp.cuda.Device(d):
                     val, num = pending[rank].get()
                 total, count = float(val), int(num)
-                workspace = blocks * 16 + 16
+                workspace = blocks * 16 + 16 + (32 * self.local if self._cuts else 0)
             else:
-                total, count = self._mirror(start)
-                workspace = min(self.local, 65536) * 24
+                total, count = mirror[rank]
+                workspace = self._chunk * 24
             slices.append(
                 RankSlice(rank, d, start, start + self.local, count, total, workspace)
             )
@@ -293,11 +329,18 @@ class ShardedPauliPlan:
             distribution_semantics=(
                 "sharded_across_ranks" if ranks > 1 else "single_device_fast_path"
             ),
-            intra_node_communication_bytes=16 * ranks if self.backend == "cuda" else 0,
+            intra_node_communication_bytes=(16 * ranks if self.backend == "cuda" else 0)
+            + 8 * self.size * self._transfers,
             inter_node_communication_bytes=0,
             collective_counts={"host_sum": 1},
-            p2p_counts={},
+            p2p_counts=(
+                {"coefficient_vectors": ranks * self._transfers}
+                if self._transfers
+                else {}
+            ),
             network_backend=(
-                "cuda_host_readback" if self.backend == "cuda" else "cpu_mirror"
+                ("cuda_peer_copy" if self._transfers else "cuda_host_readback")
+                if self.backend == "cuda"
+                else "cpu_mirror"
             ),
         )

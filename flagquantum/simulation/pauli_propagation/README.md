@@ -228,29 +228,38 @@ assert sum(r.stop - r.start for r in out.rank_placement) == plan.size
 ```
 
 Each independent branching generator adds a binary coordinate. Clifford
-gates update the basis. A dependent rotation combines partners whose
-coordinates differ by a known XOR mask. The plan places all such bits
-within each 256-thread tile. Each GPU owns a disjoint interval of candidate
-coordinates, including possible zeros. A lane follows one coordinate and
-exchanges contributions with partners using warp shuffles or shared memory.
-No rank materializes the full coefficient array. Each block emits a partial
-expectation and nonzero count. Each GPU reduces its partials and sends two
-float64 scalars to the host. No inter-device coefficient transfer is needed.
+gates update the basis. A dependent rotation combines partners related
+by an XOR mask. The planner places frequently used coordinates in the low
+bits. Each device owns a disjoint interval of candidate coordinates. The
+interval can include zeros, so compare the nonzero term count separately.
 
-This is a single Python process with one logical rank per selected device.
-Use distinct visible CUDA ordinals, with a power-of-two rank count. For
-small tests, `backend="cpu"` simulates the same rank intervals sequentially
-using NumPy. The rank workspace field accounts for the explicit CUDA partial
-arrays or the CPU slot, key and coefficient arrays. It excludes plan data,
-temporaries, runtime allocations and allocator overhead.
+When every partner stays in its 256-thread tile, a single kernel exchanges
+contributions with warp shuffles or shared memory. A rotation crossing tile
+boundaries ends a kernel segment. The next segment reads the incoming
+coefficient at the XOR offset. If a partner is on another device, the high
+mask bits identify the peer rank. CUDA events order the two directions of
+the exchange and protect the outgoing buffer until its consumer finishes.
+Only branch coefficients move between devices. Keys remain on the owner.
 
-The implementation admits 1–32 qubits, up to 31 independent generators
-and at most eight coordinates involved in dependent rotations. It rejects
-layouts that would split partner groups. Candidate count is exponential in
-the independent rank and can far exceed nonzero count. Use `SparsePauliPlan`
-for sparse problems, pruning, full term export or unsupported layouts.
-This path does not implement gradients, optimizer updates or multi-node
-execution. It provides development evidence only.
+This is one process with one logical rank per selected device. Choose a
+power of two distinct visible CUDA ordinals, at most the number of
+coordinates. Off-device pairs require CUDA peer access. For small tests,
+`backend="cpu"` mirrors rank ownership and XOR routing in NumPy. Each
+rank emits a count and expectation for host reduction. The communication
+fields count logical sends, including 8 bytes per slot for each cross-rank
+rotation across the full plan and 16 bytes per CUDA rank for final readback.
+CPU transfer counts model the exchanges. They exclude setup, kernel launch
+parameters and runtime overhead.
+
+The segmented path needs 32 bytes per local slot for keys, coefficients
+and two alternating branch buffers, in addition to output reduction storage.
+The CPU mirror may also need large chunks to cover the local XOR span.
+The workspace field excludes plan data, temporaries and allocator overhead.
+The plan admits 1–32 qubits and up to 31 independent generators. Candidate
+count grows exponentially and can exceed available memory. Use
+`SparsePauliPlan` for sparse problems, pruning or full term export.
+This experimental path does not implement gradients, training or
+multi-node execution.
 
 Run `python benchmarks/internal/evidence/sharded_pauli.py` with CuPy and
 up to eight visible GPUs. The script measures a depth-one weighted MaxCut
@@ -259,3 +268,12 @@ step, and repeated rotations with an analytic result. It reports prepared
 plan medians over nine timed readouts after two warmups, including host
 reduction. Pool reservations are measured after the calls and exclude
 allocations outside the pool. They are not peak device memory.
+
+For multi-layer weighted MaxCut on a star graph, run
+`python benchmarks/internal/evidence/multilayer_pauli.py`. The script
+measures the ZZ correlation of edge (0, 1) for two and three layers.
+It compares each readout with a circuit statevector and checks nonzero
+counts and expectations across device counts. It uses two warmups and
+seven timed calls per configuration. Inspect `p2p_counts` to distinguish
+block-only merges from actual peer exchanges. More devices can increase
+latency when transfers and launches dominate computation.
