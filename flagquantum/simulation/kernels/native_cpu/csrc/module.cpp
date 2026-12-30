@@ -1,4 +1,5 @@
 #include <Python.h>
+#include "sparse_pauli.h"
 
 namespace {
 
@@ -11,6 +12,7 @@ PyObject* parallel_build_available(PyObject*, PyObject*) {
 }
 
 PyMethodDef methods[] = {
+    {"sparse_readout", fq_sparse::readout, METH_VARARGS, "Evaluate a packed Pauli plan."},
     {
         "parallel_build_available",
         parallel_build_available,
