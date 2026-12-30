@@ -879,18 +879,21 @@ def check_shared_projection(device: torch.device) -> None:
 
 
 @torch.no_grad()
-def check_parity_projection(device: torch.device, order: str = "ascending") -> None:
+def check_parity_projection(
+    device: torch.device, order: str = "ascending", sites: int = 18
+) -> None:
     """Compare global truncation, an exact two-sector split and a declined split."""
 
     from flagquantum.runtime.executors.mps import distribution
 
     rng = random.Random(407)
-    circuit = Circuit(18, device=device, dtype=torch.complex128)
+    circuit = Circuit(sites, device=device, dtype=torch.complex128)
     for layer in range(17):
-        for site in range(18):
+        for site in range(sites):
             circuit.rz(site, rng.uniform(-3, 3))
         descending = order == "descending" or (order == "alternate" and layer % 2)
-        for cut in (reversed(range(17)) if descending else range(17)):
+        cuts = range(sites - 1)
+        for cut in (reversed(cuts) if descending else cuts):
             gate = circuit.rxx if layer % 2 == 0 else circuit.ryy
             if layer > 1 and (layer + cut) % 5 == 0:
                 gate = circuit.rzz
@@ -907,7 +910,7 @@ def check_parity_projection(device: torch.device, order: str = "ascending") -> N
     assert actual.summary()["parity_boundary_splits"] == 9
     assert actual.canonicalization.residual < 1e-9
     assert sum(r["discarded_weight"] for r in actual.truncation_records) > 1e-9
-    if order == "ascending":
+    if order == "ascending" and sites == 18:
         policy = mps_forward.FactorizationWorkspacePolicy()
         reference = run(circuit, factorization_workspace_policy=policy, **opts)
     else:
@@ -916,8 +919,9 @@ def check_parity_projection(device: torch.device, order: str = "ascending") -> N
     with patch.object(distribution, "parity_blocks", return_value=None):
         fallback = run(circuit, **opts)
     assert reference.parity_boundary_splits == fallback.parity_boundary_splits == 0
-    assert actual.boundary_messages == reference.boundary_messages + 36
-    assert fallback.boundary_messages == reference.boundary_messages + 9
+    extra = 9 if sites == 19 else 0
+    assert actual.boundary_messages == reference.boundary_messages + 36 + 3 * extra
+    assert fallback.boundary_messages == reference.boundary_messages + 9 + extra
     expected = gather_mps_for_validation(reference)
     for result in (actual, fallback):
         assert result.partition_history == reference.partition_history
@@ -994,6 +998,7 @@ def main() -> None:
         if dist.get_world_size() == 2:
             for order in ("ascending", "descending", "alternate"):
                 check_parity_projection(device, order)
+            check_parity_projection(device, sites=19)
         check_descending_centers(device)
         check_disjoint_layers(device)
         check_disjoint_layers(device, canonical=True)

@@ -26,6 +26,7 @@ from ....simulation.mps.canonicalization import (
     mps_center_norms,
     square_site_gauge,
 )
+from ....simulation.mps.parity import parity_right_qr
 from ....simulation.mps.rank_local import tensor_nbytes
 from ...distributed.scope_state import _group_global_rank
 from .metadata_transport import _gather_equal_rows
@@ -180,6 +181,7 @@ class _TruncationSweep:
         self.transport = transport
         self.first = self.last = 0
         self.identity = False
+        self.parity: torch.Tensor | None = None
         self.square_gauges = False
         self.projecting = False
         self.bidirectional = False
@@ -302,6 +304,14 @@ class _TruncationSweep:
                 ):
                     # Both environments need isometries only. A diagonal
                     # unitary cancels against the transfer on the next site.
+                    if (
+                        self.parity is not None
+                        and step is _right_step
+                        and wire == self.cap.bit_length() + 1
+                        and wire in state.local_tensors
+                        and ready is None
+                    ):
+                        ready = parity_right_qr(state.local_tensors[wire], self.parity)
                     count, size, _ = step(
                         state,
                         wire,

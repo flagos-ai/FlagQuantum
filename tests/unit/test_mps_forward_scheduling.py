@@ -799,3 +799,22 @@ def test_projected_lookahead_requires_an_aligned_unchanged_exterior() -> None:
         sweep.bonds[18:21] = [16, 32, 16]
         lookahead._projected_layer_work(state, gates, 0, {}, sweep, {}, {})
         apply.assert_not_called()
+
+
+@pytest.mark.parametrize("cap", [128, 256, 512, 1024])
+def test_two_parity_cuts_require_ascending_sweeps_and_aligned_ownership(
+    cap: int,
+) -> None:
+    half = cap.bit_length()
+    sites = tuple(range(2 * half + 1))
+    owners = (sites[:half], sites[half:])
+    cuts = list(enumerate(list(range(2 * half)) * 2))
+    names = {"rz", "rxx", "ryy", "rzz"}
+    plan = scheduling._center_projection_policy
+    for layout in (owners, (sites,)):
+        assert plan(cuts, layout, cap, names, "gloo") == (True, True)
+        assert plan(cuts, layout, cap, names, "nccl") == (cap >= 256, cap >= 256)
+        assert plan(cuts, layout, cap, names | {"rx"}, "gloo") == (False, False)
+        assert plan(cuts[::-1], layout, cap, names, "nccl") == (False, False)
+    shifted = (sites[: half + 1], sites[half + 1 :])
+    assert plan(cuts, shifted, cap, names, "gloo") == (False, False)

@@ -661,3 +661,47 @@ normalized infidelity on GPU against the singleton at the same cap was
 below 1.3e-11. An [earlier comparison](https://github.com/flagos-ai/FlagQuantum/actions/runs/52698839267)
 hit CUDA gesvd nonconvergence on the old placement at batch four.
 These numbers compare configurations of the updated executor only.
+
+### Single sample with two adjacent parity projections
+
+Complete ascending canonical sweeps of built-in RZ, RXX, RYY and RZZ
+from the zero state can split two consecutive projections into sectors.
+Use the default rebalance threshold, workspace and error settings.
+This applies to one or two ranks at 19 sites / cap 256, 21 / 512 and
+23 / 1024 on NCCL and Gloo. Gloo also accepts 17 / 128. With two ranks
+the right shard has one extra site.
+
+The first projection spans the partition. The second is local to the
+right owner, which sends one block to the left and receives its factors
+and spectrum. This adds three messages for a successful local split.
+Only the first projection counts toward `parity_boundary_splits`. The
+second still appears as a rank-local SVD. In both cases the sectors
+share a global rank limit and the next cut waits for the selected basis.
+
+One exterior is a compressed bond. The executor uses separate QR
+factorizations for unmixed parity columns, then infers a permutation
+by pairing the two physical states for each virtual index. Both cross
+blocks must vanish exactly. Mixed support falls back to ordinary QR
+or the dense split. Degenerate cutoffs can change the selected basis.
+
+[Two A100s](https://github.com/flagos-ai/FlagQuantum/actions/runs/52702771524/job/163109546383)
+and [probe](https://github.com/flagos-ai/FlagQuantum/blob/ce54f55ae5d366a3668dfc917607b7b62bcf9fb9/tests/distributed/mps_auto_gpu.py).
+Seed 407, complex64, RZ followed by alternating XX and YY sweeps with
+selected ZZ rotations. Medians of four synchronized slowest-rank calls
+after warmup, alternating order, from IR through final canonicalization.
+The singleton uses the same two-sector algorithm. Boundary shares only
+the first cut. Both shares work on both cuts. Old disables the new
+policy. The 17-site row is an experiment excluded from NCCL defaults.
+
+Sites/depth/cap | One ms | Old pair ms | Boundary ms | Both ms | One/both | Peak per GPU MiB old → both | Traffic MiB old → both
+---|---:|---:|---:|---:|---:|---:|---:
+17/16/128 | 213.06 | 126.31 | 167.04 | 145.49 | 1.464× | 17.6 → 11.8 | 4.5 → 9.0
+19/16/256 | 230.39 | 197.62 | 176.64 | 153.47 | 1.501× | 42.6 → 20.1 | 16.0 → 32.1
+21/16/512 | 379.29 | 386.40 | 285.41 | 232.94 | 1.628× | 141.6 → 53.2 | 56.0 → 112.1
+23/15/1024 | 594.65 | 948.50 | 454.72 | 363.13 | 1.638× | 471.6 → 181.7 | 160.0 → 320.2
+
+Traffic is half the sum of endpoint counters. Validation gather and
+complex128 overlaps were outside timing. Maximum normalized infidelity
+was below 1.9e-11 against the old pair and 9.2e-12 against the singleton
+at the same cap. These measurements cover one host and two adjacent
+truncating bonds. They do not establish scaling for dense rotations.

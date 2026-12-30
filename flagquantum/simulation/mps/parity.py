@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Literal
+
 import torch
 
 from .factorization import (
@@ -19,6 +21,31 @@ def parity_order(width: int, device: torch.device) -> torch.Tensor:
     return torch.tensor(order, dtype=torch.long, device=device)
 
 
+def parity_right_qr(
+    site: torch.Tensor, order: torch.Tensor
+) -> tuple[torch.Tensor, torch.Tensor] | None:
+    """Keep exact zeros when a compressed suffix meets the physical basis."""
+    k = order.numel() // 2
+    if site.shape != (1, k, 2, k):
+        return None
+    grouped = site[0].flatten(1).mT.index_select(0, order)
+    even, odd = grouped.chunk(2)
+    labels = odd.any(0)
+    if bool((even.any(0) & labels).any()):
+        return None
+    # Both row spaces have dimension k, so even zero columns fit either.
+    basis = torch.zeros_like(grouped)
+    transfer = site.new_zeros((k, k))
+    for offset, block, mask in ((0, even, ~labels), (k, odd, labels)):
+        indices = mask.nonzero().flatten()
+        if indices.numel():
+            q, r = torch.linalg.qr(block.index_select(1, indices))
+            basis[offset : offset + k].index_copy_(1, indices, q)
+            transfer[indices[:, None], indices] = r
+    restored = torch.empty_like(basis).index_copy_(0, order, basis)
+    return restored.mT.reshape_as(site), transfer.mT.unsqueeze(0)
+
+
 def parity_blocks(
     left: torch.Tensor,
     right: torch.Tensor,
@@ -27,16 +54,45 @@ def parity_blocks(
     *,
     reverse: bool,
 ) -> tuple[torch.Tensor, torch.Tensor] | None:
-    """Split only if both off-diagonal blocks vanish exactly in this gauge."""
+    """Return the two blocks when both physical bases have known parity."""
     pair = _contract_pair_matrix(left, right, matrix, reverse=reverse)
+    blocks = ordered_parity_blocks(pair, order)
+    return None if blocks is None else blocks[:2]
+
+
+def ordered_parity_blocks(
+    pair: torch.Tensor,
+    order: torch.Tensor,
+    *,
+    compressed: Literal["left", "right", ""] = "",
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor] | None:
+    """Infer the compressed axis from support, then prove both cross blocks zero."""
     n = order.numel()
     if pair.shape != (1, n, n):
         return None
-    grouped = pair[0].index_select(0, order).index_select(1, order)
     k = n // 2
+    rows = cols = order
+    if compressed:
+        # The two physical states of each virtual index have opposite
+        # parity. One column from each such pair belongs in each sector.
+        fixed = pair[0].mT if compressed == "left" else pair[0]
+        even, odd = fixed.index_select(0, order).chunk(2)
+        partners = torch.arange(n, device=order.device)
+        if compressed == "left":
+            partners = partners.view(k, 2).mT.flatten()
+        low, high = partners.chunk(2)
+        swap = odd.any(0).index_select(0, low) | even.any(0).index_select(0, high)
+        dynamic = torch.cat(
+            (torch.where(swap, high, low), torch.where(swap, low, high))
+        )
+        if compressed == "left":
+            rows = dynamic
+        else:
+            cols = dynamic
+    grouped = pair[0].index_select(0, rows).index_select(1, cols)
     if bool(grouped[k:, :k].any() | grouped[:k, k:].any()):
         return None
-    return grouped[:k, :k].contiguous(), grouped[k:, k:].contiguous()
+    return grouped[:k, :k].contiguous(), grouped[k:, k:].contiguous(), rows, cols
 
 
 def factor_sector(
