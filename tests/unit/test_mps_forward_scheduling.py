@@ -681,3 +681,22 @@ def test_prefix_can_end_at_an_interior_cut() -> None:
         (2, 0),
         (6, 1),
     ]
+
+
+@pytest.mark.parametrize("sites", [8, 9, 32])
+@pytest.mark.parametrize("start", [0, 1])
+def test_brickwork_requires_complete_alternating_layers(sites, start):
+    layers = [list(range((start + i) % 2, sites - 1, 2)) for i in range(5)]
+    layers[1].reverse()
+    layers[2].reverse()
+    cuts = sum(layers, [])
+    assert scheduling._brickwork_sweeps(list(enumerate(cuts)), sites)
+    for invalid in (
+        cuts[:-1],
+        cuts[1:],
+        cuts[:2] + cuts[1:],
+        layers[0] + layers[0] + cuts,
+        layers[0] + layers[1],
+        [cuts[0], cuts[2], cuts[1], *cuts[3:]],
+    ):
+        assert not scheduling._brickwork_sweeps(list(enumerate(invalid)), sites)

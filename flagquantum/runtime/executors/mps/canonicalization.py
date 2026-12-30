@@ -236,10 +236,12 @@ class _TruncationSweep:
         right = left + 1
         width = 2 * min(self.bonds[left], self.bonds[right + 1])
         self.projecting = width > self.cap
-        # In a complete descending sweep the next pair shares the left
-        # site. Leave the center there to avoid a QR and a possible send.
+        # In a complete descending sweep the next pair is one or two cuts
+        # to the left. Keep the center on the near side to save one QR.
         self.weights_left = (
-            self.bidirectional and self.projecting and self.previous == right
+            self.bidirectional
+            and self.projecting
+            and self.previous in (right, right + 1)
         )
         self.previous = left
         self.bonds[right] = min(self.cap, width)

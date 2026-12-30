@@ -305,6 +305,8 @@ matter. Check `svd_driver` on SVD truncation records for the selected path.
 
 ## Disjoint two-site layers
 
+### Local truncation
+
 For brickwork circuits, list the pairs within each even or odd layer in
 ascending or descending order. Either wire orientation works. With at least
 eight sites per rank on average, a boundary owner can compute up to 128
@@ -345,3 +347,51 @@ The two-rank runs produced identical tensors, truncation records, message
 counts and byte counts with lookahead enabled and disabled. These comparisons
 measure agreement at the same cap. They do not quantify truncation error
 against an exact state.
+
+
+### Canonical truncation on alternating layers
+
+Pass `canonical_truncation=True` under `torch.no_grad()` with a binding
+bond cap and the default scheduling, workspace and error settings.
+For a single sample on at least eight sites, the executor recognizes
+four or more complete layers of built-in nearest-neighbor rotations
+alternating between even and odd cuts. Either parity can start. Within
+each layer, list all its cuts in ascending or descending order. Wire
+order inside each pair is independent of traversal direction. One-site
+rotations can separate the cuts.
+
+The plan uses `stationary_canonical_sweeps` and the existing estimate of
+final shard storage. It keeps the center on the left during descending
+projections and reuses the checked alignment and exact-gauge paths.
+The estimate does not guarantee a smaller peak working set. Changing
+the partition can also change the rank-major order of split diagnostics.
+
+With at least eight sites per rank on average, a boundary owner may
+advance disjoint local pairs before waiting for its peer. For outer
+bond dimensions L and R the thin split must fit the cap, so
+`2 * min(L, R) <= max_bond`. A stride of two leaves both outer dimensions
+unchanged. The scan stops before a product expansion, a possible
+projection or a right identity whose choice depends on the current
+center interval. All center updates and projections stay in circuit order.
+At high entanglement most pairs require projection, limiting parallelism.
+
+[Two A100s](https://github.com/flagos-ai/FlagQuantum/actions/runs/52681419993/job/163036348727),
+complex64, canonical truncation. The [probe](https://github.com/flagos-ai/FlagQuantum/blob/95baa11df45ec360d733e9d302c1f80215ce5b22/tests/distributed/mps_auto_gpu.py)
+uses the timing protocol above. The control disables recognition of
+alternating layers. This measures the complete policy, including solver
+selection, alignment, placement and overlap. The single GPU uses the new
+policy. The alternating direction case reverses the odd layers.
+
+Sites/depth/cap | Direction | Single ms | Pair before ms | Pair after ms | Exact pairs advanced | Alignment steps saved
+---|---|---:|---:|---:|---:|---:
+32/16/32 | Ascending | 287.99 | 772.31 | 268.32 | 14 | 0
+64/16/64 | Ascending | 1090.01 | 3164.08 | 929.99 | 42 | 54
+64/16/64 | Descending | 1110.52 | 3378.85 | 981.36 | 45 | 299
+32/18/128 | Ascending | 578.06 | 2215.32 | 522.10 | 18 | 70
+32/16/64 | Alternating | 361.25 | 1168.72 | 363.95 | 21 | 74
+
+Compared with the prior pair, normalized infidelity stayed below 3.7e-10
+and the change in total discarded weight stayed below 2.5e-6. Maximum
+rank peak allocation increased by up to 20.1 MiB. Scaling from one GPU
+to two ranged from 0.993× to 1.172×. The largest gain over the previous
+pair therefore does not imply comparable scaling across devices.
