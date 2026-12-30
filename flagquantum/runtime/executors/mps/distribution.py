@@ -23,11 +23,13 @@ from ....simulation.mps.parity import (
     sector_diagnostics,
 )
 from ....simulation.mps.rank_local import (
-    apply_two_mps_tensors_with_info as _apply_two_mps_tensors_with_info,
-)
-from ....simulation.mps.rank_local import (
+    _contract_pair_matrix,
     identity_gauge_site,
     identity_gauge_weight,
+    instruction_matrix_for_mps,
+)
+from ....simulation.mps.rank_local import (
+    apply_two_mps_tensors_with_info as _apply_two_mps_tensors_with_info,
 )
 from ....simulation.mps.rank_local import (
     tensor_nbytes as _tensor_nbytes,
@@ -214,6 +216,95 @@ def _shared_boundary_split(
     return 5, size, record
 
 
+def _assist_sector(cap: int) -> bool:
+    return cap >= 128
+
+
+def _local_sector_work(
+    state: RankOwnedMPSState,
+    instruction: Instruction,
+    index: int,
+    order: torch.Tensor,
+    rotations: dict[int, torch.Tensor],
+    completed: dict[int, Mapping[str, Any]],
+) -> tuple[int, int]:
+    """Offload one sector of the second cut while keeping both sites local."""
+    left = min(instruction.wires)
+    k = order.numel() // 2
+    owner = state.owner(left)
+    here = state.rank == owner
+    assist = state.world_size == 2 and _assist_sector(k)
+    peer = 1 - state.rank
+    group = state.process_group
+    driver = state.config.svd_driver
+    sites = state.local_tensors
+    blocks = None
+    if here:
+        ref = sites[left]
+        matrix = rotations.get(index)
+        if matrix is None:
+            matrix = instruction_matrix_for_mps(
+                instruction, bsz=1, device=ref.device, dtype=ref.dtype
+            )
+        pair = _contract_pair_matrix(
+            ref, sites[left + 1], matrix, reverse=instruction.wires[0] > left
+        )
+        side = "left" if left == k.bit_length() else "right"
+        blocks = parity_blocks(pair, order, compressed=side)
+        del pair
+    count = size = 0
+    if assist:
+        flag = order.new_tensor([int(blocks is not None)])
+        _known_shape_p2p(flag, peer=peer, sending=here, process_group=group)
+        if not flag.item():
+            return 1, flag.nbytes
+        remote = (
+            blocks[1]
+            if blocks is not None
+            else next(iter(sites.values())).new_empty((k, k))
+        )
+        _known_shape_p2p(remote, peer=peer, sending=here, process_group=group)
+        if not here:
+            a, t, b, second = factor_sector(remote, driver)
+            packet = torch.cat(
+                (a.flatten(), b.flatten(), t, t.new_tensor([_DRIVERS.index(second)]))
+            )
+            _known_shape_p2p(packet, peer=peer, sending=True, process_group=group)
+            return 3, flag.nbytes + remote.nbytes + packet.nbytes
+        count = 3
+        size = flag.nbytes + remote.nbytes
+    if blocks is None:
+        return 0, 0
+    even, odd, rows, cols = blocks
+    u, s, v, first = factor_sector(even, driver)
+    if assist:
+        packet = even.new_empty(2 * k * k + k + 1)
+        _known_shape_p2p(packet, peer=peer, sending=False, process_group=group)
+        size += packet.nbytes
+        a, b, values = torch.split(packet, (k * k, k * k, k + 1))
+        a, b = a.view(k, k), b.view(k, k)
+        t = values[:-1].real
+        second = _DRIVERS[int(values[-1].real.item())]
+    else:
+        a, t, b, second = factor_sector(odd, driver)
+    sites[left], spectrum = merge_sectors(u, a, s, t, rows, left=True)
+    sites[left + 1], _ = merge_sectors(v, b, s, t, cols, left=False)
+    weight, gap = sector_diagnostics(spectrum, k)
+    info: dict[str, Any] = dict(
+        method="svd",
+        rank=k,
+        original_rank=2 * k,
+        gradient_method="none",
+        discarded_weight=weight,
+        singular_value_gap=gap,
+    )
+    if first is not None and first == second:
+        info["svd_driver"] = first
+    completed[index] = info
+    rotations.pop(index, None)
+    return count, size
+
+
 def _parity_boundary(
     state: RankOwnedMPSState,
     instruction: Instruction,
@@ -232,11 +323,16 @@ def _parity_boundary(
     group = state.process_group
     k = transport.cap
     reverse = instruction.wires[0] > instruction.wires[1]
+    odd_chain = state.n_qubits % 2
     if first:
         assert matrix is not None
         other = transport.receive(src=peer, reference=local[left])
-        blocks = parity_blocks(local[left], other, matrix, order, reverse=reverse)
+        pair = _contract_pair_matrix(local[left], other, matrix, reverse=reverse)
+        blocks = parity_blocks(pair, order, compressed="right" if odd_chain else "")
+        del pair
         flag = order.new_tensor([int(blocks is not None)])
+        if odd_chain:
+            flag = torch.cat((flag, blocks[3] if blocks is not None else order))
         _known_shape_p2p(flag, peer=peer, sending=True, process_group=group)
         size = other.nbytes + flag.nbytes
         if blocks is None:
@@ -255,17 +351,19 @@ def _parity_boundary(
                 size + b.nbytes,
                 {**info, "bond": left, "source": "rank_boundary_gate"},
             )
-        block, remote = blocks
+        block, remote = blocks[:2]
         _known_shape_p2p(remote, peer=peer, sending=True, process_group=group)
     else:
         transport.send(local[right], dst=peer)
-        flag = order.new_empty(1)
+        flag = order.new_empty(1 + odd_chain * order.numel())
         _known_shape_p2p(flag, peer=peer, sending=False, process_group=group)
         size = local[right].nbytes + flag.nbytes
-        if not flag.item():
+        if not flag[0].item():
             b = transport.receive(src=peer, reference=local[right])
             local[right] = b
             return 3, size + b.nbytes, None
+        if odd_chain:
+            order = flag[1:]
         block = local[right].new_empty((k, k))
         _known_shape_p2p(block, peer=peer, sending=False, process_group=group)
     # Factor B.T = Q R on descending cuts. B = R.T Q.T carries the

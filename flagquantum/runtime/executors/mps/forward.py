@@ -52,6 +52,7 @@ from .distribution import (
     _balance_sweep_storage,
     _ForwardReport,
     _global_mps_layout,
+    _local_sector_work,
     _migrate_exact_batches,
     _MigrationBatch,
     _mps_owner_lookup,
@@ -100,9 +101,11 @@ from .scheduling import (
     _full_rotation_sweeps,
     _independent_sweep_order,
     _inspect_forward_gates,
+    _product_run_end,
     _rank_boundary_gate_batches,
     _rank_local_one_site_batches,
     _rank_local_two_site_batches,
+    _rotation_topology,
     _same_host_pipeline_boundary_gate_batches,
     _shared_sweep_plan,
 )
@@ -136,20 +139,9 @@ def _ordered_plan(
 ) -> _Plan:
     """Reuse shape decisions only. No circuit, parameter or device is retained."""
     key = None
-    topology = rotation_bonds if max_bond is None else None
-    if (
-        type(max_bond) is int
-        and world_size > 1
-        and len(instructions) <= 4096
-        and n_qubits <= 8192
-    ):
-        # At zero cutoff only the ordered cuts and cap affect this plan.
-        # Plain integers keep device storage and autograd graphs out of the plan.
-        topology = [
-            (index, min(int(site) for site in gate.wires))
-            for index, gate in enumerate(instructions)
-            if len(gate.wires) == 2
-        ]
+    topology = _rotation_topology(
+        instructions, n_qubits, world_size, max_bond, rotation_bonds
+    )
     if (
         topology
         and len(topology) <= 4096
@@ -497,10 +489,11 @@ def execute_torch_distributed_mps_forward(
             sweep.square_gauges = square_gauges or brickwork
             sweep.bidirectional = ordered_sweep and default_policy
             if sectors:
-                assert capped_transport is not None
-                capped_transport.parity_order = parity_order(
-                    2 * max_bond, resolved_device
-                )
+                order = parity_order(2 * max_bond, resolved_device)
+                if capped_transport is not None:
+                    capped_transport.parity_order = order
+                if ir.n_wires % 2:
+                    sweep.parity = order
             if factorization_workspace_policy.memory_budget_bytes is None:
                 assert rotation_bonds is not None
                 product_splits = sweep.product_prefix(
@@ -805,6 +798,17 @@ def execute_torch_distributed_mps_forward(
                 if shard_order:
                     sweep.select_block(shard_order, two_site_gate_index, state)
                 sweep.prepare(state, min(wires), product, local_exact=ordered_sweep)
+                if sweep.parity is not None and sweep.projecting and len(owners) == 1:
+                    count, size = _local_sector_work(
+                        state,
+                        instruction,
+                        instruction_index,
+                        sweep.parity,
+                        pair_rotations,
+                        early,
+                    )
+                    messages += count
+                    byte_count += size
             if capped_transport is not None and len(wires) == 2:
                 left_site = min(wires)
                 if capped_counts is not None and not product:
@@ -841,14 +845,9 @@ def execute_torch_distributed_mps_forward(
                     limit = 256
                     if planned_rebalance and two_site_gate_index < planned_rebalance[0]:
                         limit = min(limit, planned_rebalance[0] - two_site_gate_index)
-                    used: set[int] = set()
-                    stop = instruction_index
-                    while stop in product_splits and stop - instruction_index < limit:
-                        candidate = ir.instructions[stop]
-                        if candidate.metadata or not used.isdisjoint(candidate.wires):
-                            break
-                        used.update(candidate.wires)
-                        stop += 1
+                    stop = _product_run_end(
+                        ir.instructions, instruction_index, product_splits, limit
+                    )
                     if stop - instruction_index >= 2:
                         apply_local_product_run(
                             ir.instructions[instruction_index:stop],

@@ -5,7 +5,7 @@ from __future__ import annotations
 import threading
 import weakref
 from collections import defaultdict
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -114,6 +114,11 @@ def _center_projection_policy(
     # Only the center can truncate. At that point each outer site
     # presents its complete physical basis toward the central pair.
     half = cap.bit_length()
+    if tuple(map(len, ownership)) in ((half, half + 1), (2 * half + 1,)):
+        if names <= {"rz", "rxx", "ryy", "rzz"} and all(
+            left == i % (2 * half) for i, (_, left) in enumerate(cuts)
+        ):
+            return True, True
     if tuple(map(len, ownership)) != (half, half):
         return False, False
     parity = names <= {"rz", "rxx", "ryy", "rzz"}
@@ -124,6 +129,48 @@ def _center_projection_policy(
         if not sectors or not _full_rotation_sweeps(cuts, 2 * half):
             return False, False
     return cap <= 512 or sectors or backend == "nccl", sectors
+
+
+def _rotation_topology(
+    instructions: Sequence[Instruction],
+    n_qubits: int,
+    world_size: int,
+    max_bond: int | None,
+    rotation_bonds: list[tuple[int, int]] | None,
+) -> list[tuple[int, int]] | None:
+    topology = rotation_bonds if max_bond is None else None
+    if (
+        type(max_bond) is int
+        and world_size > 1
+        and len(instructions) <= 4096
+        and n_qubits <= 8192
+    ):
+        # At zero cutoff only the ordered cuts and cap affect this plan.
+        # Plain integers keep device storage and autograd graphs out of the plan.
+        topology = [
+            (index, min(int(site) for site in gate.wires))
+            for index, gate in enumerate(instructions)
+            if len(gate.wires) == 2
+        ]
+    return topology
+
+
+def _product_run_end(
+    instructions: Sequence[Instruction],
+    index: int,
+    products: Mapping[int, int],
+    limit: int,
+) -> int:
+    """Stop before an overlapping pair, metadata or a migration checkpoint."""
+    used: set[int] = set()
+    stop = index
+    while stop in products and stop - index < limit:
+        candidate = instructions[stop]
+        if candidate.metadata or not used.isdisjoint(candidate.wires):
+            break
+        used.update(candidate.wires)
+        stop += 1
+    return stop
 
 
 def _shared_sweep_plan(
