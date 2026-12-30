@@ -767,6 +767,8 @@ def train_distributed_tensor_network(
     # Choose the same arithmetic before either path can record it.
     use_three_m = (
         batch is not None
+        and chain is None
+        and parameters[0].is_cuda
         and step_count >= 4
         and parameters[0].dtype == torch.float64
         and not torch.are_deterministic_algorithms_enabled()
