@@ -488,10 +488,18 @@ assuming the route that was requested.
 takes `directions` and `generator` and is the only method that does. Passing
 `step` to an exact method is refused rather than ignored.
 
-`method="adjoint"` is refused. FlagQuantum has no standalone adjoint entry
-point: the reversible adjoint sweep is the backward pass behind PyTorch
-autograd, and no result reports whether backward used it. Use `"autograd"` and
-read the execution mode instead.
+For a callable program, requesting `method="adjoint"` raises `CapabilityError`.
+For a named static CPU circuit, use `fq.gradient(circuit, parameters, observable)`.
+Provide one finite real value per name in `circuit.parameter_names` order,
+in circuit precision. Use a single process, batch size one, default initial
+state and no classical control. See the [adjoint guide](../guides/ADJOINT_EXPECTATION.md).
+
+Use `method="adjoint"` to require a reversible sweep or `method="autograd"`
+for direct differentiation. The default tries the sweep first. An unsupported
+gate or observable profile selects autograd and sets `fallback_reason`.
+Only a completed sweep returns `evidence`, which reports `backward_status`
+as `completed` and `checkpoint_policy.strategy` as `reversible_adjoint`.
+Both new fields default to `None`.
 
 Differentiation needs an expectation value, which the stabilizer mode cannot
 serve. `"statevector"`, `"mps"`, and `"tensor_network"` all work and agree,

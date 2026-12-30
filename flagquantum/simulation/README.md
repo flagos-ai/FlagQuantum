@@ -289,7 +289,7 @@ explicit modeling approximation, distinct from integration error. The tests
 separate time-grid refinement from truncation in a fixed excitation sector;
 that sector does not establish convergence for an arbitrary oscillator state.
 A dense matrix made with the boson algebra is not a photonic backend. Native
-fusion models, continuously varying controls, native qudit circuit operations,
+fusion models, continuously varying controls, qudit gates inside Lindblad evolution,
 and GPU/distributed dynamics remain future work under
 [proposal 078](../../docs/development/API_CHANGE_PROPOSAL_078_MIXED_DIMENSION_STATE_SPACES.md).
 
@@ -1092,3 +1092,338 @@ When filling a reserved location, use existing Core contracts, remove replaced
 implementation rather than creating forwarding layers, run the method's focused
 numerical/gradient tests, and update admission plus route documentation if support
 changes. Accelerator promotion requires a passing selected hardware lane.
+
+## Registers and experimental mixed-dimensional execution
+
+Use one of three constructor forms. A count means qubits. An ordered
+sequence lists each local dimension. Registers group repeated dimensions.
+
+```python
+import flagquantum as fq
+
+plain = fq.Circuit(4)
+pair = fq.Circuit(dimensions=(2, 3))
+spin = fq.Register(1, name="spin")
+atom = fq.Register(2, dim=3, name="atom")
+photon = fq.Register(1, dim=4, name="photon")
+circuit = fq.Circuit(spin, atom, photon)
+circuit.h(spin[0]).fourier(atom[0]).sum_gate(atom[0], atom[1])
+circuit.shift(photon[0])
+result = fq.run(circuit, outputs=fq.probabilities(atom[0]))
+print(result.probabilities)  # [[1/3, 1/3, 1/3]]
+print(result.statevector().shape)  # (1, 72)
+```
+
+Run `python -m examples.simulation.mixed_registers` for seeded terminal
+measurements and `python -m examples.simulation.qudit_training` for SGD.
+References resolve by register identity, with zero-based indices. A register
+can have different offsets in different circuits. Names must be unique when
+specified. Use `circuit.index(atom[0])` when a global index is needed.
+Register names, sizes and order survive circuit serialization. The restored
+builder owns fresh register objects. Use its `registers` property to address them.
+
+`dimensions`, `n_subsystems`, `dimension` and `is_qubit` describe the layout.
+The first subsystem is most significant. A (2, 3, 4) basis tuple (a, b, c)
+has flat index 12a + 4b + c. The state contains the product of all dimensions
+without padding. Building a large register does not allocate a statevector.
+Check the required space before execution, including workspace and gradients.
+
+Integer counts and all-two dimension lists use the existing qubit path.
+Explicit registers use the local layout-aware executor even for qubits,
+preserving the configured qubit precision. For any higher local dimension,
+`n_qubits` is undefined. Direct `fq.run` starts from the zero state by default,
+using complex128 or optionally complex64. Regular qubit gates
+require two-level operands. Generalized gates include shift, clock, positive
+Fourier, equal-dimension SUM and two-level RXY rotations with angles in radians.
+Use `circuit.unitary(atom[0], spin[0], matrix=matrix)` for a dense 6 by 6
+unitary in that operand order. Mixed circuits check unitarity on each run.
+Rebuild computed non-leaf gate tensors each training step for a fresh graph.
+
+Exact outputs retain gradients. Samples contain integer levels in a
+(batch, shots, subsystems) tensor. Dynamic control
+and distributed execution are unavailable for mixed circuits.
+
+### Device and batch execution
+
+`c.state_space` exposes the same ProductStateSpace ordering for qubit and
+mixed layouts. Ungrouped qubits retain the optimized qubit executor. A mixed
+layout uses a leading batch axis followed by the declared local dimensions.
+Direct execution stays on one device. Set device="cuda" or "cuda:0" on a
+CUDA-capable PyTorch installation. An unavailable device raises an error.
+CUDA parity tests are conditional and need a CUDA host.
+
+```python
+import flagquantum as fq
+import torch
+
+atoms = fq.Register(2, dim=3)
+device = "cuda" if torch.cuda.is_available() else "cpu"
+theta = torch.linspace(0.1, 0.4, 128, device=device, requires_grad=True)
+c = fq.Circuit(atoms, bsz=128, device=device)
+c.givens(atoms[0], levels=(0, 2), theta=theta).sum_gate(*atoms)
+result = fq.run(c, outputs=fq.expectation(fq.Sz(atoms[1])))
+result.value.mean().backward()
+assert theta.grad.shape == (128,)
+```
+
+Use scalar angles for shared gates or shape (B,) for per-sample angles.
+Dense unitary and observable matrices are shared across the batch. Pass
+normalized real or complex amplitudes via `Circuit(..., inputs=amplitudes)`
+to include them in IR, or via `fq.run(c, initial_state=amplitudes)` for one
+call. Supply only one of these. Shape (D,) broadcasts to all batch items
+and shape (B,D) supplies independent states. D is the product of the local
+dimensions. States and probabilities have shapes (B,D) and (B,K), respectively,
+where K is the selected dimension. Reduced states use (B,K,K). Counts return
+one dictionary per item. Sampled numerical plans fix the device and seed.
+
+Run `python -m examples.simulation.qudit_batch` to train a shared parameter
+with fq.Module and fq.train. Pass a callable returning a mixed Circuit,
+a local spin Hamiltonian and RuntimePolicy(observable="hamiltonian").
+Use float64 parameters with complex128 circuits, or float32 with complex64.
+The builder runs eagerly on every step. Mixed module compilation, distributed
+training and checkpoint replay of the Python builder are outside this path.
+Run `python -m examples.simulation.qudit_benchmark` for median forward times
+on CPU and available CUDA devices. The script checks the batch against the
+same independent qutrit circuits. The separate seven-qubit case uses another
+Hilbert dimension and is a reference workload only.
+
+### Spin observables and reduced states
+
+Run `python -m examples.simulation.spin_training` to optimize the two-site
+spin-one Heisenberg Hamiltonian. Its singlet has energy -2 and single-site
+entropy one trit. The example also saves the final values in a numerical plan.
+
+```python
+import flagquantum as fq
+import torch
+
+atoms = fq.Register(2, dim=3, name="atoms")
+a, b = atoms
+theta = torch.tensor(0.3, dtype=torch.float64, requires_grad=True)
+c = fq.Circuit(atoms).givens(a, levels=(0, 2), theta=theta).sum_gate(a, b)
+h = sum(op(a) * op(b) for op in (fq.Sx, fq.Sy, fq.Sz))
+result = fq.run(c, outputs=[
+    fq.expectation(h, name="energy"), fq.density_matrix(a),
+    fq.vn_entropy(a, log_base=3), fq.probabilities(atoms)
+])
+result.value.sum().backward()
+print(result.measurement("energy").value, theta.grad)
+```
+
+A spin has s = (d-1)/2 and computational levels label m = s, s-1, ..., -s
+in units of hbar. For dimension two, spin components equal half the Pauli
+matrices. X, Y and Z require dimension two. On all-qubit circuits use the
+existing result.expectations property and constant spin weights. On mixed
+circuits, result.value has shape (B,) for a single energy and (B, n) for n
+energies. Local products use `*` or `@` on disjoint sites. Real coefficients
+may be live scalar tensors. Rebuild derived expressions at each optimizer
+step. Each product is contracted locally without building a global operator.
+
+Mixed circuits also accept `fq.Observable.number(a)`, `projector(a, level)`,
+`hermitian(a, matrix)`, `gell_mann(a, index)` and `weyl(a, p, q, part="real")`
+on the same class. Number starts at zero. Gell-Mann labels run from 1 through
+d²-1 in successive blocks for j = 1 through d-1. Each block alternates symmetric
+and antisymmetric pairs (i, j) for i below j, then a traceless diagonal.
+All have squared Hilbert-Schmidt norm two. For W = shift^p clock^q, the real
+and imaginary quadratures are (W + W†)/2 and (W - W†)/(2i). A dense full-space
+Hermitian tensor can also be passed directly to `fq.expectation`.
+
+Selections accept one register, one element or an ordered sequence of elements
+and global indices. Use global indices for raw IR. Density matrices trace out
+all unselected axes. Entropy uses the smaller Gram matrix for pure states,
+in nats unless log_base is supplied. Counts and samples share computational
+draws. Counts use flat integer keys in requested order, so (2, 1) on dimensions
+(3, 2) has key 5. Set shots in ExecutionOptions and supply a seed for plans.
+
+On mixed circuits `phase(a, theta, level=k)` multiplies level k by exp(i theta)
+and defaults to the last level. `rz(a, theta, levels=(i,j))` gives the selected
+levels phases -theta/2 and theta/2, defaulting to (0,1). Givens rotates that
+plane with first column (cos theta, sin theta). `cphase(a,b,theta)` multiplies
+|ij> by exp(i theta i j). With levels=(u,v) only |uv> gets exp(i theta).
+SWAP requires equal dimensions. `controlled_unitary(a,b,matrix=U,control_level=k)`
+applies U to b only for level k of a, defaulting to 1.
+
+### Mixed-dimensional density matrices and gate noise
+
+A channel, a density input or `ExecutionOptions(method="density_matrix")`
+selects exact density evolution. Explicit statevector execution rejects
+channels and density inputs. Pure circuits still use the smaller statevector
+when only a reduced density measurement is requested.
+
+```python
+import flagquantum as fq
+import torch
+
+atoms = fq.Register(2, dim=3)
+a, b = atoms
+gamma = torch.tensor(0.3, dtype=torch.float64, requires_grad=True)
+c = fq.Circuit(atoms).fourier(a).sum_gate(a, b)
+c.amplitude_damping(a, gamma, levels=(2, 0))
+result = c.run(outputs=[fq.expectation(fq.Sz(a)), fq.density_matrix(a)])
+result.require_value().sum().backward()
+print(result.density_matrix, gamma.grad)  # populations 13/30, 10/30, 7/30 and gradient 2/3
+```
+
+Damping transfers population from the first named level to the second.
+The default transition is (1, 0). Coherences involving the source scale
+by sqrt(1-gamma). Keep differentiable damping strengths below one because
+this square root has a singular derivative at one. `dephasing(a, p)`
+multiplies off-diagonal blocks by 1-p. `depolarizing(a, p)` distributes total
+probability p uniformly over the d²-1 nonidentity Weyl errors, so p=8/9
+fully depolarizes a qutrit. Bit and phase flips require two-level sites.
+Built-in probabilities can be scalars or vectors of length B.
+
+Use `c.kraus(a, b, operators=(k0, k1))` for a shared multi-site channel.
+Operators use the target order, must have the matching square dimension
+and must satisfy the trace-preserving completeness relation. Direct execution
+retains their gradients. For gate-attached noise, import NoiseModel from
+`flagquantum.core.noise` and KrausChannel from `flagquantum.core.operators.channels`.
+Set `dimensions=(3,)` on a qutrit channel. Without dimensions, the existing
+power-of-two qubit convention applies. Use global indices in NoiseModel.add.
+Each matched rule inserts its channel after the original gate. A single-site
+rule without indices acts on each operand of the matching dimension.
+Unmatched rules, readout errors and calibration profiles are refused.
+Plans capture the inserted operators. Run `python -m examples.simulation.qudit_noise`
+for equivalent built-in, explicit Kraus and NoiseModel constructions.
+
+A density input has shape (B,D,D), or (D,D) for a shared matrix when B differs
+from D. When B equals D, (B,D) still denotes a batch of amplitudes. Supply a
+rank-three tensor to disambiguate. Matrices must be Hermitian, positive
+semidefinite and trace one. With no outputs or shots, density execution
+returns the full state in result.density_matrix. With explicit outputs,
+request the desired matrices. No pure statevector is exposed. Local gates act
+on ket and bra axes. The state costs B × D² complex elements before scratch
+and gradients. Check the plan estimate before scaling up. For fq.Module
+training, select the density_matrix method in RuntimePolicy.options.
+
+### Save, inspect and replay a mixed circuit
+
+Run `python -m examples.simulation.mixed_plan` for a file round trip.
+Ordinary qubit circuits retain CircuitIR 1.0. Register layouts, including
+grouped qubits, and higher levels select CircuitIR 2.0 with explicit ordered
+dimensions, register partitions, operand indices and numerical bindings.
+
+```python
+import flagquantum as fq
+
+circuit = fq.Circuit(dimensions=(2, 3, 3)).h(0).fourier(1).sum_gate(1, 2)
+ir = fq.CircuitIR.from_json(circuit.to_ir().to_json())
+assert ir.state_bytes == 288
+plan = fq.plan(ir, outputs=fq.probabilities(1),
+               options=fq.ExecutionOptions(memory_limit_bytes=1 << 20))
+print(plan.summary()["estimated_bytes"])
+saved = plan.to_json()
+result = fq.run(fq.ExecutionPlan.from_json(saved))
+print(result.probabilities)
+```
+
+Use `fq.Circuit.from_ir(ir)` for further edits. Use `fq.run(circuit)` with
+live tensors for training. JSON and mixed execution plans capture numeric
+values, so replay does not follow optimizer updates or restore a gradient
+graph. Set both shots and seed for a sampled plan. Output selections and
+options are fixed at planning time.
+
+The exact size of a pure-state batch is `bsz * product(dimensions) * element_size`, with
+8 bytes for complex64 and 16 for complex128. Read `ir.state_bytes` without
+allocating the state, including for layouts too large to run.
+Both planning and direct execution compare `memory_limit_bytes` against
+`estimated_bytes`, including working tensors, gate scratch and requested
+outputs. This estimate excludes Python and JSON objects, allocator overhead,
+library workspaces and saved autograd history. Leave headroom for those
+costs. No explicit budget means only addressability is checked.
+
+### Exact mixed MPS and tensor network execution
+
+Use the same circuit with an explicit execution method. The example below
+measures a 64-qutrit GHZ chain and keeps the two end sites in caller order.
+
+```python
+import flagquantum as fq
+
+atoms = fq.Register(64, dim=3)
+c = fq.Circuit(atoms).fourier(atoms[0])
+for i in range(1, len(atoms)):
+    c.sum_gate(atoms[i - 1], atoms[i])
+
+outputs = [
+    fq.expectation(fq.Sz(atoms[0]) * fq.Sz(atoms[63])),
+    fq.probabilities((atoms[63], atoms[0])),
+    fq.vn_entropy(atoms[32], log_base=3),
+]
+for method in ("mps", "tensor_network"):
+    opts = fq.ExecutionOptions(method=method, memory_limit_bytes=16 << 20)
+    plan = fq.plan(c, options=opts, outputs=outputs)
+    print(plan.summary()["estimated_bytes"])
+    result = fq.run(plan)
+    print(result.require_value(), result.vn_entropy)  # 2/3 and 1 trit
+```
+
+Run `python -m examples.simulation.qudit_networks` for a complete replay
+and a noisy variant. Exact here means no deliberate rank truncation or
+stochastic evolution. Requested samples still use a random generator.
+
+- The MPS path evolves batched sites of shape (B, left, d, right). Routing
+  permutes the physical sites while preserving logical indices. Bond splits
+  retain the smaller matrix dimension with an identity factor, which keeps
+  autograd valid even at singular or repeated Schmidt values. This bound
+  can exceed the minimal Schmidt rank. Deep or nonlocal circuits can still
+  require exponential space. Inspect max_bond and routing_swaps in the
+  plan summary. Mixed MPS accepts pure inputs and unitary gates only.
+- The general tensor network represents gates as labelled local tensors.
+  Shared ket and bra contractions support initial density matrices and
+  local channels, including correlated Kraus operators. The greedy path is
+  planned from tensor shapes. Cost depends on the largest intermediates,
+  gate arity and output width. Local channels may require d⁴ entries.
+- Both methods support batches, ordered probabilities, reduced states,
+  entropies, expectations, samples, counts and direct PyTorch gradients.
+  Use a matching RuntimePolicy method for spin training. Plans freeze
+  parameter values. MPS sampling uses right environments, while general
+  networks condition on previous outcomes. Use an explicit seed in plans.
+- For local outputs the default leaves result.state empty. To also request
+  the full pure state use target="state". With no outputs and no shots the
+  default is a full pure state or full density matrix. Full outputs can
+  defeat the space savings. Request small subsets for large systems.
+  Limits apply to estimated tensor storage, excluding allocator overhead,
+  autograd history and library workspaces. The estimate for network methods
+  uses network storage and contraction shapes instead of ir.state_bytes.
+  The local einsum kernel supports up to 52 distinct labels per contraction.
+
+### Automatic selection and bounded MPS truncation
+
+For mixed circuits, pass `fq.ExecutionOptions(method="auto")` to compare
+estimated tensor bytes for eligible exact methods. Ties favor dense execution,
+then MPS, then general networks. Omitting the method preserves the dense
+default. The decision estimates storage, not wall time. Inspect
+`plan.summary()["exact_estimates"]` for the candidates that fit.
+
+```python
+from flagquantum.experimental.simulation import QuditOptions
+
+options = QuditOptions(
+    method="auto", memory_limit_bytes=16 << 20,
+    allow_approximate=True, max_bond=32, max_trace_distance=1e-4,
+)
+result = c.run(options=options, outputs=outputs)
+print(result.runtime["selection"], result.accuracy)
+```
+
+Auto tries adaptive MPS only when no eligible exact method fits.
+Set method="mps" and allow_approximate=True to request it directly.
+Only pure, unitary evolution without live gradients is supported on that path.
+The plan records a shape-based bond ceiling. Runtime reports the peak bond
+actually used. Memory admission can lower the cap. With neither control set,
+adaptive MPS uses a trace-distance tolerance of 1e-6. A cap alone reports
+the bound without enforcing a tolerance.
+
+Each split uses canonical environments and a common batch rank. It targets
+half the remaining tolerance, subject to the cap. Retained states are
+renormalized. For discarded probability p, the trace distance to the
+normalized projection is sqrt(p). Unitary invariance and the triangle
+inequality give the per-input bound min(1, sum(sqrt(p))) across initial
+decomposition, routing and gates. Execution fails if any bound exceeds
+the tolerance. Feasibility depends on amplitudes and is checked at runtime.
+The bound excludes floating-point and sampling errors. It bounds state
+distance, not absolute error for arbitrary observables. Inspect
+`result.runtime["trace_distance_bounds"]` for each input and
+`result.accuracy.value` for the worst case. Run
+`python -m examples.simulation.qudit_adaptive` for a two-qutrit example.

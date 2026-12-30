@@ -17,7 +17,7 @@ from flagquantum.runtime.distributed.scope_state import _resolve_process_group
 
 from .canonicalization import MPSCanonicalizationMetrics
 from .errors import MPSReverseContractError
-from .metadata_transport import _collective_device
+from .metadata_transport import _collective_device, _gather_byte_rows
 from .state import RankOwnedMPSState
 
 
@@ -196,24 +196,46 @@ class MPSReverseTape:
         )
 
     def validate_distributed(self, *, identity_override: str | None = None) -> None:
+        self._validate_with_activity(identity_override, None)
+
+    def _validate_with_activity(
+        self, identity_override: str | None, active: bool | None
+    ) -> bytearray | None:
+        """Keep the complete tape digest and optionally gather a scan flag."""
         local = identity_override or self.identity
         sequences = tuple(record.reverse_sequence for record in reversed(self.records))
         if sequences != tuple(range(len(self.records))):
             raise MPSReverseContractError("MPS reverse sequence is not contiguous")
         if dist.is_initialized():
             group = _resolve_process_group()
+            world = dist.get_world_size(group)
+            if world == 1:
+                return None
             digest = hashlib.sha256(str(local).encode()).digest()
-            device = _collective_device(group)
-            encoded = torch.tensor(tuple(digest), dtype=torch.uint8, device=device)
-            gathered = [
-                torch.empty_like(encoded) for _ in range(dist.get_world_size(group))
-            ]
-            dist.all_gather(gathered, encoded, group=group)
-            identities = tuple(bytes(value.cpu().tolist()).hex() for value in gathered)
-            if len(set(identities)) != 1:
+            row = bytearray(digest)
+            if active is not None:
+                row.append(active)
+            gathered = _gather_byte_rows(
+                row,
+                device=_collective_device(group),
+                group=group,
+                world_size=world,
+            )
+            flags = None
+            if active is not None:
+                flags = gathered[len(digest) :: len(row)]
+                del gathered[len(digest) :: len(row)]
+            if gathered != digest * world:
+                width = len(digest)
+                identities = tuple(
+                    gathered[i : i + width].hex()
+                    for i in range(0, len(gathered), width)
+                )
                 raise MPSReverseContractError(
                     f"distributed MPS reverse tape mismatch: {identities}"
                 )
+            return flags
+        return None
 
 
 class _StaticTapeCache:
@@ -221,6 +243,8 @@ class _StaticTapeCache:
 
     def __init__(self) -> None:
         self._tape: MPSReverseTape | None = None
+        self.zero_gradients: frozenset[int] = frozenset()
+        self.initial_shapes: dict[int, tuple[int, int, int, int]] | None = None
 
     @property
     def records(self) -> tuple[MPSReverseTapeRecord, ...]:

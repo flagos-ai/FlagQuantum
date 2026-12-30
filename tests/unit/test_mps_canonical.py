@@ -164,3 +164,33 @@ def test_local_mixed_canonical_residual_preserves_nonfinite_propagation(value):
 
     torch.testing.assert_close(actual, expected, equal_nan=True)
     assert not torch.isfinite(actual)
+
+
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+@pytest.mark.parametrize("center", [-1, 5])
+def test_residual_concatenates_whole_site_batches(
+    dtype: torch.dtype, center: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    generator = torch.Generator().manual_seed(158)
+    a = torch.randn(3, 4, 2, 4, generator=generator, dtype=dtype, requires_grad=True)
+    b = torch.randn(1, 4, 2, 4, generator=generator, dtype=dtype, requires_grad=True)
+    c = torch.randn(2, 3, 2, 3, generator=generator, dtype=dtype, requires_grad=True)
+    sites = {0: a.transpose(1, 3), 1: b.conj(), 2: c.transpose(1, 3), 3: a[:0]}
+    expected = _reference_local_mixed_canonical_residual(sites, center)
+    expected_grad = torch.autograd.grad(expected, (a, b, c))
+    shapes: list[list[int]] = []
+    cat = torch.cat
+
+    def record(parts: list[torch.Tensor]) -> torch.Tensor:
+        shapes.append([part.shape[0] for part in parts])
+        return cat(parts)
+
+    with monkeypatch.context() as scoped:
+        scoped.setattr(torch, "cat", record)
+        actual = local_mixed_canonical_residual(sites, center)
+    assert shapes == [[3, 1]]
+    tol = 2e-5 if dtype == torch.complex64 else 1e-12
+    torch.testing.assert_close(actual, expected, rtol=tol, atol=tol)
+    torch.testing.assert_close(
+        torch.autograd.grad(actual, (a, b, c)), expected_grad, rtol=tol, atol=tol
+    )

@@ -3,14 +3,14 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import torch
 
 from flagquantum.core.ir.circuit import ensure_circuit_ir
-from flagquantum.core.operators.schema import OPERATOR_SCHEMAS, OperatorSchema
+from flagquantum.core.operators.schema import OPERATOR_SCHEMAS
 
 from .core._parameter_occurrence import (
     _batch_occurrence_coefficient,
@@ -18,10 +18,18 @@ from .core._parameter_occurrence import (
     _occurrence_shift_rule,
 )
 from .errors import CapabilityError, ValidationError
+from .simulation.numerics._shift_rules import (
+    _profile_rejection,
+    _single_pair_shift_opcodes,
+)
 from .simulation.numerics.finite_differences import (
     central_difference_gradient,
     default_difference_step,
 )
+
+if TYPE_CHECKING:
+    from .circuit import Circuit
+    from .core.operators.observable import Observable
 
 CircuitBuilder = Callable[[torch.Tensor], Any]
 LossFunction = Callable[[Any], torch.Tensor]
@@ -32,35 +40,6 @@ BatchLossFunction = Callable[[tuple[Any, ...]], Sequence[torch.Tensor] | torch.T
 # carries no parameter, so it states a protocol scope rather than a derivative
 # rule; the parameterized half is derived below.
 _BATCH_PROFILE_CONSTANT_GATES = frozenset({"h", "x", "cx"})
-
-
-def _single_pair_shift_opcodes(
-    schemas: Mapping[str, OperatorSchema],
-) -> frozenset[str]:
-    """Opcodes that differentiate with one positive and one negative evaluation.
-
-    A gate whose generator has one frequency has a two-term shift rule, which is
-    what the batched protocol sends for each input parameter. This answers that
-    question from the declaration rather than from a gate list, so registering a
-    frequency set with more terms removes an opcode from the profile without
-    editing this module.
-
-    Args:
-        schemas: Opcode-to-schema mapping, normally
-            ``flagquantum.core.OPERATOR_SCHEMAS``.
-
-    Returns:
-        Every opcode that declares a frequency set and whose every declared
-        parameter has a two-term shift rule.
-    """
-
-    admitted = set()
-    for opcode, schema in schemas.items():
-        if not schema.differentiable:
-            continue
-        if all(len(schema.shift_rule(name)) == 2 for name in schema.parameters):
-            admitted.add(opcode)
-    return frozenset(admitted)
 
 
 _BATCH_PROFILE_GATES = _BATCH_PROFILE_CONSTANT_GATES | _single_pair_shift_opcodes(
@@ -96,18 +75,80 @@ class GradientResult:
             ``step``.
         step: The displacement an approximate method used, and ``None`` for the
             exact methods.
+        fallback_reason: Unsupported analytic profile that led auto to autograd.
+        evidence: Execution details for a completed reversible sweep.
     """
 
     gradient: torch.Tensor
     method: str
     exact: bool
     step: float | None
+    fallback_reason: str | None = None
+    evidence: dict[str, Any] | None = None
+
+
+def _expectation_gradient(
+    circuit: Circuit, parameters: torch.Tensor, observable: Observable, method: str
+) -> GradientResult:
+    from ._api import run
+    from .algorithms.adjoint import UnsupportedAdjointError, adjoint_gradient
+    from .circuit import Circuit
+    from .core.classical.control import is_classical_control_instruction
+    from .core.measurement import expectation
+
+    if (
+        type(circuit) is not Circuit
+        or circuit.bsz != 1
+        or circuit.circuit_param["inputs"] is not None
+        or any(
+            is_classical_control_instruction(op) for op in circuit.to_ir().instructions
+        )
+    ):
+        raise CapabilityError("analytic gradients require one static circuit")
+    if torch.device(circuit.device).type != "cpu" or parameters.device.type != "cpu":
+        raise CapabilityError("analytic gradients require a CPU circuit and values")
+    if (
+        torch.distributed.is_available()
+        and torch.distributed.is_initialized()
+        and torch.distributed.get_world_size() != 1
+    ):
+        raise CapabilityError("analytic gradients require a single process")
+    if parameters.dtype != torch.empty((), dtype=circuit.dtype).real.dtype:
+        raise ValidationError("provide values in circuit precision")
+    if parameters.shape != (len(circuit.parameter_names),):
+        raise ValidationError("expected one value per named circuit parameter")
+    reason = None
+    if method != "autograd":
+        try:
+            result = adjoint_gradient(circuit, parameters, observable)
+        except UnsupportedAdjointError as error:
+            if method == "adjoint":
+                raise CapabilityError(str(error)) from error
+            reason = str(error)
+        else:
+            return GradientResult(
+                result.gradient, "adjoint", True, None, evidence=result.evidence
+            )
+
+    def evaluate(x: torch.Tensor) -> torch.Tensor:
+        bound = circuit.bind_parameters(
+            dict(zip(circuit.parameter_names, x, strict=True))
+        )
+        return run(bound, outputs=expectation(observable)).expectation().reshape(())
+
+    return GradientResult(
+        _autograd_gradient(evaluate, parameters),
+        "autograd",
+        True,
+        None,
+        fallback_reason=reason,
+    )
 
 
 def gradient(
-    program: CircuitBuilder,
+    program: CircuitBuilder | Circuit,
     parameters: torch.Tensor,
-    loss: LossFunction | None = None,
+    loss: LossFunction | Observable | None = None,
     *,
     method: str = "auto",
     step: float | None = None,
@@ -142,13 +183,31 @@ def gradient(
         The detached gradient and the method that produced it.
 
     Raises:
-        CapabilityError: If ``method="adjoint"`` is requested, or if the chosen
+        CapabilityError: If an adjoint request lacks an analytic circuit or the chosen
             method cannot be applied to this program.
         ValidationError: If an argument is outside its accepted range.
 
     The stable user-facing entry is ``fq.gradient``, which carries the example.
     """
 
+    from .circuit import Circuit
+    from .core.operators.observable import Observable
+
+    if isinstance(program, Circuit) or isinstance(loss, Observable):
+        if not isinstance(program, Circuit) or not isinstance(loss, Observable):
+            raise ValidationError("provide a Circuit and an Observable together")
+        if (
+            method not in ("auto", "adjoint", "autograd")
+            or step is not None
+            or directions != 1
+            or generator is not None
+        ):
+            raise ValidationError(
+                "analytic expectations accept only auto, adjoint or autograd without sampling options"
+            )
+        return _expectation_gradient(
+            program, _validated_parameter_tensor(parameters), loss, method
+        )
     _validate_method(method, directions, generator)
     base = _validated_parameter_tensor(parameters)
     if step is not None and (not math.isfinite(step) or step <= 0.0):
@@ -224,11 +283,8 @@ def _validate_method(
 ) -> None:
     if method == "adjoint":
         raise CapabilityError(
-            "FlagQuantum has no standalone adjoint gradient: the reversible "
-            "adjoint sweep is reachable only as the backward pass behind PyTorch "
-            "autograd, and no result reports whether backward used adjoint "
-            "replay. Use method='autograd' and read the execution mode, or "
-            "method='parameter_shift'."
+            "method='adjoint' requires a Circuit and an Observable. For a "
+            "callable use method='autograd' to run backward."
         )
     if method not in _GRADIENT_METHODS:
         raise ValidationError(
@@ -1150,33 +1206,6 @@ def _circuit_profile(program: Any) -> tuple[tuple[Any, ...], tuple[Any, ...]]:
     if any(item.matrix is not None for item in ir.instructions):
         raise ValueError("batched parameter shift does not support custom matrices")
     return _circuit_profile_of(ir)
-
-
-def _profile_rejection(opcodes: Sequence[str]) -> str:
-    """Why the batched profile cannot evaluate each rejected gate."""
-
-    reasons = []
-    for opcode in opcodes:
-        schema = OPERATOR_SCHEMAS.get(opcode)
-        if schema is None:
-            reasons.append(f"{opcode} declares no shift rule")
-        elif schema.channel:
-            reasons.append(f"{opcode} is a channel")
-        elif not schema.parameters:
-            reasons.append(
-                f"{opcode} carries no declared parameter and is not one of the "
-                "profile's constant gates H, X, and CX"
-            )
-        else:
-            declared = ", ".join(
-                str(frequencies) for frequencies in schema.parameter_frequencies
-            )
-            pairs = max(len(schema.shift_rule(name)) for name in schema.parameters) // 2
-            reasons.append(
-                f"{opcode} declares frequencies {declared} and needs {pairs} "
-                "evaluation pairs"
-            )
-    return "; ".join(reasons)
 
 
 def _batch_losses(

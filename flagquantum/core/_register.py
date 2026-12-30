@@ -1,4 +1,4 @@
-"""System-local addressing for finite-dimensional quantum subsystems."""
+"""Circuit-local addressing for finite-dimensional quantum subsystems."""
 
 from __future__ import annotations
 
@@ -6,15 +6,15 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from .errors import ValidationError
+from ..errors import ValidationError
 
 
 @dataclass(frozen=True, slots=True, eq=False)
 class Register:
     """A group of equal-dimensional subsystems, identified by object identity.
 
-    A register may appear in different systems at different offsets.
-    Names are optional labels and must be unique within a system.
+    A register may appear in different circuits at different offsets.
+    Names are optional labels and must be unique within a circuit.
     """
 
     size: int
@@ -44,7 +44,7 @@ class Register:
 
 @dataclass(frozen=True, slots=True)
 class RegisterIndex:
-    """An operand whose global index is determined by the receiving system."""
+    """An operand whose global index is determined by the receiving circuit."""
 
     register: Register
     index: int
@@ -58,7 +58,9 @@ def register_layout(
     dimensions: list[int] = []
     for register in registers:
         if not isinstance(register, Register):
-            raise TypeError("Layout entries must all be Registers")
+            raise TypeError(
+                "Circuit positional register arguments must all be Registers"
+            )
         if register in offsets:
             raise ValidationError("Cannot add the same register twice")
         if register.name is not None:

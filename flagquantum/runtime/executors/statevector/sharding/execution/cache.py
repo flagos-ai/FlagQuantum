@@ -22,7 +22,7 @@ from flagquantum.core.runtime_config import get_runtime_config as get_runtime_co
 from ...environment import DEFAULT_CUT_FULL_GRAPH, get_bool
 
 if TYPE_CHECKING:
-    from flagquantum.core.ir.circuit import CircuitIR
+    from flagquantum.core.ir.circuit import CircuitIR, Instruction
 
     from ...forward_sweep import _ShardedForwardSweep
     from ...layout import PersistentStatevectorLayoutPlan
@@ -36,6 +36,7 @@ class LiteralInputs:
 
     source: weakref.ReferenceType[CircuitIR]
     angles: tuple[float | int | None, ...]
+    gates: tuple[weakref.ReferenceType[Instruction], ...]
 
     @classmethod
     def capture(cls, ir: CircuitIR) -> LiteralInputs | None:
@@ -64,13 +65,24 @@ class LiteralInputs:
             ):
                 return None
             angles.append(angle)
-        return cls(weakref.ref(ir), tuple(angles))
+        return cls(
+            weakref.ref(ir), tuple(angles), tuple(map(weakref.ref, ir.instructions))
+        )
 
     def matches(self, ir: CircuitIR) -> bool:
         # Dictionary contents remain mutable. Identity distinguishes signed
         # zero, rejects tensors and avoids invoking user-defined equality.
         if self.source() is not ir:
-            return False
+            # Lowering may rewrap a shared sequence in a short-lived IR.
+            # Check every frozen instruction by identity without keeping
+            # its mutable dictionaries alive or trusting recycled IDs.
+            from flagquantum.core.ir.circuit import CircuitIR
+
+            if type(ir) is not CircuitIR or len(ir.instructions) != len(self.gates):
+                return False
+            for gate, ref in zip(ir.instructions, self.gates, strict=True):
+                if ref() is not gate:
+                    return False
         for gate, angle in zip(ir.instructions, self.angles, strict=True):
             if gate.metadata:
                 return False
@@ -260,9 +272,15 @@ def preparation_key(
     if checked_program is None and recent.entry is not None:
         prior, prepared = recent.entry
         literals = prepared.literals if isinstance(prepared, PreparedForward) else None
-        if literals is not None and literals.matches(ir):
-            previous = prior[0]
-            assert isinstance(previous, tuple)
+        previous = prior[0]
+        if (
+            literals is not None
+            and isinstance(previous, tuple)
+            and not ir.observables
+            and not ir.measurements
+            and previous[:4] == (ir.n_wires, ir.shape, ir.dtype, ir.version)
+            and literals.matches(ir)
+        ):
             try:
                 if (
                     json.dumps(ir.metadata, sort_keys=True, allow_nan=False)

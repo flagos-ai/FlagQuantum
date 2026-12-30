@@ -109,6 +109,16 @@ def test_candidate_classifies_every_historical_stable_export_exactly_once() -> N
     distributed_scope = _load(DISTRIBUTED_SCOPE)
     if distributed_scope["implementation_authorized"] is True:
         authorized_additions.update(distributed_scope["root_additions"])
+    register_contract = json.loads(
+        (ROOT / "contracts/register-circuit-v1-candidate.json").read_text()
+    )
+    assert register_contract["root_additions"] == ["Register"]
+    authorized_additions.update(register_contract["root_additions"])
+    spins = json.loads(
+        (ROOT / "contracts/qudit-observables-v1-candidate.json").read_text()
+    )
+    assert spins["root_additions"] == ["Sx", "Sy", "Sz"]
+    authorized_additions.update(spins["root_additions"])
     assert set(classified) == set(exports) | authorized_additions
 
 

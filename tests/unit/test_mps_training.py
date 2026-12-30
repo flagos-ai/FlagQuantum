@@ -26,6 +26,7 @@ from flagquantum.runtime.executors.mps.distributed_state import (
 from flagquantum.runtime.executors.mps.errors import MPSTrainingError
 from flagquantum.runtime.executors.mps.factorization import mps_qr_forward
 from flagquantum.runtime.executors.mps.training_engine import (
+    _broadcast_parameters,
     _initial_state_contract,
     _parameter_broadcast_buckets,
     _parameter_gradient_values,
@@ -34,10 +35,29 @@ from flagquantum.runtime.executors.mps.training_engine import (
 from flagquantum.runtime.executors.mps.training_records import (
     MPSStepMetrics,
     ShardedMPSTrainingResult,
+    _descriptor_digest,
 )
 from flagquantum.simulation.mps.state import MPSState
 
 pytestmark = pytest.mark.unit
+
+
+@pytest.mark.parametrize("overlap", [False, True])
+def test_descriptor_digest_numeric_order_and_chunk_boundaries(overlap: bool) -> None:
+    first = {"shape": [1, 1, 2, 1], "initializer": 'a"β'}
+    second = {"shape": [1, 2, 2, 2], "dtype": "torch.complex64"}
+    end = 1027 if overlap else 1026
+    gathered = ([[1026, 2079, second]], [], [[2, end, first]])
+    expected = dict.fromkeys(range(1026, 2079), second)
+    expected.update(dict.fromkeys(range(2, end), first))
+    content = json.dumps(expected, sort_keys=True, separators=(",", ":")).encode()
+    assert _descriptor_digest(gathered) == hashlib.sha256(content).hexdigest()
+    short = [[[i, i + 2, first] for i in range(0, 64, 2)]]
+    content = json.dumps(
+        dict.fromkeys(range(64), first), sort_keys=True, separators=(",", ":")
+    ).encode()
+    assert _descriptor_digest(short) == hashlib.sha256(content).hexdigest()
+    assert _descriptor_digest([[], []]) == hashlib.sha256(b"{}").hexdigest()
 
 
 def test_initial_state_contract_hashes_reused_tensor_once(monkeypatch):
@@ -127,6 +147,46 @@ def test_initial_contract_keeps_checkpoint_bytes_across_shards(
         assert shapes == {q: tuple(tensors[q].shape) for q in owners[rank]}
     assert isinstance(messages[0], list)
     assert isinstance(messages[1], list if generated else dict)
+
+
+def test_single_owner_bucket_reuses_storage_and_translates_source(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flagquantum.runtime.executors.mps import training_engine as engine
+
+    group = object()
+    monkeypatch.setattr(engine, "_resolve_process_group", lambda: group)
+    monkeypatch.setattr(engine, "_group_global_rank", lambda g, rank: rank + 3)
+    values = torch.tensor([2.0, -1.0, 5.0])
+    calls = []
+
+    def broadcast(buffer: torch.Tensor, *, src: int, group: object) -> None:
+        calls.append((src, group))
+        if len(calls) == 1:
+            assert torch.equal(buffer, values)
+        else:
+            buffer.copy_(values)
+
+    monkeypatch.setattr(torch.distributed, "broadcast", broadcast)
+    for rank in (1, 0):
+        local = values.clone() if rank else torch.zeros_like(values)
+        params = (local[:2], local[2])
+        buckets = _parameter_broadcast_buckets(
+            params, (1, 1), max_bucket_bytes=12, world_size=2, rank=rank
+        )
+        assert buckets[0].broadcast_owner == 1
+        assert buckets[0].input_buffer is buckets[0].output_buffer
+        assert _broadcast_parameters(params, buckets) == (1, 12)
+        assert torch.equal(local, values)
+    assert calls == [(4, group), (4, group)]
+
+
+def test_parameter_tail_bucket_has_one_owner() -> None:
+    params = tuple(torch.tensor(0.0) for _ in range(5))
+    buckets = _parameter_broadcast_buckets(
+        params, (0, 1, 0, 1, 0), max_bucket_bytes=8, world_size=2
+    )
+    assert [bucket.broadcast_owner for bucket in buckets] == [None, 0]
 
 
 def test_parameter_broadcasts_are_bucketed_by_owner_and_dtype():
@@ -634,3 +694,461 @@ def test_checkpoint_restores_optimizer_for_identical_next_update(
     parameter.grad = 2 * parameter.detach()
     optimizer.step()
     torch.testing.assert_close(parameter.detach(), expected_next_parameter)
+
+
+@pytest.mark.parametrize(
+    "bad_shape, message",
+    [
+        ([1, 2, 2], "must have shape"),
+        ([1, 2, 3, 1], "must have shape"),
+        ([2, 2, 2, 1], "batch"),
+        ([1, 3, 2, 1], "bond 1"),
+        ([1, 2, 2, 4], "edge bond"),
+    ],
+)
+def test_contract_layout_validates_peer_shapes(
+    bad_shape: list[int], message: str
+) -> None:
+    from flagquantum.runtime.executors.mps.errors import MPSReverseContractError
+    from flagquantum.runtime.executors.mps.training_records import _contract_shapes
+
+    local = [[0, 1, {"shape": [1, 1, 2, 2]}], [1, 2, {"shape": [1, 2, 2, 2]}]]
+    with pytest.raises(MPSReverseContractError, match=message):
+        _contract_shapes([local, {"2": {"shape": bad_shape}}], ((0, 1), (2,)))
+
+
+def test_contract_layout_rejects_wrong_owner() -> None:
+    from flagquantum.runtime.executors.mps.errors import MPSReverseContractError
+    from flagquantum.runtime.executors.mps.training_records import _contract_shapes
+
+    row = {"shape": [1, 1, 2, 1]}
+    with pytest.raises(MPSReverseContractError, match="ownership"):
+        _contract_shapes([{"1": row}, {"0": row}], ((0,), (1,)))
+
+
+def test_training_layout_is_private_and_checked_on_every_step() -> None:
+    from flagquantum.runtime.executors.mps.errors import MPSReverseContractError
+    from flagquantum.runtime.executors.mps.state import (
+        normalize_rank_owned_initial_tensors,
+    )
+    from flagquantum.runtime.executors.mps.training_records import _contract_shapes
+
+    ownership = (tuple(range(11)), (11, 12))
+    row = {"shape": [2, 1, 2, 1]}
+    layout = _contract_shapes([[[0, 11, row]], {"11": row, "12": row}], ownership)
+    assert layout == dict.fromkeys(range(13), (2, 1, 2, 1))
+    value = torch.ones(2, 1, 2, 1, dtype=torch.complex64)
+
+    def load(tensor: torch.Tensor) -> dict[int, tuple[int, int, int, int]]:
+        _, _, working = normalize_rank_owned_initial_tensors(
+            {11: tensor, 12: tensor},
+            ownership=ownership,
+            rank=1,
+            world=2,
+            n_qubits=13,
+            device=value.device,
+            dtype=value.dtype,
+            _initial_shapes=layout,
+        )
+        return working
+
+    first = load(value)
+    first[11] = (2, 1, 2, 2)
+    assert load(value)[11] == (2, 1, 2, 1)
+    with pytest.raises(MPSReverseContractError, match="shape changed"):
+        load(value[:1])
+
+
+def test_rotation_cone_tracks_gate_order_and_shared_leaves() -> None:
+    from flagquantum.core.ir.circuit import Instruction
+    from flagquantum.runtime.executors.mps.training_records import (
+        _outside_rotation_cone,
+    )
+
+    ops = [
+        Instruction("ry", (0,), {"theta": 0.3}),
+        Instruction("rxx", (0, 1), {"theta": 0.2}),
+        Instruction("ry", (0,), {"theta": 0.2}),
+        Instruction("ry", (2,), {"theta": 0.3}),
+    ]
+    indices = [(0,), (1,), (2,), (0,)]
+    assert _outside_rotation_cone(ops, indices, {1: "z"}) == {2}
+    assert _outside_rotation_cone(ops, indices, {0: "z"}) == set()
+    assert _outside_rotation_cone(ops, indices, {2: "z"}) == {1, 2}
+    ops[-1] = Instruction("ry", (2,), {"theta": 0.3}, matrix=torch.eye(2))
+    assert not _outside_rotation_cone(ops, indices, {1: "z"})
+
+
+def test_disagreeing_zero_proofs_keep_gradients_and_checkpoint_identity() -> None:
+    from flagquantum.runtime.executors.mps.records import _StaticTapeCache
+    from flagquantum.runtime.executors.mps.training_records import (
+        _training_descriptor_digest,
+        _training_descriptor_payload,
+    )
+
+    cache = _StaticTapeCache()
+    cache.zero_gradients = frozenset({1})
+    first = {0: {"shape": [1, 1, 2, 1]}}
+    second = {1: {"shape": [1, 1, 2, 1]}}
+    payload = _training_descriptor_payload(first, None, 2, cache)
+    assert _training_descriptor_digest(
+        (payload, second), ((0,), (1,)), cache
+    ) == _descriptor_digest((first, second))
+    assert not cache.zero_gradients
+
+
+@pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
+def test_small_gloo_owner_rows_preserve_padding_and_group(
+    monkeypatch: pytest.MonkeyPatch, dtype: torch.dtype
+) -> None:
+    from flagquantum.runtime.executors.mps import training_engine as engine
+
+    group = object()
+    monkeypatch.setattr(engine, "_resolve_process_group", lambda: group)
+    monkeypatch.setattr(engine.dist, "get_backend", lambda g: "gloo")
+    expected = torch.tensor([1.0, 2.0, 0.0, 0.0, 3.0, 0.0, 0.0, 0.0], dtype=dtype)
+    calls = []
+
+    def exchange(rows: torch.Tensor, sent: torch.Tensor, **kwargs: object) -> None:
+        assert kwargs == {"group": group}
+        assert sent.dtype == rows.dtype == dtype
+        calls.append(sent.clone())
+        rows.copy_(expected)
+
+    monkeypatch.setattr(engine.dist, "all_to_all_single", exchange)
+    for rank in range(4):
+        params = tuple(
+            torch.tensor(v if owner == rank else -1.0, dtype=dtype)
+            for v, owner in zip((1.0, 2.0, 3.0), (0, 0, 2), strict=True)
+        )
+        buckets = _parameter_broadcast_buckets(
+            params, (0, 0, 2), max_bucket_bytes=1024, world_size=4, rank=rank
+        )
+        assert _broadcast_parameters(params, buckets) == (
+            1,
+            3 * expected.element_size(),
+        )
+        assert torch.equal(calls[rank], expected.view(4, 2)[rank].repeat(4))
+        assert torch.equal(torch.stack(params), expected[[0, 1, 4]])
+    assert len(calls) == 4
+
+
+@pytest.mark.parametrize("dtype,width", [(torch.float16, 1), (torch.float64, 16385)])
+def test_owner_rows_fall_back_for_other_types_and_large_byte_counts(
+    monkeypatch: pytest.MonkeyPatch, dtype: torch.dtype, width: int
+) -> None:
+    from flagquantum.runtime.executors.mps import metadata_transport as transport
+
+    group = torch.distributed.ProcessGroup(1, 4)
+    value = torch.ones(width, dtype=dtype)
+    rows = torch.empty(4 * width, dtype=dtype)
+    calls = []
+
+    def gather(out: torch.Tensor, sent: torch.Tensor, **kwargs: object) -> None:
+        assert out is rows and sent is value
+        calls.append(kwargs["group"])
+
+    monkeypatch.setattr(transport.dist, "get_backend", lambda g: "gloo")
+    monkeypatch.setattr(transport.dist, "all_gather_single", gather, raising=False)
+    transport._gather_equal_rows(rows, value, group, 4)
+    assert calls == [group]
+
+
+def _reference_bytes(value: torch.Tensor) -> bytes:
+    """Read logical CPU bytes without NumPy or the production storage helpers."""
+    flat = value.detach().resolve_conj().resolve_neg().contiguous().flatten()
+    return bytes(flat.view(torch.uint8).tolist())
+
+
+@pytest.mark.parametrize("mixed", [False, True])
+def test_distinct_tensor_runs_preserve_checkpoint_and_shapes(mixed: bool) -> None:
+    from flagquantum.runtime.executors.mps.records import _StaticTapeCache
+    from flagquantum.runtime.executors.mps.training_records import (
+        _training_descriptor_digest,
+        _training_descriptor_payload,
+    )
+
+    # Exercise numeric site ordering, a run over the digest chunk boundary,
+    # and an independently encoded neighbor with the same interior bond.
+    owners = (tuple(range(1030)), tuple(range(1030, 1062)))
+    initial = {
+        q: torch.full(
+            (1, 1 if q == 0 else 2, 2, 1 if q == 1061 else 2),
+            float(q),
+            dtype=torch.complex64 if q < 1028 else torch.complex128,
+        )
+        for q in reversed(range(1062))
+    }
+    descriptors = {
+        q: {
+            "shape": tuple(t.shape),
+            "dtype": str(t.dtype),
+            "sha256": hashlib.sha256(_reference_bytes(t)).hexdigest(),
+        }
+        for q, t in initial.items()
+    }
+    cache = _StaticTapeCache()
+    messages = []
+    for rank, sites in enumerate(owners):
+        local = {q: descriptors[q] for q in reversed(sites)}
+        payload = _training_descriptor_payload(
+            local,
+            {q: initial[q] for q in sites},
+            2,
+            None if mixed and rank else cache,
+        )
+        if rank == 0:
+            assert len(json.dumps(payload)) < 0.6 * len(json.dumps(local))
+        messages.append(json.loads(json.dumps(payload, sort_keys=True)))
+    expected = hashlib.sha256(
+        json.dumps(descriptors, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+    assert _training_descriptor_digest(tuple(messages), owners, cache) == expected
+    if mixed:
+        assert cache.initial_shapes is None
+    else:
+        assert cache.initial_shapes == {q: tuple(t.shape) for q, t in initial.items()}
+
+
+def test_shape_run_fallback_keeps_irregular_layout_and_overwrite_order() -> None:
+    from flagquantum.runtime.executors.mps.training_records import _group_tensor_digests
+
+    descriptors = {
+        q: {"dtype": "torch.complex64", "shape": [1, 2, 2, 2], "sha256": f"{q:064x}"}
+        for q in range(64)
+    }
+    runs = _group_tensor_digests(descriptors)
+    assert isinstance(runs, list) and len(runs) == 1
+    overwritten = {**descriptors, 10: descriptors[0]}
+    assert _descriptor_digest((runs, [[10, 11, descriptors[0]]])) == _descriptor_digest(
+        (overwritten,)
+    )
+    irregular = {
+        q: {**desc, "shape": [1, q + 1, 2, q + 2]} for q, desc in descriptors.items()
+    }
+    assert _group_tensor_digests(irregular) is irregular
+
+
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+def test_cpu_site_digest_respects_offset_flags_and_version(
+    dtype: torch.dtype, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from flagquantum.runtime.executors.mps import training_records as records
+
+    storage = torch.randn(6, 2, 2, 3, dtype=dtype)
+    site = storage[2:4]
+    assert site.is_contiguous() and site.storage_offset() > 0
+    cache: dict[tuple[int, int], str] = {}
+    original = records._logical_tensor_digest
+    fallback = []
+
+    def slow(value: torch.Tensor, chunk_bytes: int) -> str:
+        fallback.append(id(value))
+        return original(value, chunk_bytes)
+
+    monkeypatch.setattr(records, "_logical_tensor_digest", slow)
+    before = records._tensor_digest(site, cache)
+    assert before == hashlib.sha256(_reference_bytes(site)).hexdigest()
+    site.add_(1)
+    after = records._tensor_digest(site, cache)
+    assert (
+        after != before and after == hashlib.sha256(_reference_bytes(site)).hexdigest()
+    )
+    assert not fallback
+    views = [site.conj(), torch._neg_view(site), site.transpose(1, 3)]
+    for view in views:
+        expected = _reference_bytes(view)
+        assert (
+            records._tensor_digest(view, cache) == hashlib.sha256(expected).hexdigest()
+        )
+    assert fallback == [id(view) for view in views]
+
+
+def test_single_rank_digest_groups_shapes_without_static_vote() -> None:
+    from flagquantum.runtime.executors.mps.records import _StaticTapeCache
+    from flagquantum.runtime.executors.mps.training_records import (
+        _training_descriptor_digest,
+        _training_descriptor_payload,
+    )
+
+    initial = {i: torch.full((1, 1, 2, 1), i, dtype=torch.complex64) for i in range(64)}
+    descriptors = {
+        i: {
+            "shape": list(t.shape),
+            "dtype": str(t.dtype),
+            "sha256": hashlib.sha256(_reference_bytes(t)).hexdigest(),
+        }
+        for i, t in initial.items()
+    }
+    cache = _StaticTapeCache()
+    payload = _training_descriptor_payload(descriptors, initial, 1, cache)
+    assert isinstance(payload, list) and len(payload) == 1
+    received = json.loads(json.dumps(payload))
+    assert _training_descriptor_digest(
+        (received,), (tuple(initial),), cache
+    ) == _descriptor_digest((descriptors,))
+    assert cache.initial_shapes is None
+
+
+def test_cpu_site_digest_materializes_storage_free_zeros() -> None:
+    from flagquantum.runtime.executors.mps.training_records import _tensor_digest
+
+    make_zero = getattr(torch, "_efficientzerotensor", None)
+    if make_zero is None:
+        pytest.skip("This PyTorch build does not expose storage-free zeros")
+    value = make_zero((1, 4, 2, 4), dtype=torch.complex64, device="cpu")
+    assert _tensor_digest(value, {}) == hashlib.sha256(bytes(value.nbytes)).hexdigest()
+
+
+@pytest.mark.parametrize("total", [1, 2, 3, 37])
+@pytest.mark.parametrize("bond", [1, 4])
+def test_generated_runs_match_per_site_checkpoint(total: int, bond: int) -> None:
+    from flagquantum.runtime.executors.mps.training_records import (
+        _descriptor_digest,
+        _generated_descriptors,
+    )
+
+    descriptors = {
+        q: {
+            "shape": (3, 1 if q == 0 else bond, 2, 1 if q == total - 1 else bond),
+            "initializer": "flagquantum_rank_owned_mps_v1",
+        }
+        for q in range(total)
+    }
+    expected = hashlib.sha256(
+        json.dumps(descriptors, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+    for width in {1, 2, total, max(total - 1, 1)}:
+        payloads = []
+        for start in range(0, total, width):
+            sites = tuple(range(start, min(total, start + width)))
+            shapes, runs = _generated_descriptors(sites, total, 3, bond)
+            assert shapes == {q: descriptors[q]["shape"] for q in sites}
+            assert len(runs) <= (1 if bond == 1 else 3)
+            assert {q: desc for a, b, desc in runs for q in range(a, b)} == {
+                q: descriptors[q] for q in sites
+            }
+            payloads.append(json.loads(json.dumps(runs)))
+        assert _descriptor_digest(payloads) == expected
+
+
+def test_generated_digest_hits_still_process_votes_and_remote_changes() -> None:
+    from flagquantum.runtime.executors.mps.records import _StaticTapeCache
+    from flagquantum.runtime.executors.mps.training_records import (
+        _generated_descriptors,
+        _generated_digest,
+        _training_descriptor_digest,
+        _with_zero_signature,
+    )
+
+    owners = (tuple(range(512)), tuple(range(512, 1024)))
+    cache = _StaticTapeCache()
+    cache.zero_gradients = frozenset({2})
+    left, right = (_generated_descriptors(sites, 1024, 2, 4)[1] for sites in owners)
+    voted = _with_zero_signature(left, cache)
+    expected = _descriptor_digest((left, right))
+    _generated_digest.cache_clear()
+    try:
+        assert (
+            _training_descriptor_digest(
+                (voted, _with_zero_signature(right, cache)), owners, cache
+            )
+            == expected
+        )
+        assert cache.zero_gradients
+        assert _training_descriptor_digest((voted, right), owners, cache) == expected
+        assert not cache.zero_gradients
+        assert _generated_digest.cache_info().hits == 1
+        for batch in range(3, 22):
+            right[0][2]["shape"] = [batch, 4, 2, 4]
+            actual = _training_descriptor_digest((left, right), owners, None)
+            assert actual == _descriptor_digest((left, right))
+            assert actual != expected
+        assert _generated_digest.cache_info().currsize == 16
+        assert _generated_digest.cache_info().misses == 20
+    finally:
+        _generated_digest.cache_clear()
+
+
+def test_generated_digest_excludes_explicit_and_noninteger_shapes() -> None:
+    from flagquantum.runtime.executors.mps.training_records import (
+        _generated_descriptors,
+        _generated_digest,
+        _training_descriptor_digest,
+    )
+
+    owners = (tuple(range(1024)),)
+    _, runs = _generated_descriptors(owners[0], 1024, 1, 1)
+    before = _generated_digest.cache_info()
+    for descriptor in (
+        {**runs[0][2], "shape": [1.0, 1, 2, 1]},
+        {**runs[0][2], "extra": "v2"},
+        {"shape": [1, 1, 2, 1], "dtype": "torch.complex64", "sha256": "a" * 64},
+    ):
+        rows = ([(0, 1024, descriptor)],)
+        assert _training_descriptor_digest(rows, owners, None) == _descriptor_digest(
+            rows
+        )
+    assert _generated_digest.cache_info() == before
+
+
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+def test_staged_site_bytes(dtype: torch.dtype, monkeypatch: pytest.MonkeyPatch) -> None:
+    from flagquantum.runtime.executors.mps import training_records as records
+
+    rows = torch.arange(261 * 4).to(dtype).reshape(261, 2, 1, 2, 1)
+    rows.imag.copy_(-rows.real)
+    rows[1].real.fill_(-0.0)
+    rows[2].imag.fill_(float("nan"))
+    rows.requires_grad_()
+    sites = dict(enumerate(rows[1:].unbind()))
+    sites[500] = sites[0]
+    sites[501] = sites[1].conj()
+    sites[502] = sites[2].transpose(0, 2)
+    cache: dict[tuple[int, int], str] = {}
+    sizes = []
+    read = records._cpu_chunk_bytes
+
+    def count(chunk: torch.Tensor) -> bytes:
+        assert not chunk.requires_grad
+        sizes.append(chunk.nbytes)
+        return read(chunk)
+
+    with monkeypatch.context() as scoped:
+        scoped.setattr(records, "_cpu_chunk_bytes", count)
+        records._prefill_site_digests(sites, cache)
+    assert sizes == [128 * sites[0].nbytes] * 2
+    assert len(cache) == 256
+    for site in sites.values():
+        expected = hashlib.sha256(_reference_bytes(site)).hexdigest()
+        assert records._tensor_digest(site, cache) == expected
+
+
+def test_staging_capacity_and_allocation_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flagquantum.runtime.executors.mps import training_records as records
+
+    rows = torch.zeros(16, 1, 64, 2, 64, dtype=torch.complex128)
+    sites = dict(enumerate(rows.unbind()))
+    cache: dict[tuple[int, int], str] = {}
+    stack = torch.stack
+    calls = 0
+
+    def limited(block: tuple[torch.Tensor, ...]) -> torch.Tensor:
+        nonlocal calls
+        calls += 1
+        assert len(block) == 8
+        if calls == 2:
+            raise torch.OutOfMemoryError("staging failed")
+        return stack(block)
+
+    monkeypatch.setattr(torch, "stack", limited)
+    records._prefill_site_digests(sites, cache)
+    assert calls == 2 and len(cache) == 8
+    rows[0].add_(1)
+    for site in sites.values():
+        assert (
+            records._tensor_digest(site, cache)
+            == hashlib.sha256(_reference_bytes(site)).hexdigest()
+        )

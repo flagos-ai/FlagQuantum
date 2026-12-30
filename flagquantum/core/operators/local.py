@@ -6,7 +6,7 @@ import cmath
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
-from flagquantum._register import Register, RegisterIndex
+from flagquantum.core._register import Register, RegisterIndex
 
 if TYPE_CHECKING:
     import torch

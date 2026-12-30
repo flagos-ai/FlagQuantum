@@ -11,7 +11,6 @@ protected_paths = [
     "pyproject.toml",
     "flagquantum/__init__.py",
     "flagquantum/_api.py",
-    "flagquantum/_register.py",
     "flagquantum/boson.py",
     "flagquantum/dynamics.py",
     "flagquantum/fermion.py",

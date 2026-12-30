@@ -2,14 +2,13 @@
 
 from __future__ import annotations
 
-import ctypes
 import hashlib
 import json
 import math
 import time
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractContextManager, nullcontext
-from dataclasses import asdict, dataclass
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Literal
 
@@ -26,13 +25,14 @@ from flagquantum.runtime.distributed.scope_state import (
     _collective_enabled,
     _collective_rank,
     _collective_world_size,
+    _group_global_rank,
     _resolve_process_group,
 )
 
 from . import checkpointing as _checkpointing
 from .device_resolution import resolve_distributed_mps_device
 from .errors import MPSTrainingError
-from .metadata_transport import all_gather_json
+from .metadata_transport import _gather_equal_rows, all_gather_json
 from .records import MPSReverseCheckpointPolicy, _StaticTapeCache
 from .reverse import execute_torch_distributed_mps_reverse
 from .reverse_planning import build_mps_parameter_layout
@@ -45,7 +45,14 @@ from .training_records import (
     MPSOptimizerOwnership,
     MPSStepMetrics,
     ShardedMPSTrainingResult,
-    _compact_descriptors,
+    _generated_descriptors,
+    _outside_rotation_cone,
+    _ParameterAllGatherBucket,
+    _prefill_site_digests,
+    _tensor_digest,
+    _training_descriptor_digest,
+    _training_descriptor_payload,
+    _with_zero_signature,
     summarize_boundary_reverse_work,
     summarize_owned_reverse_work,
 )
@@ -76,77 +83,43 @@ def _initial_state_contract(
     initial_mps_tensors: Mapping[int, torch.Tensor] | None,
     initial_bond_dimension: int,
     site_ownership: tuple[tuple[int, ...], ...],
+    *,
+    tape_cache: _StaticTapeCache | None = None,
 ) -> tuple[str, dict[int, tuple[int, ...]]]:
-    digest_cache: dict[tuple[int, int], str] = {}
-
-    def tensor_digest(tensor: torch.Tensor) -> str:
-        cache_key = (id(tensor), int(tensor._version))
-        cached = digest_cache.get(cache_key)
-        if cached is not None:
-            return cached
-        digest = hashlib.sha256()
-        value = tensor.detach().resolve_conj().resolve_neg().contiguous()
-        # PyTorch 2.13 rejects a direct complex-to-byte view for some otherwise
-        # contiguous MPS layouts because the complex element stride is not a
-        # byte stride.  Expose real/imag channels first so checkpoint identity
-        # remains a byte-exact digest for both real and complex tensors.
-        if value.is_complex():
-            value = torch.view_as_real(value)
-        raw = value.contiguous().view(torch.uint8).reshape(-1)
-        chunk_bytes = 8 * 1024 * 1024
-        for start in range(0, raw.numel(), chunk_bytes):
-            chunk = raw[start : start + chunk_bytes].cpu()
-            digest.update(ctypes.string_at(chunk.data_ptr(), chunk.numel()))
-        result = digest.hexdigest()
-        digest_cache[cache_key] = result
-        return result
-
     if initial_mps_tensors is None:
-        local_shapes: dict[int, tuple[int, ...]] = {
-            wire: (
-                int(ir.metadata.get("batch_size", 1)),
-                1 if wire == 0 else initial_bond_dimension,
-                2,
-                1 if wire == ir.n_wires - 1 else initial_bond_dimension,
-            )
-            for wire in site_ownership[dist.get_rank(_resolve_process_group())]
-        }
-        local_descriptors = {
-            wire: {
-                "shape": shape,
-                "initializer": "flagquantum_rank_owned_mps_v1",
-            }
-            for wire, shape in local_shapes.items()
-        }
+        local_shapes, runs = _generated_descriptors(
+            site_ownership[dist.get_rank(_resolve_process_group())],
+            ir.n_wires,
+            int(ir.metadata.get("batch_size", 1)),
+            initial_bond_dimension,
+        )
+        payload = _with_zero_signature(runs, tape_cache)
     else:
+        digest_cache: dict[tuple[int, int], str] = {}
         local_shapes = {
             int(wire): tuple(int(value) for value in tensor.shape)
             for wire, tensor in initial_mps_tensors.items()
         }
+        if type(initial_mps_tensors) is dict and len(initial_mps_tensors) >= 8:
+            first = next(iter(initial_mps_tensors.values()))
+            if type(first) is torch.Tensor and first.is_cuda:
+                _prefill_site_digests(initial_mps_tensors, digest_cache)
         local_descriptors = {
             int(wire): {
                 "shape": local_shapes[int(wire)],
                 "dtype": str(tensor.dtype),
-                "sha256": tensor_digest(tensor),
+                "sha256": _tensor_digest(tensor, digest_cache),
             }
             for wire, tensor in initial_mps_tensors.items()
         }
-    gathered = all_gather_json(
-        _compact_descriptors(local_descriptors), process_group=_resolve_process_group()
+        payload = _training_descriptor_payload(
+            local_descriptors, initial_mps_tensors, len(site_ownership), tape_cache
+        )
+    gathered = all_gather_json(payload, process_group=_resolve_process_group())
+    return (
+        _training_descriptor_digest(gathered, site_ownership, tape_cache),
+        local_shapes,
     )
-    # Keep the checkpoint schema and numeric key ordering independent of
-    # partition boundaries, including runs split between neighboring ranks.
-    global_descriptors: dict[int, Any] = {}
-    for payload in gathered:
-        if isinstance(payload, dict):
-            global_descriptors.update(
-                (int(site), desc) for site, desc in payload.items()
-            )
-        else:
-            for start, stop, descriptor in payload:
-                global_descriptors.update(dict.fromkeys(range(start, stop), descriptor))
-    content = json.dumps(global_descriptors, sort_keys=True, separators=(",", ":"))
-    return hashlib.sha256(content.encode()).hexdigest(), local_shapes
 
 
 def _contract(
@@ -224,18 +197,6 @@ def _resolve_compile_site_kernels(
     return True, "auto_cuda_repeated_training"
 
 
-@dataclass(frozen=True)
-class _ParameterAllGatherBucket:
-    indices_by_owner: tuple[tuple[int, ...], ...]
-    input_buffer: torch.Tensor
-    output_buffer: torch.Tensor
-    pack_targets: tuple[torch.Tensor, ...]
-    pack_sources: tuple[torch.Tensor, ...]
-    unpack_targets: tuple[torch.Tensor, ...]
-    unpack_sources: tuple[torch.Tensor, ...]
-    payload_bytes: int
-
-
 def _allocate_parameter_all_gather_bucket(
     parameters: tuple[torch.Tensor, ...],
     indices_by_owner: tuple[tuple[int, ...], ...],
@@ -251,8 +212,14 @@ def _allocate_parameter_all_gather_bucket(
     ]
     stride = max(owner_elements)
     input_buffer = torch.empty(stride, dtype=dtype, device=device)
-    output_buffer = torch.empty(
-        len(indices_by_owner) * stride, dtype=dtype, device=device
+    active = [owner for owner, indices in enumerate(indices_by_owner) if indices]
+    broadcast_owner = (
+        active[0] if len(active) == 1 and len(indices_by_owner) > 1 else None
+    )
+    output_buffer = (
+        input_buffer
+        if broadcast_owner is not None
+        else torch.empty(len(indices_by_owner) * stride, dtype=dtype, device=device)
     )
     pack_targets = []
     pack_sources = []
@@ -272,7 +239,7 @@ def _allocate_parameter_all_gather_bucket(
         for index in owner_indices:
             parameter = parameters[index]
             count = parameter.numel()
-            start = owner * stride + offset
+            start = offset if broadcast_owner is not None else owner * stride + offset
             unpack_targets.append(parameter)
             unpack_sources.append(
                 output_buffer[start : start + count].reshape_as(parameter)
@@ -287,6 +254,7 @@ def _allocate_parameter_all_gather_bucket(
         unpack_targets=tuple(unpack_targets),
         unpack_sources=tuple(unpack_sources),
         payload_bytes=sum(owner_elements) * element_size,
+        broadcast_owner=broadcast_owner,
     )
 
 
@@ -370,21 +338,27 @@ def _broadcast_parameters(
     parameters: tuple[torch.Tensor, ...],
     buckets: tuple[_ParameterAllGatherBucket, ...],
 ) -> tuple[int, int]:
-    """Synchronize owner shards with bounded, reusable flat all-gathers."""
+    """Synchronize owner shards with one collective per reusable bucket."""
 
     byte_count = 0
     with torch.no_grad():
         for bucket in buckets:
             buffer = bucket.input_buffer
-            buffer.zero_()
+            if bucket.broadcast_owner is None:
+                buffer.zero_()
             if bucket.pack_targets:
                 torch._foreach_copy_(bucket.pack_targets, bucket.pack_sources)
-            all_gather = getattr(dist, "all_gather_single", dist.all_gather_into_tensor)
-            all_gather(
-                bucket.output_buffer,
-                buffer,
-                group=_resolve_process_group(),
-            )
+            group = _resolve_process_group()
+            if bucket.broadcast_owner is not None:
+                dist.broadcast(
+                    buffer,
+                    src=_group_global_rank(group, bucket.broadcast_owner),
+                    group=group,
+                )
+            else:
+                _gather_equal_rows(
+                    bucket.output_buffer, buffer, group, len(bucket.indices_by_owner)
+                )
             byte_count += bucket.payload_bytes
             if bucket.unpack_targets:
                 torch._foreach_copy_(bucket.unpack_targets, bucket.unpack_sources)
@@ -767,7 +741,7 @@ def train_distributed_mps(
         )
     )
 
-    parameters, _ = build_mps_parameter_layout(ir)
+    parameters, indices = build_mps_parameter_layout(ir)
     owners = tuple(index % world_size for index in range(len(parameters)))
     owned_indices = tuple(index for index, owner in enumerate(owners) if owner == rank)
     owned = [parameters[index] for index in owned_indices]
@@ -779,8 +753,24 @@ def train_distributed_mps(
         rank=rank,
     )
     optimizer_obj = _create_owned_optimizer(owned, optimizer=optimizer, lr=lr)
+    tape_cache = _StaticTapeCache() if circuit_factory is None else None
+    if (
+        tape_cache is not None
+        and gradient_policy == "exact"
+        and max_bond is None
+        and cutoff == 0
+        and hamiltonian_terms is None
+        and observable_terms is None
+    ):
+        tape_cache.zero_gradients = _outside_rotation_cone(
+            ir.instructions, indices, observable
+        )
     initial_state_fingerprint, local_bond_layout = _initial_state_contract(
-        ir, initial_mps_tensors, initial_bond_dimension, resolved_site_ownership
+        ir,
+        initial_mps_tensors,
+        initial_bond_dimension,
+        resolved_site_ownership,
+        tape_cache=tape_cache,
     )
     selected_reverse_policy = reverse_checkpoint_policy or MPSReverseCheckpointPolicy()
     contract = _contract(
@@ -854,7 +844,6 @@ def train_distributed_mps(
     memories: list[int] = []
     lbfgs_history: list[tuple[torch.Tensor, torch.Tensor, torch.Tensor]] = []
     previous_lbfgs_state: tuple[torch.Tensor, torch.Tensor] | None = None
-    tape_cache = _StaticTapeCache() if circuit_factory is None else None
     for step in range(start_step, steps):
         if root is not None:
             heartbeat_started = time.perf_counter()
@@ -901,6 +890,7 @@ def train_distributed_mps(
                 canonicalization_policy=canonicalization_policy,
                 svd_driver=svd_driver,
                 _tape_cache=tape_cache,
+                _owner_local_gradients=True,
             )
         forward_seconds, forward_peak_memory = _finish_training_phase(
             forward_started,
@@ -1171,13 +1161,23 @@ def train_distributed_mps(
         if len(stable_memories) > 1
         else 0
     )
+    broadcast_indices = {
+        index
+        for bucket in parameter_broadcast_buckets
+        if bucket.broadcast_owner is not None
+        for index in bucket.indices_by_owner[bucket.broadcast_owner]
+    }
     ownership = tuple(
         MPSOptimizerOwnership(
             parameter_index=index,
             owner_rank=owner,
             optimizer_state_local=owner == rank,
             gradient_route="bounded_dtype_owner_reduce",
-            update_route="owner_step_then_bounded_dtype_all_gather",
+            update_route=(
+                "owner_step_then_bounded_dtype_broadcast"
+                if index in broadcast_indices
+                else "owner_step_then_bounded_dtype_all_gather"
+            ),
         )
         for index, owner in enumerate(owners)
     )

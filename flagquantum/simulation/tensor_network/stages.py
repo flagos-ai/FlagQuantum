@@ -123,6 +123,21 @@ def einsum_pair_by_labels(
     return complex_einsum_pair(equation, left_tensor, right_tensor)
 
 
+def _split_k_pullback(
+    left: torch.Tensor, right: torch.Tensor, parts: int = 16
+) -> torch.Tensor:
+    """Expose independent tiles for a long reduction with a small output.
+
+    The caller supplies one matrix pair with K divisible by parts. Both views
+    retain the original strides and conjugate bits. Limit partials to
+    one million complex128 entries (16 MiB) before the final sum.
+    """
+    _, rows, inner = left.shape
+    lhs = left.view(rows, parts, inner // parts).transpose(0, 1)
+    rhs = right.view(parts, inner // parts, right.shape[2])
+    return torch.bmm(lhs, rhs).sum(dim=0, keepdim=True)
+
+
 def einsum_pair_pullback(
     output_cotangent: torch.Tensor,
     output_labels: Sequence[int],

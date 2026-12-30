@@ -8,7 +8,7 @@ from typing import Any, cast
 
 import torch
 
-from flagquantum._register import RegisterLayout
+from flagquantum.core._register import RegisterLayout
 from flagquantum.core.ir.state_space import ProductStateSpace
 from flagquantum.core.operators.local import LocalObservable, as_local
 from flagquantum.core.operators.observable import Observable, _PauliTerm

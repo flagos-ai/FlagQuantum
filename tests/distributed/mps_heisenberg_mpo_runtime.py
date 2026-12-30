@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+from types import MappingProxyType
 from unittest.mock import patch
 
 import torch
@@ -10,7 +11,11 @@ import torch.distributed as dist
 import flagquantum as fq
 import flagquantum.runtime.executors.mps.records as fqxm
 from flagquantum.algorithms.primitives.hamiltonian import Hamiltonian, pauli_term
-from flagquantum.runtime.executors.mps import reverse_observables
+from flagquantum.runtime.executors.mps import (
+    reverse_observables,
+    state,
+    training_engine,
+)
 from flagquantum.runtime.executors.mps.reverse import (
     execute_torch_distributed_mps_reverse,
 )
@@ -116,6 +121,61 @@ def _check_asymmetric_scan(device: torch.device) -> None:
             torch.testing.assert_close(
                 field_adjoints[site], field_grads[site], rtol=1e-10, atol=1e-11
             )
+
+    # Local requests retain every exchange. With shared requests, only
+    # paths from the join to a selected site need channel gradients.
+    for shared, selected in (
+        (False, set()),
+        (False, {0, 6, 7}),
+        (False, {ownership[rank][0]}),
+        (True, set()),
+        (True, {1}),
+        (True, {6}),
+        (True, {3, 4}),
+        (True, {0, 7}),
+    ):
+        for fields, direct in ((False, False), (True, False), (True, True)):
+            with (
+                patch.object(
+                    reverse_observables,
+                    "_use_direct_field_pullback",
+                    return_value=direct,
+                ),
+                patch.object(
+                    reverse_observables,
+                    "send_static_reverse_tensor",
+                    wraps=reverse_observables.send_static_reverse_tensor,
+                ) as send,
+            ):
+                energy, subset = mps_heisenberg_energy_and_adjoints(
+                    state,
+                    field_terms if fields else coefficients,
+                    fields_only=fields,
+                    adjoint_qubits=selected,
+                    _shared_requests=shared,
+                )
+            returned = [
+                c.kwargs["destination"]
+                for c in send.call_args_list
+                if c.kwargs["sequence"] >= 2_800_000
+            ]
+            destinations = []
+            for remote, sites in enumerate(ownership):
+                if shared and selected.isdisjoint(sites):
+                    continue
+                if rank == center and remote > center:
+                    destinations.append(center + 1)
+                if (remote < rank <= center) or (remote > rank > center):
+                    destinations.append(outer)
+            assert sorted(returned) == sorted(set(destinations))
+            reference = expected_field if fields else expected
+            derivatives = field_grads if fields else expected_grads
+            torch.testing.assert_close(
+                energy, reference.detach(), rtol=1e-10, atol=1e-11
+            )
+            assert set(subset) == selected.intersection(ownership[rank])
+            for q, grad in subset.items():
+                torch.testing.assert_close(grad, derivatives[q], rtol=1e-10, atol=1e-11)
 
     # A dense reference makes the Pauli test independent of both scan orders.
     psi = tensors[0].flatten(1, 2)
@@ -253,7 +313,90 @@ def main() -> None:
         torch.cuda.set_device(device)
     dist.init_process_group(backend)
     _check_asymmetric_scan(device)
+    # Two-site gates change the working layout. Each training step must
+    # start with the original shapes, even after a split across a rank cut.
+    cached = None
+
+    for dynamic in (False, True):
+        initial = _initial(device)
+        supplied = (
+            MappingProxyType(initial) if dynamic and dist.get_rank() == 0 else initial
+        )
+        angle = torch.tensor(0.17, device=device, requires_grad=True)
+        with patch.object(
+            state,
+            "_reconcile_initial_mps_shapes",
+            wraps=state._reconcile_initial_mps_shapes,
+        ) as reconcile:
+            trained = training_engine.train_distributed_mps(
+                _circuit(angle),
+                steps=2,
+                hamiltonian_terms=_terms(),
+                device=device,
+                initial_mps_tensors=supplied,
+                max_bond=8,
+                record_parameter_gradients=True,
+            )
+        assert reconcile.call_count == (
+            2 if dynamic or dist.get_world_size() == 1 else 0
+        )
+        audit = (
+            trained.checkpoint_contract_fingerprint,
+            [
+                (step.loss, step.parameter_gradients, step.parameter_values)
+                for step in trained.steps
+            ],
+            angle.item(),
+        )
+        if dynamic:
+            assert audit == cached
+        else:
+            cached = audit
     _check_near_product_rotations(device)
+    # Only the last site's gate consumes an adjoint. A Z on the
+    # opposite end also tests the identity channel across idle ranks.
+    for extra_term in ([], [({2: "z", 3: "z"}, 0.5)]):
+        angle = torch.tensor(0.31, device=device, requires_grad=True)
+        sparse = fq.Circuit(8, device=device)
+        sparse.ry(7, angle)
+        result = execute_torch_distributed_mps_reverse(
+            sparse,
+            hamiltonian_terms=[({0: "z"}, 0.25), ({7: "z"}, 1.0), *extra_term],
+            device=device,
+        )
+        result.backward()
+        torch.testing.assert_close(
+            result.value, angle.cos() + (0.75 if extra_term else 0.25)
+        )
+        torch.testing.assert_close(angle.grad, -angle.sin())
+        if dist.get_rank() != dist.get_world_size() - 1:
+            assert result.adjoint_tensor_bytes == 0
+    # The internal Z-field tag must not disable pruning. A caller's
+    # explicit identity override still requires a full return sweep.
+    for override in (None, "custom"):
+        circuit = fq.Circuit(8, device=device)
+        circuit.ry(0, torch.tensor(0.27, device=device, requires_grad=True))
+        with patch.object(
+            reverse_observables,
+            "send_static_reverse_tensor",
+            wraps=reverse_observables.send_static_reverse_tensor,
+        ) as send:
+            execute_torch_distributed_mps_reverse(
+                circuit,
+                hamiltonian_terms=[({0: "z"}, 1.0)],
+                device=device,
+                tape_identity_override=override,
+            )
+        rightward = [
+            c.kwargs["destination"]
+            for c in send.call_args_list
+            if c.kwargs["sequence"] >= 2_800_000
+            and c.kwargs["destination"] > dist.get_rank()
+        ]
+        if override is None:
+            assert not rightward
+        elif dist.get_rank() == dist.get_world_size() - 2:
+            assert rightward == [dist.get_world_size() - 1]
     theta = torch.tensor(0.17, device=device, requires_grad=True)
     fused = execute_torch_distributed_mps_reverse(
         _circuit(theta),

@@ -3,6 +3,7 @@
 from unittest.mock import Mock
 
 import pytest
+import torch
 
 from flagquantum.compute.local.pytorch import _capture_warmed_graph
 
@@ -91,3 +92,53 @@ def test_direct_upload_recovers_after_failed_launch(monkeypatch):
         result = capture.replay(upload=(buffer, torch.tensor([3.0])))
         assert result.item() == 9
     assert capture.replay(upload=(buffer, torch.tensor([4.0]))).item() == 16
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
+@pytest.mark.gpu
+@pytest.mark.triton
+@pytest.mark.parametrize("isolate", [False, True])
+def test_graph_segments_rebind_inputs_and_interleaved_work(isolate: bool) -> None:
+    from collections.abc import Callable
+
+    from flagquantum.compute.local.graph_segments import _capture_segments
+    from flagquantum.compute.local.pytorch import cuda_can_isolate_warmup
+
+    if isolate and not cuda_can_isolate_warmup():
+        pytest.skip("requires the native CUDA allocator")
+
+    def execute(
+        x: torch.Tensor, split: Callable[[torch.Tensor], torch.Tensor]
+    ) -> torch.Tensor:
+        left = x.square()
+        right = split(left) + x
+        return split(right) - left
+
+    x = torch.arange(37, device="cuda", dtype=torch.float64)
+    graphs = _capture_segments(x, execute, isolate_warmup=isolate)
+    assert len(graphs.graphs) == 3
+    for offset in (1, 3, -2):
+
+        def shift(t: torch.Tensor, delta: int = offset) -> None:
+            t.add_(delta)
+
+        payload = x + offset
+        result = graphs.replay(payload, shift)
+        torch.testing.assert_close(result, payload + 2 * offset)
+        result.zero_()
+
+
+@pytest.mark.parametrize(
+    ("backend", "supported"), [("native", True), ("cudaMallocAsync", False)]
+)
+def test_isolated_warmup_requires_native_allocator(
+    monkeypatch: pytest.MonkeyPatch, backend: str, supported: bool
+) -> None:
+    from flagquantum.compute.local.pytorch import cuda_can_isolate_warmup
+
+    monkeypatch.setattr(torch.cuda.memory, "get_allocator_backend", lambda: backend)
+    monkeypatch.setattr(torch.cuda, "MemPool", Mock(), raising=False)
+    monkeypatch.setattr(torch.cuda, "use_mem_pool", Mock(), raising=False)
+    assert cuda_can_isolate_warmup() is supported
+    monkeypatch.delattr(torch.cuda, "use_mem_pool")
+    assert not cuda_can_isolate_warmup()

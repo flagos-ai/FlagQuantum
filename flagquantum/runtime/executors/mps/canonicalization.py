@@ -23,6 +23,7 @@ from ....simulation.mps.canonicalization import (
 )
 from ....simulation.mps.rank_local import tensor_nbytes
 from ...distributed.scope_state import _group_global_rank
+from .metadata_transport import _gather_equal_rows
 from .p2p_transport import TORCH_DISTRIBUTED_P2P, MPSTensorTransport
 
 if TYPE_CHECKING:
@@ -332,7 +333,15 @@ def canonicalize_rank_owned_mps(
         fields.append(metadata.to(device, non_blocking=True))
     row = torch.cat(fields)
     gathered = row.new_empty((state.world_size, row.numel()))
-    dist.all_gather(list(gathered.unbind()), row, group=state.process_group)
+    if state.world_size > 1 and dist.get_backend(state.process_group) in (
+        "gloo",
+        "nccl",
+    ):
+        _gather_equal_rows(
+            gathered.view(-1), row, state.process_group, state.world_size
+        )
+    else:
+        dist.all_gather(list(gathered.unbind()), row, group=state.process_group)
     if not pack_norms:
         dist.broadcast(
             norms,

@@ -1,7 +1,7 @@
 {
   "Register": {
     "kind": "class",
-    "qualified_name": "flagquantum._register.Register",
+    "qualified_name": "flagquantum.core._register.Register",
     "constructor": {
       "parameters": [
         {

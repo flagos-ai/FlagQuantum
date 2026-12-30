@@ -8,7 +8,7 @@ from typing import Any, NamedTuple
 
 import torch
 
-from flagquantum._register import RegisterLayout
+from flagquantum.core._register import RegisterLayout
 
 from ..problem import _normalize_times
 from ..registers import operator_matrix

@@ -22,3 +22,13 @@ The result holds the detached scalar value and its gradient. Read
 `backward_rematerialized_gate_count` for recomputed gates and
 `peak_backward_scratch_bytes` for temporary backward storage. This scratch
 counter excludes the rest of the process. Checkpoint estimates are estimates.
+
+## Choose the derivative through the root API
+
+For the named circuit above, call `fq.gradient(c, torch.tensor([0.5]), fq.Z(1))`.
+Read `result.method` and `result.evidence` to identify the completed sweep.
+With `method="auto"`, unsupported gates or observables select autograd and
+populate `fallback_reason`. Invalid input and execution failures propagate.
+Use `method="adjoint"` to require the sweep, or `method="autograd"` to
+differentiate a native expectation directly. Callable losses retain their
+existing dispatch. This form accepts neither shots nor a noise model.

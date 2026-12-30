@@ -10,9 +10,9 @@ from .version import __version__
 if TYPE_CHECKING:
     from . import boson, dynamics, experimental, fermion, states, twin
     from ._api import compile, from_openqasm, gradient, jacobian, jvp, plan, run, vjp
-    from ._register import Register
     from .circuit import Circuit
     from .compute.remote.jobs import restore_job, submit
+    from .core._register import Register
     from .core.ir import (
         IR_VERSION,
         CircuitIR,
@@ -94,7 +94,7 @@ def __getattr__(name: str) -> Any:
     if name in {"save", "load"}:
         return getattr(import_module(".runtime.experiment", __name__), name)
     if name == "Register":
-        return import_module("._register", __name__).Register
+        return import_module(".core._register", __name__).Register
     if name in _SPINS:
         return getattr(import_module(".core.operators.local", __name__), name)
     if name == "Circuit":

@@ -1,6 +1,6 @@
 """Native fermion operators on integer modes or physical register sites."""
 
-from ._register import Register, RegisterIndex
+from .core._register import Register, RegisterIndex
 from .core.operators import fermion as _native
 from .core.operators.local import LocalObservable, local
 

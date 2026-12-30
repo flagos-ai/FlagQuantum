@@ -8,7 +8,7 @@ from os import PathLike
 
 import torch
 
-from flagquantum._register import RegisterLayout
+from flagquantum.core._register import RegisterLayout
 
 from .evolution import Problem
 

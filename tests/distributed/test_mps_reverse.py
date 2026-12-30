@@ -85,6 +85,9 @@ def test_mps_reverse_collective_timeout_terminates_all_ranks() -> None:
         ],
         cwd=ROOT,
         check=False,
+        capture_output=True,
+        text=True,
         timeout=30,
     )
     assert completed.returncode != 0
+    assert "timed out" in completed.stderr.lower(), completed.stderr

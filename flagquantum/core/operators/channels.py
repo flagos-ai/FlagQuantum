@@ -7,7 +7,7 @@ import json
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from itertools import product
-from math import exp, fsum, sqrt
+from math import exp, fsum, prod, sqrt
 from types import MappingProxyType
 from typing import Any
 from typing import get_type_hints as _class_type_hints
@@ -135,6 +135,7 @@ class KrausChannel:
     name: str
     kraus: tuple[torch.Tensor, ...]
     parameters: tuple[tuple[str, str | float], ...] = ()
+    dimensions: tuple[int, ...] | None = None
 
     def __post_init__(self) -> None:
         if not self.name:
@@ -147,7 +148,15 @@ class KrausChannel:
         if first.shape[0] != first.shape[1]:
             raise ValueError("Kraus operators must be square")
         size = int(first.shape[0])
-        if size <= 0 or size & (size - 1):
+        if self.dimensions is not None:
+            if (
+                not isinstance(self.dimensions, tuple)
+                or not self.dimensions
+                or any(type(d) is not int or d < 2 for d in self.dimensions)
+                or prod(self.dimensions) != size
+            ):
+                raise ValueError("Kraus dimensions must match the operator shape")
+        elif size <= 0 or size & (size - 1):
             raise ValueError("Kraus operator dimension must be a positive power of two")
         for op in self.kraus:
             if not isinstance(op, torch.Tensor) or op.shape != first.shape:
@@ -169,6 +178,8 @@ class KrausChannel:
 
     @property
     def n_qubits(self) -> int:
+        if self.dimensions is not None and any(d != 2 for d in self.dimensions):
+            raise ValueError("A higher-dimensional channel has no qubit count")
         size = int(self.kraus[0].shape[-1])
         return size.bit_length() - 1
 
@@ -183,6 +194,7 @@ class KrausChannel:
             self.name,
             tuple(op.to(device=device, dtype=out_dtype) for op in self.kraus),
             self.parameters,
+            self.dimensions,
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -202,6 +214,7 @@ class KrausChannel:
             "name": self.name,
             "parameters": {key: value for key, value in self.parameters},
             "kraus": matrices,
+            **({"dimensions": list(self.dimensions)} if self.dimensions else {}),
         }
 
     @classmethod
@@ -225,7 +238,12 @@ class KrausChannel:
                 for key, value in dict(payload.get("parameters", {})).items()
             )
         )
-        return cls(str(payload.get("name", "")), tuple(matrices), parameters)
+        return cls(
+            str(payload.get("name", "")),
+            tuple(matrices),
+            parameters,
+            tuple(payload["dimensions"]) if "dimensions" in payload else None,
+        )
 
     @property
     def identity(self) -> str:

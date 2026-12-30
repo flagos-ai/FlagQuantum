@@ -7,7 +7,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal
 
-from flagquantum._register import Register, RegisterLayout, register_layout
+from flagquantum.core._register import Register, RegisterLayout, register_layout
 from flagquantum.core.ir.state_space import ProductStateSpace
 
 if TYPE_CHECKING:

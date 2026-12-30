@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from unittest.mock import patch
 
 import torch
 import torch.distributed as dist
@@ -31,6 +32,48 @@ def workload(world: int) -> Circuit:
         for wire in range(n_wires - 2, -1, -1):
             circuit.rzz(wire, wire + 1, -0.17 - 0.02 * layer)
     return circuit
+
+
+def check_report_rows(world: int) -> None:
+    from flagquantum.runtime.executors.mps import canonicalization
+
+    group = dist.new_group(list(range(world)))
+    collect = canonicalization._gather_equal_rows
+    widths: list[int] = []
+
+    def verify(
+        rows: torch.Tensor,
+        value: torch.Tensor,
+        process_group: dist.ProcessGroup | None,
+        size: int,
+    ) -> None:
+        assert process_group is group and size == world
+        assert value.dtype == torch.int64 and rows.ndim == 1
+        reference = torch.empty_like(rows).view(world, -1)
+        dist.all_gather(list(reference.unbind()), value, group=group)
+        with patch.object(
+            dist, "all_to_all_single", wraps=dist.all_to_all_single
+        ) as exchange:
+            collect(rows, value, process_group, size)
+        assert exchange.call_count == int(4 <= size <= 8)
+        assert torch.equal(rows, reference.flatten())
+        widths.append(value.numel())
+
+    try:
+        with patch.object(canonicalization, "_gather_equal_rows", verify):
+            for batch in (3, 4096 // world + 1):
+                circuit = Circuit(2 * world, bsz=batch)
+                for q in range(0, 2 * world, 2):
+                    circuit.rxx(q, q + 1, 0.21)
+                result = execute_torch_distributed_mps_forward(
+                    circuit, process_group=group, dtype=torch.complex128
+                )
+                metrics = result.canonicalization
+                assert len(metrics.state_norms) == batch
+                assert all(abs(value - 1) < 1e-6 for value in metrics.state_norms)
+        assert len(widths) == 2 and widths[0] == widths[1] + 3
+    finally:
+        dist.destroy_process_group(group)
 
 
 def check_independent_pairs(world: int) -> None:
@@ -109,6 +152,7 @@ def main() -> None:
     dist.init_process_group("gloo")
     rank, world = dist.get_rank(), dist.get_world_size()
     try:
+        check_report_rows(world)
         check_independent_pairs(world)
         check_capped_exchange(world)
         reset_mps_p2p_stats()

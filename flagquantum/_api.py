@@ -16,6 +16,7 @@ if TYPE_CHECKING:
     from flagquantum.core.ir.circuit import CircuitIR
     from flagquantum.core.measurement import OutputRequest
     from flagquantum.core.noise import NoiseModel
+    from flagquantum.core.operators.observable import Observable
     from flagquantum.runtime.evolution import LindbladPlan
     from flagquantum.runtime.results import ExecutionResult
 
@@ -376,6 +377,58 @@ def run(
     if solver is not None or times is not None:
         raise TypeError("solver and times in run require an OpenQuantumSystem")
 
+    from .circuit import Circuit
+    from .core.ir.mixed import MixedCircuitIR
+
+    if isinstance(program_or_plan, Circuit) and outputs is not None:
+        from .core._register_outputs import bind_outputs
+
+        outputs = bind_outputs(program_or_plan, outputs)
+    if isinstance(program_or_plan, MixedCircuitIR):
+        program_or_plan = Circuit.from_ir(program_or_plan)
+    if isinstance(program_or_plan, Circuit) and program_or_plan._qudit is not None:
+        from .errors import CapabilityError
+        from .runtime._qudit import run_qudit
+
+        if any(
+            value is not None
+            for value in (
+                compiler,
+                target,
+                target_qubits,
+                name,
+                inputs,
+            )
+        ):
+            raise CapabilityError(
+                "Qudit execution supports local state simulation and tensor gate parameters only"
+            )
+        mixed = program_or_plan._qudit
+        if noise_model is not None:
+            from .runtime._qudit_noise import attach_noise
+            from .simulation.qudit import QuditCircuit
+
+            mixed = QuditCircuit.from_ir(
+                attach_noise(mixed.to_ir(program_or_plan._layout_specs()), noise_model)
+            )
+        if initial_state is not None and not isinstance(initial_state, Tensor):
+            raise TypeError("Qudit initial_state must be a torch.Tensor")
+        return run_qudit(
+            mixed,
+            options=options,
+            outputs=outputs,
+            shots=shots,
+            initial_state=initial_state,
+        )
+
+    if options is not None:
+        from .runtime.qudit_options import QuditOptions
+
+        if isinstance(options, QuditOptions):
+            from .errors import CapabilityError
+
+            raise CapabilityError("QuditOptions requires a mixed-dimensional circuit")
+
     if inputs is not None:
         from .circuit import Circuit
         from .errors import CapabilityError
@@ -492,9 +545,15 @@ def run(
             for value in (compiler, target, target_qubits, shots, name)
         ):
             raise CapabilityError(
-                "native Ising execution has no remote or direct-shot route"
+                "Native plan execution has no remote or direct-shot route"
+                if isinstance(program_or_plan, ExecutionPlan)
+                else "native Ising execution has no remote or direct-shot route"
             )
         if isinstance(program_or_plan, ExecutionPlan):
+            if initial_state is not None and program_or_plan.schema_version == "2.0":
+                raise CapabilityError(
+                    "Mixed plans freeze the initial state. Run the circuit with initial_state instead."
+                )
             if outputs is not None:
                 raise TypeError("outputs must be None when executing an ExecutionPlan")
             if inputs is not None:
@@ -850,9 +909,9 @@ def run(
 
 
 def gradient(
-    program: Callable[[Tensor], Any],
+    program: Callable[[Tensor], Any] | Circuit,
     parameters: Tensor,
-    loss: Callable[[Any], Tensor] | None = None,
+    loss: Callable[[Any], Tensor] | Observable | None = None,
     *,
     method: str = "auto",
     step: float | None = None,
@@ -865,8 +924,12 @@ def gradient(
     uses reverse-mode PyTorch autograd when the loss at ``parameters`` carries a
     graph, the exact per-opcode parameter-shift rule when a circuit is available,
     and central finite differences otherwise. The resolved method is reported on
-    the result, so a fallback is never silent. ``method="adjoint"`` is refused,
-    because FlagQuantum has no standalone adjoint entry point.
+    the result, so a fallback is never silent.
+
+    For a named static CPU circuit pass an Observable as the third argument.
+    This analytic form supports "adjoint", "autograd" and "auto". Auto tries
+    a reversible sweep first and records any unsupported gate or observable
+    in fallback_reason before using autograd.
 
     Examples:
         >>> import torch
@@ -1135,6 +1198,32 @@ def plan(
         raise TypeError(
             "initial_state, times, solver, method and solve_tolerance in plan require DQME"
         )
+
+    from .circuit import Circuit
+    from .core.ir.mixed import MixedCircuitIR
+
+    if isinstance(program, Circuit) and outputs is not None:
+        from .core._register_outputs import bind_outputs
+
+        outputs = bind_outputs(program, outputs)
+    if isinstance(program, Circuit) and program._qudit is not None:
+        program = program.to_ir()
+    if isinstance(program, MixedCircuitIR):
+        from .runtime._qudit_plan import plan_qudit
+
+        if noise_model is not None:
+            from .runtime._qudit_noise import attach_noise
+
+            program = attach_noise(program, noise_model)
+        return plan_qudit(program, options, outputs)
+
+    if options is not None:
+        from .runtime.qudit_options import QuditOptions
+
+        if isinstance(options, QuditOptions):
+            from .errors import CapabilityError
+
+            raise CapabilityError("QuditOptions requires a mixed-dimensional circuit")
 
     if isinstance(program, IsingBraidProgram):
         if noise_model is not None:

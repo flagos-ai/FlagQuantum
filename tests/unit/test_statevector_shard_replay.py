@@ -511,3 +511,97 @@ def test_default_shard_batches_literal_families_and_preserves_gradients(
     (actual_grad,) = torch.autograd.grad(actual.real.sum(), angle)
     (expected_grad,) = torch.autograd.grad(expected.real.sum(), angle)
     torch.testing.assert_close(actual_grad, expected_grad, atol=1e-6, rtol=1e-5)
+
+
+@pytest.mark.parametrize("rank", range(4))
+@pytest.mark.parametrize("wires", [(3, 1), (0, 1), (2, 0), (0, 2)])
+def test_literal_cz_replay_uses_physical_axes_and_counts(rank, wires):
+    from flagquantum.runtime.executors.statevector.kernel_dispatch import (
+        KernelDispatchEvidence,
+    )
+    from flagquantum.runtime.executors.statevector.sharding.execution.replay import (
+        Replay,
+        _execute,
+        _record,
+    )
+
+    mapping = [2, 0, 3, 1]
+    state = torch.tensor([[1 + 2j, 2 - 3j, 3 - 4j, 4 + 5j]])
+    sweep = SimpleNamespace(
+        ir=fq.Circuit(4).gate("cz", wires).to_ir(),
+        index=0,
+        rank=rank,
+        local_count=0,
+        local_diagonal_count=0,
+        communication_count=0,
+        swaps_before={},
+        persistent_mapping=mapping,
+        local_output_in_place=True,
+        plan=SimpleNamespace(
+            sharded_qubits=(2, 3), distribution="qubit_address_sharded"
+        ),
+        shard_state=SimpleNamespace(amplitudes=state),
+        kernel_dispatch_evidence=KernelDispatchEvidence(),
+    )
+
+    def step(index):
+        sweep.local_count += 1
+        sweep.local_diagonal_count += 1
+        return index + 1
+
+    sweep.step = step
+    plan = Replay(())
+    _record(sweep, plan)
+    assert plan.complete and 0 in plan.cz
+    expected = state.clone()
+    for i in range(4):
+        basis = (i << 2) | rank
+        if all(basis & (1 << (3 - mapping[w])) for w in wires):
+            expected[0, i] *= -1
+    sweep.index = sweep.local_count = sweep.local_diagonal_count = 0
+    sweep.step = None
+    _execute(sweep, plan, 0)
+    torch.testing.assert_close(state, expected)
+    assert sweep.index == sweep.local_count == sweep.local_diagonal_count == 1
+
+
+@pytest.mark.parametrize("out_of_place", [False, True])
+def test_tail_batch_uses_state_returned_by_exchange(out_of_place):
+    from dataclasses import replace
+
+    from flagquantum.runtime.executors.statevector.models import StatevectorShardState
+    from flagquantum.runtime.executors.statevector.sharding.execution.replay import (
+        Replay,
+        Step,
+        _execute,
+    )
+
+    old = torch.zeros(1, 8, dtype=torch.complex64)
+    incoming = torch.ones_like(old)
+    scratch = torch.empty_like(old)
+    sweep = SimpleNamespace(
+        ir=SimpleNamespace(instructions=(None,)),
+        index=0,
+        local_count=0,
+        peak_scratch=0,
+        shard_state=StatevectorShardState(0, None, old, torch.empty(0)),
+        cx_segment_scratch=scratch,
+    )
+
+    def exchange(worker):
+        worker.shard_state = replace(worker.shard_state, amplitudes=incoming)
+        return False
+
+    def submit(source, destination, stream):
+        target = destination if out_of_place else source
+        target.copy_(source * 2)
+
+    plan = Replay(())
+    plan.exchanges[0] = SimpleNamespace(submit=exchange)
+    plan.tails[0] = Step(
+        1, SimpleNamespace(out_of_place=out_of_place, submit=submit), ()
+    )
+    _execute(sweep, plan, 0)
+    assert torch.equal(sweep.shard_state.amplitudes, torch.full_like(old, 2))
+    assert not old.any()
+    assert sweep.cx_segment_scratch is (incoming if out_of_place else scratch)

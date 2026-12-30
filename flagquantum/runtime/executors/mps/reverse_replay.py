@@ -160,6 +160,51 @@ def _write_scalar_gradients(
         parameter.grad.add_(value)
 
 
+def _scatter_scalar_gradients(
+    parameters: Sequence[torch.Tensor],
+    local_gradients: Sequence[torch.Tensor | None],
+    gradient_buckets: Sequence[Any],
+    *,
+    scatter_width: int,
+    rank: int,
+    device: torch.device,
+    process_group: dist.ProcessGroup | None,
+) -> None:
+    """Sum a padded scalar row for each optimizer owner in one collective."""
+    # The plan has exactly one scalar bucket per rank, possibly in
+    # first-use order. Lay out rows in process-group rank order.
+    rows = sorted(gradient_buckets, key=lambda bucket: bucket[1])
+    bucket_dtype = rows[0][0]
+    slots: list[torch.Tensor | None] = [None] * (scatter_width * len(rows))
+    for _, owner, pieces in rows:
+        for column, (index, _, _) in enumerate(pieces):
+            slots[owner * scatter_width + column] = local_gradients[index]
+    zero = torch.zeros((), dtype=bucket_dtype, device=device)
+    packed = torch.stack([zero if value is None else value for value in slots])
+    reduced = packed.new_empty(scatter_width)
+    with record_function("flagquantum::mps::gradient_collective"):
+        if (
+            device.type == "cpu"
+            and 2 <= len(rows) <= 8
+            and packed.nbytes <= 512 * 1024
+            and dist.get_backend(process_group) == "gloo"
+        ):
+            # Send one equal row directly to each owner. The scatter planner
+            # guarantees at most one nonzero producer per scalar column.
+            received = torch.empty_like(packed)
+            dist.all_to_all_single(received, packed, group=process_group)
+            torch.sum(received.view(len(rows), scatter_width), dim=0, out=reduced)
+        else:
+            scatter = getattr(dist, "reduce_scatter_single", dist.reduce_scatter_tensor)
+            scatter(reduced, packed, op=dist.ReduceOp.SUM, group=process_group)
+    for _, owner, pieces in rows:
+        if rank == owner:
+            _write_scalar_gradients(parameters, pieces, reduced[: len(pieces)])
+        else:
+            for index, _, _ in pieces:
+                parameters[index].grad = None
+
+
 def _projected_bases(
     records: Sequence[MPSReverseTapeRecord],
     payloads: Mapping[int, Any],
@@ -202,6 +247,9 @@ def build_mps_reverse_backward(
     local_tensors: Mapping[int, torch.Tensor],
     reverse_segments: Sequence[Sequence[MPSReverseTapeRecord]],
     gradient_buckets: Sequence[Any],
+    zero_gradients: frozenset[int] = frozenset(),
+    local_buckets: frozenset[int] = frozenset(),
+    scatter_width: int = 0,
     rank: int,
     batch_size: int,
     device: torch.device,
@@ -239,6 +287,10 @@ def build_mps_reverse_backward(
         local_gradients: list[torch.Tensor | None] = [None] * len(parameters)
 
         def accumulate(parameter_index: int, value: torch.Tensor) -> None:
+            # Preserve VJP finite checks above this boundary. Existing
+            # gradient buckets encode missing contributions as exact zeros.
+            if parameter_index in zero_gradients:
+                return
             previous = local_gradients[parameter_index]
             local_gradients[parameter_index] = (
                 value if previous is None else previous + value
@@ -600,7 +652,18 @@ def build_mps_reverse_backward(
             if record.forward_sequence == finish_at:
                 finish_exchange()
             result._last_completed_record = record.reverse_sequence
-        for bucket_dtype, owner, pieces in gradient_buckets:
+        if scatter_width:
+            _scatter_scalar_gradients(
+                parameters,
+                local_gradients,
+                gradient_buckets,
+                scatter_width=scatter_width,
+                rank=rank,
+                device=device,
+                process_group=state.process_group,
+            )
+            return
+        for position, (bucket_dtype, owner, pieces) in enumerate(gradient_buckets):
             scalar = all(parameters[index].ndim == 0 for index, _, _ in pieces)
             if scalar:
                 flat = _pack_scalar_gradients(
@@ -617,18 +680,20 @@ def build_mps_reverse_backward(
                         for index, start, end in pieces
                     ]
                 )
-            with record_function("flagquantum::mps::gradient_collective"):
-                if owner is None:
-                    dist.all_reduce(
-                        flat, op=dist.ReduceOp.SUM, group=state.process_group
-                    )
-                else:
-                    dist.reduce(
-                        flat,
-                        dst=_group_global_rank(state.process_group, owner),
-                        op=dist.ReduceOp.SUM,
-                        group=state.process_group,
-                    )
+            # Keep normal owner writeback for optimizer state and accumulation.
+            if position not in local_buckets:
+                with record_function("flagquantum::mps::gradient_collective"):
+                    if owner is None:
+                        dist.all_reduce(
+                            flat, op=dist.ReduceOp.SUM, group=state.process_group
+                        )
+                    else:
+                        dist.reduce(
+                            flat,
+                            dst=_group_global_rank(state.process_group, owner),
+                            op=dist.ReduceOp.SUM,
+                            group=state.process_group,
+                        )
             if owner is None or rank == owner:
                 if scalar:
                     _write_scalar_gradients(parameters, pieces, flat)

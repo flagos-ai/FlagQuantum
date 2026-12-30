@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any
 
 import torch
 
-from flagquantum._register import RegisterLayout
+from flagquantum.core._register import RegisterLayout
 from flagquantum.core.drives import DrivenHamiltonian, TimeDependent
 from flagquantum.core.dynamics import (
     DQME,

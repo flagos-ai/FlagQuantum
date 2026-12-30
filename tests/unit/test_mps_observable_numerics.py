@@ -443,3 +443,36 @@ def test_field_pullback_publishes_channels_with_bounded_storage(
     assert len(published) == 1
     torch.testing.assert_close(published[0], torch.stack(reference[:2]), atol=0, rtol=0)
     torch.testing.assert_close(actual, reference, atol=0, rtol=0)
+
+
+@pytest.mark.parametrize("selected", [set(), {2}, {0, 2}])
+def test_field_pullback_saves_only_requested_operands(selected: set[int]) -> None:
+    from flagquantum.simulation.mps import observables as obs
+
+    rng = torch.Generator().manual_seed(140)
+    inputs = tuple(
+        torch.randn(2, 3, 3, dtype=torch.complex128, generator=rng) for _ in range(2)
+    )
+    tensors = tuple(
+        torch.randn(2, 3, 2, 3, dtype=torch.complex128, generator=rng) for _ in range(3)
+    )
+    field = torch.tensor([0.3, 0.1, -0.7])
+    seed = torch.randn(2, 2, 3, 3, dtype=torch.complex128, generator=rng)
+    full: list[obs.ZFieldTransfer] = []
+    subset: list[obs.ZFieldTransfer] = []
+    order = (2, 1, 0)
+    obs.mps_z_field_local_scan(inputs, tensors, order, field, transfers=full)
+    obs.mps_z_field_local_scan(
+        inputs, tensors, order, field, transfers=subset, adjoint_qubits=selected
+    )
+    for q, transfer in zip(order, subset, strict=True):
+        assert (transfer.channels is not None) == (q in selected)
+        assert (transfer.ket is not None) == (q in selected)
+    gradients = obs.mps_z_field_pullback(full, seed)
+    expected = (
+        *gradients[:2],
+        *(gradients[i + 2] for i, q in enumerate(order) if q in selected),
+    )
+    for callback in (None, lambda _: None):
+        actual = obs.mps_z_field_pullback(subset, seed, on_channels=callback)
+        torch.testing.assert_close(actual, expected, rtol=0, atol=0)
