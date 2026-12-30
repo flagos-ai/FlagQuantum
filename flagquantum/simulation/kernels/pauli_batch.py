@@ -9,8 +9,8 @@ if TYPE_CHECKING:
     import numpy as np
 
 # One thread owns an observable throughout the reverse walk. Adjacent threads
-# access the same wire of different observables. Small registers fit in shared
-# memory. Wide ones use the same wire-major layout in global memory.
+# access the same qubit of different observables. Small registers fit in shared
+# memory. Wide ones use the same qubit-major layout in global memory.
 _SOURCE = r"""
 extern "C" __global__ void propagate(
     unsigned char *data, unsigned char *signs, const unsigned int *steps,

@@ -9,8 +9,8 @@ from .clifford import _ADJOINT_TABLES
 if TYPE_CHECKING:
     import numpy as np
 
-# Each letter is x + 2*z. Two-letter tables use the first wire in the low bits.
-# A single-wire gate leaves the second pair of bits unchanged.
+# Each letter is x + 2*z. Two-letter tables use the first qubit in the low bits.
+# A single-qubit gate leaves the second pair of bits unchanged.
 _ALPHABET = "IXZY"
 _CODES = bytes.maketrans(b"IXZY", bytes(range(4)))
 _LETTERS = bytes.maketrans(bytes(range(4)), b"IXZY")
@@ -57,7 +57,7 @@ _RULES = {gate: _polynomials(table) for gate, table in TABLES.items()}
 
 
 def encode(labels: tuple[str, ...], width: int) -> np.ndarray:
-    """Return a wire-major view, one byte per local Pauli."""
+    """Return a qubit-major view, one byte per local Pauli."""
 
     import numpy as np
 
@@ -66,7 +66,7 @@ def encode(labels: tuple[str, ...], width: int) -> np.ndarray:
 
 
 def decode(codes: np.ndarray) -> list[str]:
-    """Restore wire order and split the contiguous output into observables."""
+    """Restore qubit order and split the contiguous output into observables."""
 
     import numpy as np
 
