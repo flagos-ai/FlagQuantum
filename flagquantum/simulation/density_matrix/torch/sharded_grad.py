@@ -249,7 +249,9 @@ def _try_blocks(
     del data
     return cast(
         torch.Tensor,
-        _BlockProbabilities.apply(angles, blocks, labels, active, suffix, names),
+        _BlockProbabilities.apply(  # type: ignore[no-untyped-call]
+            angles, blocks, labels, active, suffix, names
+        ),
     )
 
 
@@ -457,7 +459,10 @@ def sharded_probabilities(
         plan = _plan(program, ir.n_wires, dist.get_world_size())
         if plan is not None:
             return _restore(
-                _FrontierProbabilities.apply(angles, program, names, plan), plan
+                _FrontierProbabilities.apply(  # type: ignore[no-untyped-call]
+                    angles, program, names, plan
+                ),
+                plan,
             )
     if frontier_only:
         raise ValueError(
@@ -468,7 +473,7 @@ def sharded_probabilities(
         return result
     return cast(
         torch.Tensor,
-        _ShardedProbabilities.apply(
+        _ShardedProbabilities.apply(  # type: ignore[no-untyped-call]
             angles, program, names, ir.n_wires, max_checkpoints
         ),
     )

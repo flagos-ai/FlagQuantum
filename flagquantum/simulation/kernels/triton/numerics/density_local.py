@@ -562,7 +562,10 @@ def _fused_density_local(
     if torch.is_grad_enabled() and (
         rho.requires_grad or any(m.requires_grad for m in ops)
     ):
-        return cast(torch.Tensor, _DensityProduct.apply(targets, rho, *ops))
+        return cast(
+            torch.Tensor,
+            _DensityProduct.apply(targets, rho, *ops),  # type: ignore[no-untyped-call]
+        )
     if torch.get_device_module(device).current_device() != device.index:
         with torch.get_device_module(device).device(device):
             return _launch(rho, ops, targets, dimension, width, batch, reuse=reuse)
