@@ -340,12 +340,14 @@ def test_detector_combination_crosses_panels(d: int) -> None:
 
 @cuda
 @pytest.mark.parametrize("order", ["most_reliable_first", "least_reliable_first"])
-def test_overlapping_pivots_match_column_oracle(order: str) -> None:
+@pytest.mark.parametrize("d", [1089, 3360])
+def test_overlapping_pivots_match_column_oracle(order: str, d: int) -> None:
     # Overlapping supports allow a pivot to cancel another candidate bit.
     # Singleton columns ensure every syndrome has an exact solution.
-    d = 1089
+    # The larger model reaches the fourth register word per lane.
     cols = [DemError(0.1, (k,)) for k in range(d)]
-    for offset in (1, 7, 31, 32, 65, 127, 256, 512):
+    offsets = (1, 7, 31, 32, 65, 127, 256, 512) if d == 1089 else (1, 1025, 2049)
+    for offset in offsets:
         for k in range(d):
             support = tuple(sorted((k, (k + offset) % d, (k + 2 * offset) % d)))
             cols.append(DemError(0.1, support))

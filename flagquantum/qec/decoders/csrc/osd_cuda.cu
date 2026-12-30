@@ -55,9 +55,9 @@ __device__ __forceinline__ unsigned packed_parity(Packed x, const unsigned *v) {
 }
 
 template<bool fast, class Descriptor = Packed, int groups = 0>
-__global__ void eliminate(unsigned *matrix, int *owners, int *leads,
-                          unsigned *tiles, const int64_t *order, const Descriptor *packed,
-                          const int *columns, const int *starts, int d, int m, int w, int stride) {
+__device__ __forceinline__ void eliminate_rows(
+    unsigned *matrix, int *owners, int *leads, unsigned *tiles, const int64_t *order,
+    const Descriptor *packed, const int *columns, const int *starts, int d, int m, int w, int stride) {
     int row = (blockIdx.x * blockDim.x + threadIdx.x) / 32;
     if (row >= d) return;
     int lane = threadIdx.x % 32;
@@ -273,6 +273,26 @@ __global__ void eliminate(unsigned *matrix, int *owners, int *leads,
             __syncwarp();
         }
     }
+}
+
+template<bool fast, class Descriptor = Packed>
+__global__ void eliminate(unsigned *matrix, int *owners, int *leads,
+                          unsigned *tiles, const int64_t *order, const Descriptor *packed,
+                          const int *columns, const int *starts, int d, int m, int w, int stride) {
+    eliminate_rows<fast, Descriptor>(matrix, owners, leads, tiles, order, packed,
+                                     columns, starts, d, m, w, stride);
+}
+
+// Limit register pressure only on the measured short-panel path. The
+// eight-word panel needs more registers and spills under the same cap.
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ == 800 && __CUDACC_VER_MAJOR__ >= 13
+__maxnreg__(32)
+#endif
+__global__ void eliminate_short(unsigned *matrix, int *owners, int *leads,
+                                unsigned *tiles, const int64_t *order, const Packed *packed,
+                                int d, int m, int w, int stride) {
+    eliminate_rows<true, Packed, 4>(matrix, owners, leads, tiles, order, packed,
+                                    nullptr, nullptr, d, m, w, stride);
 }
 
 // In descending pivot order, the parity of the current residual against
@@ -817,8 +837,8 @@ extern "C" int detector_forward(cudaStream_t stream, int b, int d, int m, int ed
     } else if (packed) {
         reorder<<<dim3((m + 255) / 256, b), 256, 0, stream>>>(packed, order, columns, starts, d, m);
         if (short_row(d)) {
-            eliminate<true, Packed, 4><<<grid, warps * 32, bytes, stream>>>(
-                matrix, owners, leads, tiles, order, packed, columns, starts, d, m, w, stride);
+            eliminate_short<<<grid, warps * 32, bytes, stream>>>(
+                matrix, owners, leads, tiles, order, packed, d, m, w, stride);
         } else {
             eliminate<true><<<grid, warps * 32, bytes, stream>>>(
                 matrix, owners, leads, tiles, order, packed, columns, starts, d, m, w, stride);

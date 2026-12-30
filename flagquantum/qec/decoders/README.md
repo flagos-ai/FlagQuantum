@@ -79,6 +79,10 @@ For 1,025 through 4,096 detectors, the short panel covers 1,024 columns.
 The leading pivot can consume a second published pivot when its bit
 survives the first elimination. At 65,536 or more detector rows across
 the batch, two warps share each block to release scratch earlier.
+When targeting SM80 with NVCC 13 or later, only the short-panel
+elimination kernel caps register use at 32 per thread. The larger
+panels retain the compiler's register allocation. Both entry points
+share the same pivot selection and row operations.
 
 For 512 through 4,096 detectors on that route, `detector_solve_packed`
 computes intra-panel dependencies in parallel and reuses the completed
