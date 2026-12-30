@@ -223,9 +223,14 @@ def test_grouped_local_sweep_preserves_canonical_state(
 @pytest.mark.parametrize("right", [False, True])
 @pytest.mark.parametrize("bond", [64, 128])
 @pytest.mark.parametrize("singular", [False, True])
+@pytest.mark.parametrize("square_gauges", [False, True])
 @torch.no_grad()
 def test_alignment_segment_sends_one_checked_transfer(
-    right: bool, bond: int, singular: bool, monkeypatch: pytest.MonkeyPatch
+    right: bool,
+    bond: int,
+    singular: bool,
+    square_gauges: bool,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Run an entire shard between an incoming gauge and a remote projection."""
     rng = torch.Generator().manual_seed(291)
@@ -273,6 +278,7 @@ def test_alignment_segment_sends_one_checked_transfer(
         )
         plan.bonds = [min(2**i, 2 ** (26 - i), bond) for i in range(27)]
         plan.first, plan.last = 8, 17
+        plan.square_gauges = square_gauges
         plan.segment = width
         plan.prepare(state, 7 if right else 17)
         assert plan.messages == 2 and len(sent) == 1

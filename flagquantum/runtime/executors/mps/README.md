@@ -370,9 +370,10 @@ With at least eight sites per rank on average, a boundary owner may
 advance disjoint local pairs before waiting for its peer. For outer
 bond dimensions L and R the thin split must fit the cap, so
 `2 * min(L, R) <= max_bond`. A stride of two leaves both outer dimensions
-unchanged. The scan stops before a product expansion, a possible
-projection or a right identity whose choice depends on the current
-center interval. All center updates and projections stay in circuit order.
+unchanged. The scan stops before a product expansion or a possible
+projection. Either identity orientation can be computed early when
+the choice depends only on those dimensions. All center updates and
+projections stay in circuit order.
 At high entanglement most pairs require projection, limiting parallelism.
 
 [Two A100s](https://github.com/flagos-ai/FlagQuantum/actions/runs/52681419993/job/163036348727),
@@ -395,3 +396,49 @@ and the change in total discarded weight stayed below 2.5e-6. Maximum
 rank peak allocation increased by up to 20.1 MiB. Scaling from one GPU
 to two ranged from 0.993× to 1.172×. The largest gain over the previous
 pair therefore does not imply comparable scaling across devices.
+
+
+### Reducing edge alignment in canonical layers
+
+During internal alignment, a site with a square unfolding can leave an
+identity and pass the entire matrix to its neighbor. In a left sweep this
+requires `2 * L == R`, and in a right sweep it requires `L == 2 * R`.
+This replaces a QR with an exact factorization. A completed batched segment
+already includes its transfer and takes precedence. The requested final
+center still uses the existing phase convention.
+
+An exact two-site rotation inside a left-isometric prefix preserves its
+orthonormal columns. Factoring out the left isometry therefore leaves the
+right site left-isometric too. The next projection can reuse that prefix.
+On the other edge, a right identity at the end of the unresolved interval
+extends the right-isometric suffix by one site. Product expansions keep
+both sites unresolved.
+
+For no-grad complex64 CPU SVDs with at least 128 singular values, the
+executor compares the Frobenius norm of each input with the norm of its
+full spectrum before truncation. A relative mismatch above 1e-4 in finite
+norms triggers one complex128 retry for the affected matrices. The retry
+must reconstruct the input within 1e-10 relative error. This detects a
+finite but incorrect CPU spectrum observed at a 256 by 256 split. Norm
+agreement alone cannot certify the singular vectors. The check does
+not run on accelerators.
+
+[Two A100s](https://github.com/flagos-ai/FlagQuantum/actions/runs/52683018244/job/163044443347),
+complex64. This [comparison](https://github.com/flagos-ai/FlagQuantum/blob/f1ece9f9afd305cb7fd80dabf8b14a422df2307b/tests/distributed/mps_auto_gpu.py)
+uses the same canonical layers and timing protocol as above. Both modes
+use the alternating-layer schedule. The control disables the square
+gauges and associated interval updates. A skipped step means no transfer
+is needed. A square step still transfers the matrix but avoids a QR.
+
+Sites/cap | Direction | Single ms | Pair before ms | Pair after ms | Steps skipped | Square steps
+---|---|---:|---:|---:|---:|---:
+32/32 | Ascending | 267.25 | 262.96 | 256.90 | 42 | 61
+64/64 | Ascending | 1075.72 | 918.68 | 932.22 | 53 | 28
+64/64 | Descending | 1087.44 | 968.81 | 949.38 | 52 | 28
+32/128 | Ascending | 550.06 | 522.16 | 516.64 | 69 | 11
+32/64 | Alternate | 346.52 | 359.68 | 349.33 | 28 | 12
+
+The comparison includes a 1.5% slowdown on the 64-site ascending case.
+The number of inter-rank messages and bytes was unchanged on this pair.
+Normalized infidelity relative to the prior pair remained below 8e-11.
+Maximum rank peak allocation rose by at most 0.13 MiB.

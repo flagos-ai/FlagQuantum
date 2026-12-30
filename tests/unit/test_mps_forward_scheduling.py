@@ -700,3 +700,25 @@ def test_brickwork_requires_complete_alternating_layers(sites, start):
         [cuts[0], cuts[2], cuts[1], *cuts[3:]],
     ):
         assert not scheduling._brickwork_sweeps(list(enumerate(invalid)), sites)
+
+
+def test_canonical_sweep_keeps_exact_flanks_and_tracks_products() -> None:
+    from unittest.mock import Mock
+
+    from flagquantum.runtime.executors.mps.canonicalization import _TruncationSweep
+    from flagquantum.runtime.executors.mps.p2p_transport import TORCH_DISTRIBUTED_P2P
+
+    state = Mock(spec=forward.RankOwnedMPSState)
+    sweep = _TruncationSweep(16, 64, TORCH_DISTRIBUTED_P2P)
+    sweep.square_gauges = True
+    sweep.bonds = [min(64, 1 << min(i, 16 - i)) for i in range(17)]
+    sweep.first, sweep.last = 6, 14
+    # Exact steps only update the interval and never read state tensors.
+    sweep.prepare(state, 2, local_exact=True)
+    assert sweep.identity and (sweep.first, sweep.last) == (6, 14)
+    sweep.prepare(state, 13, local_exact=True)
+    assert sweep.identity and (sweep.first, sweep.last) == (6, 13)
+    sweep.prepare(state, 11, local_exact=True)
+    assert sweep.identity and (sweep.first, sweep.last) == (6, 13)
+    sweep.prepare(state, 2, product=True, local_exact=True)
+    assert not sweep.identity and (sweep.first, sweep.last) == (2, 13)

@@ -126,12 +126,12 @@ def _advance_disjoint_layer(
         if sweep is not None:
             # Only exact pairs can run before center alignment. Their outer
             # bonds do not change on a stride-two run. A right identity
-            # depends on the unresolved interval, so leave it in order.
+            # depends on the unresolved interval unless square gauges are enabled.
             rows, cols = sweep.bonds[left], sweep.bonds[left + 2]
             if pos in products or 2 * min(rows, cols) > sweep.cap:
                 break
             identity = sweep.cap >= 64
-            if identity and rows > cols:
+            if identity and rows > cols and not sweep.square_gauges:
                 break
         ref = local[left]
         pair, info = apply_rank_local_mps_instruction(

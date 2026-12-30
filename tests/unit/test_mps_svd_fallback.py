@@ -179,3 +179,49 @@ def test_cpu_adjoint_retry_is_bounded(monkeypatch, finite, limit):
     with pytest.raises(torch.linalg.LinAlgError, match="failed to converge"):
         mps_factorization._checked_svd(matrix, driver=None)
     assert len(calls) == limit
+
+
+@torch.no_grad()
+def test_cpu_svd_recovers_only_corrupt_finite_spectrum(monkeypatch):
+    matrix = torch.randn(
+        2, 136, 128, dtype=torch.complex64, generator=torch.Generator().manual_seed(407)
+    ).mH
+    original = torch.linalg.svd
+    calls = []
+    healthy = []
+
+    def corrupt(value, **kwargs):
+        calls.append((value.dtype, value.shape))
+        factors = original(value, **kwargs)
+        if value.dtype == torch.complex64:
+            healthy.extend(part[0].clone() for part in factors)
+            factors.S[1, 0] *= 10
+        return factors
+
+    monkeypatch.setattr(torch.linalg, "svd", corrupt)
+    u, s, vh = mps_factorization._checked_svd(matrix, driver=None)
+    assert calls == [
+        (torch.complex64, (2, 128, 136)),
+        (torch.complex128, (1, 128, 136)),
+    ]
+    for part, reference in zip((u, s, vh), healthy, strict=True):
+        assert torch.equal(part[0], reference)
+    torch.testing.assert_close((u * s.unsqueeze(-2)) @ vh, matrix, atol=1e-5, rtol=1e-5)
+
+
+@torch.no_grad()
+def test_cpu_svd_rejects_corrupt_wide_retry(monkeypatch):
+    matrix = torch.eye(128, dtype=torch.complex64)
+    original = torch.linalg.svd
+    calls = []
+
+    def corrupt(value, **kwargs):
+        calls.append(value.dtype)
+        factors = original(value, **kwargs)
+        factors.S.zero_()
+        return factors
+
+    monkeypatch.setattr(torch.linalg, "svd", corrupt)
+    with pytest.raises(RuntimeError, match="failed reconstruction"):
+        mps_factorization._checked_svd(matrix, driver=None)
+    assert calls == [torch.complex64, torch.complex128]
