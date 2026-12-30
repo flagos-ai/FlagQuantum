@@ -538,6 +538,56 @@ def test_rank_owned_forward_uses_environment_driver_without_policy(
     assert captured == ["auto"]
 
 
+@pytest.mark.parametrize("rows,cols", [(8, 8), (8, 12), (12, 8)])
+@pytest.mark.parametrize("cutoff,rank", [(0.01, 3), (0.3, 2)])
+def test_capped_gram_projection_keeps_tail_diagnostics(
+    monkeypatch: pytest.MonkeyPatch, rows: int, cols: int, cutoff: float, rank: int
+) -> None:
+    _enable_simulated_cuda(monkeypatch)
+    spectrum = torch.tensor(
+        [1.0, 0.5, 0.25, 0.125, 0.0625, 0.03125, 0.015625, 0.0078125]
+    )
+    matrix = torch.zeros(1, rows, cols, dtype=torch.complex64)
+    matrix[0].diagonal().copy_(spectrum)
+    config = MPSConfig(max_bond=3, cutoff=cutoff, svd_driver="gram_eigh_fp64")
+    limit = mps_factorization._projected_rank_limit(8, config=config)
+    assert limit == 3
+    with torch.no_grad():
+        left, right, info = _split_pair_matrix(
+            matrix, left_dim=rows // 2, right_dim=cols // 2, config=config
+        )
+    assert info["svd_driver"] == "gram_eigh_fp64"
+    assert info["rank"] == rank and info["original_rank"] == 8
+    assert info["singular_value_gap"] == pytest.approx(
+        float(spectrum[rank - 1] - spectrum[rank])
+    )
+    lost = float(spectrum[rank:].square().sum())
+    assert info["discarded_weight"] == pytest.approx(lost)
+    projected = left.reshape(rows, rank) @ right.reshape(rank, cols)
+    assert float((matrix[0] - projected).norm().square()) == pytest.approx(lost)
+
+
+@pytest.mark.parametrize(
+    "shape,eligible",
+    [((1, 8192, 8192), True), ((1, 8193, 4096), False), ((2, 4096, 4096), False)],
+)
+def test_large_gram_requires_explicit_singleton_fp64(
+    monkeypatch: pytest.MonkeyPatch, shape: tuple[int, ...], eligible: bool
+) -> None:
+    _enable_simulated_cuda(monkeypatch)
+    matrix = torch.empty(shape, dtype=torch.complex64, device="meta")
+    with torch.no_grad():
+        for driver in ("auto", "gram_eigh", "gram_eigh_fp64"):
+            actual = _resolve_mps_factorization_driver(
+                matrix, driver=driver, balanced=False
+            )
+            assert actual == (
+                (driver, True)
+                if eligible and driver == "gram_eigh_fp64"
+                else ("gesvd", False)
+            )
+
+
 def test_capped_forward_driver_guards(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("FQ_MPS_SVD_DRIVER", raising=False)
     monkeypatch.delenv("FQ_MPS_AUTO", raising=False)
