@@ -234,9 +234,9 @@ def test_prepared_literal_key_rechecks_source_and_mutable_inputs(monkeypatch):
     ir = circuit.to_ir()
     ir.metadata["nested"] = {"version": 1}
 
-    def key():
+    def key(current=ir):
         return cache.preparation_key(
-            ir, torch.device("cuda:0"), torch.complex64, 2, 2, False, "canonical"
+            current, torch.device("cuda:0"), torch.complex64, 2, 2, False, "canonical"
         )
 
     first = key()
@@ -254,10 +254,21 @@ def test_prepared_literal_key_rechecks_source_and_mutable_inputs(monkeypatch):
     assert cache.cached_ir(circuit) is ir
     assert cache.cached_ir(ir) is ir
     assert cache.cached_ir(replace(ir)) is None
+    from flagquantum.core.ir.circuit import MeasurementNode
+
+    wrapper = replace(ir)
+    assert key(wrapper)[0] is first[0]
+    assert key(replace(ir, dtype="complex128")) != first
+    assert key(replace(ir, shape=(2, 16))) != first
+    assert key(replace(ir, metadata={"other": True})) != first
+    assert key(replace(ir, measurements=(MeasurementNode("sample", (0,)),))) is None
+    assert key(replace(ir, instructions=ir.instructions[::-1])) != first
+    assert key(replace(ir, instructions=ir.instructions[:1])) != first
     assert key()[0] is first[0]
     rotation, control = ir.instructions
     theta = rotation.params["theta"]
     rotation.params["theta"] = -0.0
+    assert key(wrapper) != first
     assert key() != first
     rotation.params["theta"] = torch.tensor(0.0)
     assert key() is None
@@ -291,3 +302,21 @@ def test_literal_snapshot_does_not_retain_mutable_inputs():
     del ir
     gc.collect()
     assert snapshot.source() is None and tensor() is None
+
+
+def test_lowering_wrapper_can_expire_without_losing_shared_gate_identity():
+    from flagquantum.compiler.lowering.pipeline import compile_for_execution
+
+    ir = fq.Circuit(4).ry(0, 0.25).cx(0, 1).to_ir()
+    first = compile_for_execution(ir, optimize=False)
+    snapshot = cache.LiteralInputs.capture(first)
+    assert snapshot is not None
+    del first
+    assert snapshot.source() is None
+    second = compile_for_execution(ir, optimize=False)
+    assert snapshot.matches(second)
+    assert not snapshot.matches(
+        replace(second, instructions=tuple(map(replace, second.instructions)))
+    )
+    second.instructions[0].metadata["tag"] = True
+    assert not snapshot.matches(second)
