@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING
 import torch
 
 if TYPE_CHECKING:
-    from .generator import Operator
+    from .generator import Domain, Operator
 
 
 def block_count(bosons: int, fermions: int, tier: int) -> int:
@@ -75,13 +75,16 @@ class Transfer:
             projection,
         )
 
-    def add(self, out: torch.Tensor, flat: torch.Tensor) -> torch.Tensor:
+    def add(
+        self, out: torch.Tensor, flat: torch.Tensor, *, rows: int | None = None
+    ) -> torch.Tensor:
+        shape = (len(out) if rows is None else rows, *out.shape[1:])
         if self.projection is not None:
             products = flat.flatten(1) @ self.projection
-            left, right = (x.reshape_as(out) for x in products.chunk(2, dim=-1))
+            left, right = (x.reshape(shape) for x in products.chunk(2, dim=-1))
         else:
-            left = (self.operator @ flat).reshape_as(out)
-            right = (flat @ self.operator).reshape_as(out)
+            left = (self.operator @ flat).reshape(shape)
+            right = (flat @ self.operator).reshape(shape)
         if self.csr is not None:
             from ...kernels.triton.numerics.dqme import accumulate
 
@@ -92,17 +95,9 @@ class Transfer:
         return out.index_add(0, self.target, update)
 
 
-def transfers(
-    couplings: tuple[Operator, ...],
-    counts: tuple[int, ...],
-    statistics: tuple[bool, ...],
-    tier: int,
-    eta: torch.Tensor,
-    right: torch.Tensor,
-    gamma: torch.Tensor,
-    scale: torch.Tensor,
-) -> tuple[torch.Tensor, list[Transfer]]:
-    """Emit paired transfers in a single global ordering of fermionic modes."""
+def _dense_edges(
+    counts: tuple[int, ...], statistics: tuple[bool, ...], tier: int
+) -> tuple[int, list[torch.Tensor]]:
     bosons: list[int] = []
     fermions: list[int] = []
     channels: list[tuple[int, bool]] = []
@@ -137,14 +132,60 @@ def transfers(
                             (parent, child, mode, count, sign, parity)
                         )
         previous = current
-    decay = gamma.new_zeros(child + 1)
+    return child + 1, [
+        torch.tensor(links.get(key, []), dtype=torch.long, device="cpu").reshape(-1, 6)
+        for key in dict.fromkeys(channels)
+    ]
+
+
+def transfers(
+    couplings: tuple[Operator, ...],
+    counts: tuple[int, ...],
+    statistics: tuple[bool, ...],
+    tier: int,
+    eta: torch.Tensor,
+    right: torch.Tensor,
+    gamma: torch.Tensor,
+    scale: torch.Tensor,
+    domain: Domain | None = None,
+) -> tuple[torch.Tensor, list[Transfer]]:
+    """Lower a tier-ordered hierarchy or an owned prefix interval to identical transfers."""
+    if domain is None:
+        total, edges = _dense_edges(counts, statistics, tier)
+        owned = total
+    else:
+        total, owned = domain.total, domain.owned
+        edges = []
+        offset = 0
+        for links, n, odd in zip(domain.edges, counts, statistics, strict=True):
+            if odd:
+                plus_mask = links[:, 2] < offset + n // 2
+                edges.extend((links[plus_mask], links[~plus_mask]))
+            else:
+                edges.append(links)
+            offset += n
+    decay = gamma.new_zeros(total)
     groups: dict[tuple[int, bool], list[Transfer]] = {}
-    for (owner, plus), edges in links.items():
-        data = torch.tensor(edges, dtype=torch.long, device=gamma.device)
+    channels = [
+        (owner, plus)
+        for owner, odd in enumerate(statistics)
+        for plus in ((True, False) if odd else (False,))
+    ]
+    for (owner, plus), links in zip(channels, edges, strict=True):
+        # The partition puts remote children first and remote parents last.
+        end = (
+            len(links) - int((links[:, 0] >= owned).sum())
+            if domain is not None
+            else len(links)
+        )
+        start = int((links[:, 1] >= owned).sum()) if domain is not None else 0
+        data = links.to(gamma.device)
         parent_index, child_index, indices, occupation, signs, parities = (
             data.T.contiguous().unbind()
         )
-        decay = decay.index_add(0, child_index, gamma[indices] * occupation)
+        decay = decay.index_add(
+            0, child_index[start:], (gamma[indices] * occupation)[start:]
+        )
         op = couplings[owner]
         up_op = down_op = op
         if statistics[owner]:
@@ -159,19 +200,19 @@ def transfers(
         groups.setdefault((owner, statistics[owner] and not plus), []).append(
             Transfer(
                 up_op,
-                parent_index,
-                child_index,
-                up[:, None, None],
-                (-up * parities)[:, None, None],
+                parent_index[:end],
+                child_index[:end],
+                up[:end, None, None],
+                (-up * parities)[:end, None, None],
             )
         )
         groups.setdefault((owner, plus), []).append(
             Transfer(
                 down_op,
-                child_index,
-                parent_index,
-                (down * eta[indices])[:, None, None],
-                (-down * right[indices] * parities)[:, None, None],
+                child_index[start:],
+                parent_index[start:],
+                (down * eta[indices])[start:, None, None],
+                (-down * right[indices] * parities)[start:, None, None],
             )
         )
     # Particle and hole transfers can share each physical matrix product.

@@ -271,3 +271,17 @@ def refine(plan: DQMEPlan, policy: AccuracyPolicy) -> DQMEResult:
             converged=accuracy.converged,
         ),
     )
+
+
+def mode_limits(
+    counts: tuple[int, ...], statistics: tuple[bool, ...], policy: AccuracyPolicy | None
+) -> tuple[int, int, int, int]:
+    """Count bosonic and fermionic modes at the first comparison and the cap."""
+    nf = sum(n for n, flag in zip(counts, statistics, strict=True) if flag)
+    nb = sum(counts) - nf
+    if policy is None or not policy.automatic_baths:
+        return nb, nf, nb, nf
+    leads = sum(statistics[i] for i in policy.automatic_baths)
+    drude = len(policy.automatic_baths) - leads
+    extra = (policy.order_limit or 8) - 2
+    return nb - drude, nf - 2 * leads, nb + extra * drude, nf + extra * 2 * leads

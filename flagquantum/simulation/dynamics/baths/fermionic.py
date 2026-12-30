@@ -77,7 +77,11 @@ def expand(bath: LorentzianParameters, method: str, order: int | None) -> Fermio
         nu = 2 * t / roots
         weights = vectors[0, order:].square() / roots.square()
     else:
-        nu = math.pi * t * torch.arange(1, 2 * order, 2, dtype=t.dtype, device=device)
+        nu = (
+            math.pi
+            * t
+            * torch.arange(1, 2 * order + 1, 2, dtype=t.dtype, device=device)
+        )
         weights = torch.ones_like(nu)
     if torch.any((nu + 1j * delta - width).abs() <= 1e-8 * torch.maximum(nu, width)):
         raise ValueError("thermal and Lorentzian poles nearly coincide")

@@ -56,14 +56,20 @@ def group_budget(
 
 
 def _traffic(
-    modes: int, tier: int, blocks: int, edges: int, block_bytes: int, ranks: int
+    modes: int,
+    tier: int,
+    blocks: int,
+    edges: int,
+    block_bytes: int,
+    ranks: int,
+    graded: bool = False,
 ) -> tuple[int, int]:
     # Each directed edge can send at most one block. Peer deduplication
     # also limits every source block to one copy per other rank.
     # In prefix order the largest child offset for a mode with k modes
     # left is C(k+tier-1,tier). Sum over k by the hockey-stick identity.
     # At each rank boundary at most that many edges per mode can cross.
-    offsets = blocks * modes // (tier + 1)
+    offsets = edges if graded else blocks * modes // (tier + 1)
     halo = min(2 * edges, blocks * (ranks - 1), 2 * offsets * (ranks - 1)) * block_bytes
     saved = 2 * edges * block_bytes * (ranks - 1) // ranks
     return halo, saved
@@ -80,9 +86,10 @@ def select_distribution(
     cuda: bool,
     dense_bytes: int,
     budget: int | None,
+    graded: bool = False,
 ) -> tuple[bool, str, dict[str, int]]:
     """Compare per-stage work and halo bounds without constructing a partition."""
-    halo, saved = _traffic(modes, tier, blocks, edges, block_bytes, ranks)
+    halo, saved = _traffic(modes, tier, blocks, edges, block_bytes, ranks, graded)
     # H800 fixed RK4 crossover was marginal at 27,132 blocks and clear
     # at 77,520. Avoid splitting below one CSR tile per CUDA rank.
     floor = max(32768, 1024 * ranks) if cuda else 1024
@@ -140,7 +147,7 @@ def choose_workers(
     width = ranks
     while True:
         halo, saved = _traffic(
-            estimate["modes"], p.max_tier, blocks, edges, size, width
+            estimate["modes"], p.max_tier, blocks, edges, size, width, bool(p.fermionic)
         )
         # Reserve headroom for the reverse exchange in training. Compare
         # against forward savings only, a conservative communication bound.
@@ -302,12 +309,12 @@ def prepare(
     fused_bytes = 0
     if can_fuse(p.initial, local.domain, live):
         # Each owned endpoint receives a source and two complex weights.
-        for links in local.domain.edges:
+        for i, links in enumerate(local.domain.edges):
             if len(links):
                 directed = int((links[:, :2] < local.size).sum())
-                fused_bytes += 8 * (local.size + 1) + directed * (
-                    16 + 2 * p.initial.element_size()
-                )
+                fused_bytes += 8 * (local.size + 1) * (
+                    2 if p.fermionic and p.fermionic[i] else 1
+                ) + directed * (16 + 2 * p.initial.element_size())
     # Both paths retain stage inputs and left/right products. The fused
     # adjoint reuses its CSR data instead of saving gathered edge matrices.
     stages = 4 * SUBSTEPS_PER_INTERVAL
@@ -317,7 +324,7 @@ def prepare(
         * block_bytes
         * (
             2 * local.size
-            + 3 * len(local.domain.edges) * local.domain.total
+            + 3 * (len(local.domain.edges) + sum(p.fermionic)) * local.domain.total
             + edge_buffers
         )
     )
@@ -363,7 +370,7 @@ def prepare(
 
 def _storage(part: Partition, block: int, scalar: int) -> int:
     return part.domain.total * (block + scalar) + sum(map(len, part.domain.edges)) * (
-        16 + 3 * scalar
+        (32 + 4 * scalar) if part.graded else (16 + 3 * scalar)
     )
 
 
@@ -397,6 +404,7 @@ def _verify(
                 workers,
                 p.rk_tolerance,
                 p.mode_counts,
+                p.fermionic,
                 p.max_tier,
                 len(p.collapse),
                 cuda_graph,

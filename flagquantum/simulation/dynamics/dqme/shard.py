@@ -12,6 +12,7 @@ from ..integrators import advance_interval
 from ..integrators.adaptive import RK4Interval, adaptive_interval
 from .evolution import Capture, Problem
 from .generator import Domain, Generator
+from .graded import block_count
 
 
 @dataclass(frozen=True)
@@ -23,6 +24,7 @@ class Partition:
     indices: tuple[int, ...]
     domain: Domain
     needs_vacuum: bool
+    graded: bool = False
 
     @property
     def size(self) -> int:
@@ -104,6 +106,70 @@ def _neighbors(
         yield mode, count, rows - down, rows + up, can_raise
 
 
+def _graded_neighbors(rows: torch.Tensor, p: Problem) -> Iterator[
+    tuple[
+        int,
+        torch.Tensor,
+        torch.Tensor,
+        torch.Tensor,
+        torch.Tensor,
+        torch.Tensor,
+        torch.Tensor,
+    ]
+]:
+    """Rank bounded occupation prefixes without materializing remote rows.
+
+    N(r) counts suffixes of total degree at most r. Choosing digit v skips
+    N(r) + ... + N(r-v+1) suffixes. When a preceding occupation changes,
+    this sum telescopes to two terms. Accumulate those corrections backwards
+    to get all neighbor ranks in linear work per local row.
+    """
+    odd = [f for f, n in zip(p.fermionic, p.mode_counts, strict=True) for _ in range(n)]
+    f = sum(odd)
+    b = len(odd) - f
+    tier = p.max_tier if b else min(f, p.max_tier)
+    remaining = [torch.full_like(rows, tier)]
+    sizes = []
+    residual = rows
+    total = torch.zeros_like(rows)
+    for binary in odd:
+        f -= int(binary)
+        b -= int(not binary)
+        table = rows.new_tensor([block_count(b, f, t) for t in range(tier + 2)])
+        sizes.append(table)
+        r = remaining[-1]
+        if binary:
+            count = (residual >= table[r]).long()
+            total += count
+            residual = residual - count * table[r]
+            remaining.append(r - count)
+        else:
+            cumulative = table.cumsum(0)
+            suffix = torch.searchsorted(cumulative, cumulative[r] - residual)
+            residual = residual - (cumulative[r] - cumulative[suffix])
+            remaining.append(suffix)
+    spare = remaining[-1] > 0
+    later = torch.zeros_like(rows)
+    lower_shift = torch.zeros_like(rows)
+    upper_shift = torch.zeros_like(rows)
+    for i in reversed(range(len(odd))):
+        r, s = remaining[i : i + 2]
+        count = r - s
+        table = sizes[i]
+        parent = rows - table[s + 1] + lower_shift
+        child = rows + table[s] - upper_shift
+        lower_shift += table[r + 1] - table[s + 1]
+        upper_shift += table[r] - table[s]
+        if odd[i]:
+            sign = 1 - 2 * (later % 2)
+            parity = 1 - 2 * ((total - count) % 2)
+            later += count
+            yield i, count, parent, child, spare & (count == 0), sign, parity
+        else:
+            one = torch.ones_like(rows)
+            yield i, count, parent, child, spare, one, one
+
+
 def partition(p: Problem, rank: int, world: int) -> Partition:
     """Build local edges and deduplicated peer lists from owned rows only."""
     n = p.auxiliary_count
@@ -116,25 +182,24 @@ def partition(p: Problem, rank: int, world: int) -> Partition:
     groups: list[list[torch.Tensor]] = [[] for _ in p.couplings]
     outgoing: list[torch.Tensor] = []
     incoming: list[torch.Tensor] = []
-    for mode, count, parent, child, can_raise in _neighbors(
-        rows, len(owners), p.max_tier
-    ):
-        # Include each local edge once, plus either direction across ranks.
+    neighbors = (
+        _graded_neighbors(rows, p)
+        if p.fermionic
+        else ((*item, None, None) for item in _neighbors(rows, len(owners), p.max_tier))
+    )
+    for mode, count, parent, child, can_raise, sign, parity in neighbors:
         lower = count > 0
         upper = can_raise & (child >= stop)
-        local = rows[lower]
-        values = count[lower]
-        group = groups[owners[mode]]
-        group.append(
-            torch.stack((parent[lower], local, torch.full_like(local, mode), values), 1)
-        )
         remote = rows[upper]
-        group.append(
-            torch.stack(
-                (remote, child[upper], torch.full_like(remote, mode), count[upper] + 1),
-                1,
-            )
-        )
+        for mask, a, b, value in (
+            (lower, parent, rows, count),
+            (upper, rows, child, count + 1),
+        ):
+            left = a[mask]
+            fields = [left, b[mask], torch.full_like(left, mode), value[mask]]
+            if sign is not None and parity is not None:
+                fields.extend((sign[mask], parity[mask]))
+            groups[owners[mode]].append(torch.stack(fields, 1))
         cross = lower & (parent < start)
         outgoing.extend((rows[cross], remote))
         incoming.extend((parent[cross], child[upper]))
@@ -176,6 +241,7 @@ def partition(p: Problem, rank: int, world: int) -> Partition:
         tuple((keys % stride).tolist()),
         Domain(stop - start, stop - start + len(halo), edges),
         bool(len(halo) and halo[0] == 0),
+        bool(p.fermionic),
     )
 
 
@@ -198,6 +264,7 @@ def evolve_local(
         p.max_tier,
         p.collapse,
         part.domain,
+        fermionic=p.fermionic,
     )
     if p.workspace:
         if p.workspace.domain is not part.domain:

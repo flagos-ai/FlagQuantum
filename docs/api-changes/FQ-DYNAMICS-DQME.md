@@ -294,7 +294,7 @@ auxiliary blocks. It supports single-device evolution, steady states,
 parameter sweeps and differentiation. Any additional Markovian collapse
 operators must be parity even. The caller is responsible for operator
 parity. Fermionic hierarchies currently exclude correlation insertions,
-circuit execution, hierarchy compression and distributed sharding.
+circuit execution and hierarchy compression.
 
 ## Physical fermionic reservoirs
 
@@ -343,3 +343,38 @@ final trajectory error.
 For direct RK4 inference on CUDA, large eligible hierarchies reuse the
 Triton CSR coupling kernel. Inspect `plan.to_dict()["coupling_kernel"]`.
 Gradient runs retain the differentiable Torch accumulation path.
+
+## Distributed fermionic and mixed hierarchies
+
+Extend the existing static RK4 `shard_hierarchy=True` contract to paired
+fermionic and mixed baths. A rank owns an interval of occupation prefixes.
+Its halo contains only distinct remote sources needed by those rows. Signs
+use the global fermionic order, independent of the partition. The existing
+automatic placement policy can also select a distributed candidate. As for
+bosonic shards, the result exposes physical trajectories on every rank and
+does not retain full hierarchy checkpoints.
+
+Run the [mixed-reservoir example](../../examples/simulation/dqme_fermionic_parallel.py)
+with `torchrun --standalone --nproc-per-node=4 -m examples.simulation.dqme_fermionic_parallel`.
+Add `--cuda` to select NCCL. Each process compares the reduced density and
+the derivative of the final occupation with a local reference. For explicit
+placement, the following call uses every rank in the scope.
+
+```python
+with fq.distributed(device="cuda", backend="nccl") as ctx:
+    result = fq.run(
+        system,
+        solver=fq.dynamics.DQME(max_tier=5, shard_hierarchy=True),
+        options=fq.ExecutionOptions(device=str(ctx.device)),
+        initial_state={dot: 0},
+        times=times,
+        outputs=fq.expectation(fq.fermion.number(dot)),
+    )
+```
+
+For automatic placement, omit `shard_hierarchy=True` and set
+`method="auto"` in `ExecutionOptions`. Small hierarchies can run locally.
+Use `result.plan.to_dict()["distributed"]` to inspect the selected path.
+The explicit path requires at least one block per rank. For pure fermionic
+systems increasing the tier beyond the number of binary modes cannot add
+more blocks.

@@ -212,7 +212,15 @@ class Generator:
             from .graded import transfers
 
             self.decay, self.graded = transfers(
-                couplings, mode_counts, fermionic, max_tier, eta, right, gamma, scale
+                couplings,
+                mode_counts,
+                fermionic,
+                max_tier,
+                eta,
+                right,
+                gamma,
+                scale,
+                domain,
             )
             return
         if domain is None:
@@ -295,6 +303,9 @@ class Generator:
                 initial, self.domain, torch.is_grad_enabled() and initial.requires_grad
             )
         ):
+            if self.graded:
+                self.graded = [x.fuse(self.domain.owned, initial) for x in self.graded]
+                return
             self.fused = []
             # Only probes need to hand a permutation to a subsequent replay.
             # Consume it here so backward never keeps this extra index array.
@@ -395,6 +406,10 @@ class Generator:
         out = torch.addcmul(free, self.decay[: len(owned), None, None], local, value=-1)
         inputs = owned if finish is None else torch.cat((owned, finish()))
         flat = inputs.reshape(-1, d, d)
+        if self.graded:
+            for transfer in self.graded:
+                out = transfer.add(out, flat, rows=len(self.decay))
+            return out.reshape_as(owned)
         blocks = flat.reshape(len(self.decay), -1, d * d)
         for i, (group, edge) in enumerate(zip(self.groups, self.local, strict=True)):
             left = (group.operator @ flat).reshape_as(blocks)

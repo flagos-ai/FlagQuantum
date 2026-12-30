@@ -13,7 +13,7 @@ from ..integrators import advance_interval
 from ..integrators.adaptive import RK4Interval, adaptive_interval
 from ..problem import _error, _solve_max_iterations
 from .generator import Generator, Operator, SearchWorkspace
-from .graded import block_count
+from .graded import block_count, edge_count
 from .packing import HermitianPacking
 
 
@@ -82,6 +82,11 @@ class Problem:
             if self.fermionic
             else 0
         )
+
+    @property
+    def edge_count(self) -> int:
+        f = self.fermion_modes
+        return edge_count(sum(self.mode_counts) - f, f, self.max_tier)
 
     @property
     def auxiliary_count(self) -> int:

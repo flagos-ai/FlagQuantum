@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import math
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
@@ -42,6 +41,7 @@ from flagquantum.simulation.dynamics.dqme.generator import (
     SearchWorkspace,
     supports_csr,
 )
+from flagquantum.simulation.dynamics.dqme.graded import block_count
 from flagquantum.simulation.dynamics.dqme.graded import edge_count as graded_edges
 from flagquantum.simulation.dynamics.dqme.packing import HermitianPacking
 from flagquantum.simulation.dynamics.integrators import (
@@ -59,7 +59,7 @@ from flagquantum.simulation.dynamics.problem import (
 )
 
 from . import _execution_settings, _infer_n_qubits, _observables
-from .accuracy import AccuracyPolicy, refine
+from .accuracy import AccuracyPolicy, mode_limits, refine
 from .tiers import TierConvergence, TierSearch, search
 
 if TYPE_CHECKING:
@@ -119,10 +119,7 @@ class DQMEPlan:
     @property
     def edge_count(self) -> int:
         """Count links that respect the occupancy limit of each mode."""
-        p = self.problem
-        return graded_edges(
-            sum(p.mode_counts) - p.fermion_modes, p.fermion_modes, p.max_tier
-        )
+        return self.problem.edge_count
 
     @property
     def local_kernel(self) -> str | None:
@@ -247,6 +244,9 @@ class DQMEPlan:
             selection.update(
                 fermionic_modes=p.fermion_modes,
                 bath_statistics=["fermionic" if f else "bosonic" for f in p.fermionic],
+            )
+        if p.fermionic and not self.shard:
+            selection.update(
                 coupling_kernel=kernel or "torch_index_add",
                 coupling_csr_bytes=self._csr_bytes if kernel == "triton_csr" else 0,
                 block_order="graded_tier",
@@ -647,15 +647,11 @@ def plan_model(
     if fermionic and (
         solver != "direct"
         or not isinstance(config, DQME)
-        or config.shard_hierarchy
         or config.compression is not None
     ):
-        raise CapabilityError(
-            "fermionic baths require direct uncompressed DQME on one device"
-        )
+        raise CapabilityError("fermionic baths require direct uncompressed DQME")
     if (
         trajectory
-        and not fermionic
         and isinstance(config, DQME)
         and solver == "direct"
         and isinstance(options, ExecutionOptions)
@@ -677,7 +673,7 @@ def plan_model(
             and context.world_size > 1
             and config.store_hierarchy in (None, "none")
         )
-        auto_pack = options.memory_limit_bytes is not None
+        auto_pack = not fermionic and options.memory_limit_bytes is not None
         selection_reason = "single_device_default"
     if isinstance(config, DQME) and config.max_tier is None:
         if (
@@ -837,6 +833,7 @@ def plan_model(
         raise CapabilityError("TimeDependent requires direct runge-kutta evolution")
     if cuda_graph and drive_terms:
         raise CapabilityError("cuda_graph requires a static Hamiltonian")
+    low_b, low_f, high_b, high_f = mode_limits(counts, statistics, accuracy)
     compression = config.compression if isinstance(config, DQME) else None
     if isinstance(config, DQME) and (auto_group or auto_pack):
         fixed = isinstance(config.max_tier, int)
@@ -845,10 +842,8 @@ def plan_model(
             if isinstance(config.max_tier, int)
             else config.tier_limit or 16
         )
-        thermal = len(accuracy.automatic_baths) if accuracy else 0
-        mode_cap = sum(counts) + thermal * ((config.order_limit or 8) - 2)
-        blocks = math.comb(mode_cap + cap, cap)
-        edges = graded_edges(mode_cap, 0, cap)
+        blocks = block_count(high_b, high_f, cap)
+        edges = graded_edges(high_b, high_f, cap)
         block_bytes = rho.numel() * rho.element_size()
         dense_bytes = _direct_storage(
             blocks,
@@ -856,18 +851,20 @@ def plan_model(
             rho.element_size(),
             block_bytes,
             len(grid) if config.store_hierarchy == "all" else 1,
+            bool(fermionic),
         )
         if auto_group:
             from .sharded import group_budget
 
-            minimum_modes = sum(counts) - thermal
             budget = group_budget(
                 ctx,
                 budget,
                 (
-                    mode_cap,
+                    high_b,
+                    high_f,
                     cap,
-                    minimum_modes,
+                    low_b,
+                    low_f,
                     int(fixed),
                     block_bytes,
                     rho.element_size(),
@@ -911,10 +908,7 @@ def plan_model(
             )
             if sharded:
                 # The lower-order comparison must also have a block on every rank.
-                minimum_modes = len(modes[0]) - (
-                    len(accuracy.automatic_baths) if accuracy else 0
-                )
-                policy = policy.for_shards(minimum_modes, ctx.world_size)
+                policy = policy.for_shards(low_b, ctx.world_size, low_f)
             if (sharded or auto_group) and accuracy:
                 policy = replace(
                     policy,
@@ -1051,10 +1045,15 @@ def place_candidate(
         )
     modes = sum(problem.mode_counts)
     blocks = problem.auxiliary_count
-    edges = graded_edges(modes, 0, problem.max_tier)
+    edges = problem.edge_count
     block_bytes = problem.initial.numel() * problem.initial.element_size()
     dense = _direct_storage(
-        blocks, edges, problem.initial.element_size(), block_bytes, 1
+        blocks,
+        edges,
+        problem.initial.element_size(),
+        block_bytes,
+        1,
+        bool(problem.fermionic),
     )
     budget = plan.memory_limit_bytes
     use_shard, reason, estimate = select_distribution(
@@ -1066,6 +1065,7 @@ def place_candidate(
         ranks=ctx.world_size,
         cuda=problem.initial.is_cuda,
         dense_bytes=dense,
+        graded=bool(problem.fermionic),
         budget=budget,
     )
     estimate["dense_bytes"] = dense
@@ -1080,6 +1080,7 @@ def place_candidate(
         shard = prepare(problem, budget, False, plan.tier_search, workers=workers)
     elif (
         budget is not None
+        and not problem.fermionic
         and dense > budget
         and not (problem.coefficients[2].imag != 0).any()
     ):
