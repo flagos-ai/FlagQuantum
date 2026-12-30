@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from collections.abc import Iterator
 
 import torch
 
@@ -23,6 +24,43 @@ from .u1_sharded import Mesh
 
 Layout = dict[Channel, Shape]
 Routes = dict[tuple[int, int], set[Pair]]
+
+
+Step = tuple[Channel, Channel, Bit, Bit, complex]
+_BATCH_BYTES = 4 << 30
+_CACHE_BYTES = 8 << 30
+_PRODUCT_BYTES = 128 << 20
+
+
+def _batches(
+    plan: list[Step], previous: Layout, site: dict[Bit, Shape], width: int
+) -> Iterator[list[Step]]:
+    """Bound global input traffic per collective pair, except for one atomic step."""
+    start = used = 0
+    for index, (src, _, bra, ket, _) in enumerate(plan):
+        size = width * sum(a * b for a, b in (previous[src], site[bra], site[ket]))
+        if index > start and used + size > _BATCH_BYTES:
+            yield plan[start:index]
+            start, used = index, 0
+        used += size
+    if start < len(plan):
+        yield plan[start:]
+
+
+def _accumulate(
+    out: torch.Tensor,
+    bra: torch.Tensor,
+    source: torch.Tensor,
+    ket: torch.Tensor,
+    weight: complex,
+    reverse: bool,
+) -> None:
+    """Tile the intermediate and accumulate directly into the owned boundary."""
+    left, right = (bra.conj(), ket.T) if reverse else (bra.mH, ket)
+    rows = max(1, _PRODUCT_BYTES // (source.size(1) * source.element_size()))
+    for start in range(0, out.size(0), rows):
+        part = slice(start, start + rows)
+        out[part].addmm_(left[part] @ source, right, alpha=weight)
 
 
 class SweepStorage(Environments):
@@ -74,17 +112,14 @@ class SweepStorage(Environments):
             i, {k: set(range(self.mesh.size)) for k in self.sites[i]}, "restore"
         )
 
-    def join(self, i: int, local: Window, owner: dict[int, int]) -> torch.Tensor:
-        first = self._read(
-            i,
-            {(q, p): {owner[q + p]} for q, p in self.sites[i] if q + p in owner},
-            "join",
-        )
-        second = self._read(
-            i + 1,
-            {(m, p): {owner[m]} for m, p in self.sites[i + 1] if m in owner},
-            "join",
-        )
+    def join(self, i: int, local: Window, owner: dict[Pair, int]) -> torch.Tensor:
+        lhs: dict[Bit, set[int]] = defaultdict(set)
+        rhs: dict[Bit, set[int]] = defaultdict(set)
+        for (q, p, r), rank in owner.items():
+            lhs[q, p].add(rank)
+            rhs[q + p, r].add(rank)
+        first = self._read(i, lhs, "join")
+        second = self._read(i + 1, rhs, "join")
         return (
             local.join(first, second) if first else self.mesh.like.new_zeros(local.size)
         )
@@ -104,23 +139,49 @@ class SweepStorage(Environments):
                 for _, dst, bra, ket, _ in plan
             }
             owners = balance(shapes, self.mesh.size)
-            channels: dict[Channel, set[int]] = defaultdict(set)
-            bits: dict[Bit, set[int]] = defaultdict(set)
-            for src, dst, bra, ket, _ in plan:
-                rank = owners[dst]
-                channels[src].add(rank)
-                bits[bra].add(rank)
-                bits[ket].add(rank)
-            source = self._inputs(
-                stack[-1], previous, channels, not layouts, "advance_env"
-            )
-            site = self._read(i, bits, "advance_site")
-            targets = {k for k, v in owners.items() if v == self.mesh.rank}
-            stack.append(
-                advance(source, site, self.cores[i], reverse=reverse, targets=targets)
-            )
+            width = self.mesh.like.element_size()
+            result: Environment = {}
+            batches = list(_batches(plan, previous, self.sites[i], width))
+            for batch in batches:
+                channels: dict[Channel, set[int]] = defaultdict(set)
+                bits: dict[Bit, set[int]] = defaultdict(set)
+                for src, dst, bra, ket, _ in batch:
+                    rank = owners[dst]
+                    channels[src].add(rank)
+                    bits[bra].add(rank)
+                    bits[ket].add(rank)
+                source = self._inputs(
+                    stack[-1], previous, channels, not layouts, "advance_env"
+                )
+                site = self._read(i, bits, "advance_site")
+                if len(batches) == 1:
+                    targets = {k for k, v in owners.items() if v == self.mesh.rank}
+                    result = advance(
+                        source, site, self.cores[i], reverse=reverse, targets=targets
+                    )
+                else:
+                    for src, dst, bra, ket, weight in batch:
+                        if owners[dst] != self.mesh.rank:
+                            continue
+                        if dst not in result:
+                            result[dst] = source[src].new_zeros(shapes[dst])
+                        _accumulate(
+                            result[dst],
+                            site[bra],
+                            source[src],
+                            site[ket],
+                            weight,
+                            reverse,
+                        )
+                del source, site
+            if (
+                self.mesh.like.is_cuda
+                and width * sum(a * b for a, b in shapes.values()) > _CACHE_BYTES
+            ):
+                for key in result:
+                    result[key] = result[key].cpu()
+            stack.append(result)
             layouts.append(shapes)
-            del source, site
         return stack[depth], layouts[depth - 1] if depth else identity
 
     def _inputs(
@@ -153,8 +214,16 @@ class SweepStorage(Environments):
             right, b, dict.fromkeys(b, ranks), i == self.state.n_qubits - 2, "measure"
         )
 
+    def links(self, i: int, window: Window) -> dict[Pair, set[Pair]]:
+        """Return the global source-to-output graph before choosing readers."""
+        _, a, _, b = self._layers(i)
+        links: dict[Pair, set[Pair]] = defaultdict(set)
+        for src, dst, _, _, _ in transitions(window, self, i, a, b):
+            links[src].add(dst)
+        return links
+
     def bind(
-        self, i: int, window: Window, owner: dict[int, int]
+        self, i: int, window: Window, owner: dict[Pair, int]
     ) -> tuple[Environment, Environment, list[Path], Routes]:
         left, a, right, b = self._layers(i)
         lhs: dict[Channel, set[int]] = defaultdict(set)
@@ -162,8 +231,8 @@ class SweepStorage(Environments):
         routes: Routes = defaultdict(set)
         targets = []
         for src, dst, lkey, rkey, weight in transitions(window, self, i, a, b):
-            sender = owner[src[0] + src[1]]
-            rank = owner[dst[0] + dst[1]]
+            sender = owner[src]
+            rank = owner[dst]
             if sender != rank:
                 routes[sender, rank].add(src)
             lhs[lkey].add(rank)
@@ -198,6 +267,15 @@ class SweepStorage(Environments):
     def _record(self) -> None:
         memory = self.mesh.storage
         width = self.mesh.like.element_size()
+        host = sum(
+            x.numel() * x.element_size()
+            for layer in self.left[1:] + self.right[1:]
+            for x in layer.values()
+            if self.mesh.like.is_cuda and not x.is_cuda
+        )
+        memory["peak_local_host_environment_bytes"] = max(
+            memory.get("peak_local_host_environment_bytes", 0), host
+        )
         for name, global_count, local_count in (
             (
                 "mps",

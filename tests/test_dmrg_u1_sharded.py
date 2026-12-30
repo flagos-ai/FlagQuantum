@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import math
 from datetime import timedelta
 from pathlib import Path
 from typing import TypeVar
+from unittest.mock import patch
 
 import pytest
 import torch
@@ -13,7 +15,7 @@ import torch.multiprocessing as mp
 
 from flagquantum.algorithms.many_body.spin import heisenberg_chain_hamiltonian
 from flagquantum.algorithms.primitives.hamiltonian import Hamiltonian, pauli_term
-from flagquantum.simulation.mps import u1, u1_mpo
+from flagquantum.simulation.mps import u1, u1_jacobi, u1_mpo, u1_storage, u1_tiles
 from flagquantum.simulation.mps.dmrg import _coefficient, run_dmrg
 from flagquantum.simulation.mps.models import MPSConfig
 from flagquantum.simulation.mps.u1_residual import residual_norm_squared
@@ -82,12 +84,62 @@ def _check_routing(group: dist.ProcessGroup) -> None:
     assert mesh.calls == calls
 
 
+def _check_streaming(group: dist.ProcessGroup, device: str) -> None:
+    # Rectangular matrices force multiple row tiles and repeated output updates.
+    like = torch.empty((), device=device, dtype=torch.complex128)
+    mesh = Mesh(group, like, "stream")
+    bonds = [
+        {0: 1},
+        {0: 1, 1: 1},
+        {0: 1, 1: 2, 2: 1},
+        {1: 2, 2: 3},
+        {2: 1, 3: 1},
+        {3: 1},
+    ]
+    gen = torch.Generator(device=device).manual_seed(25)
+    blocks = [
+        {
+            (q, p): like.new_empty(n, right[q + p]).normal_(generator=gen)
+            for q, n in left.items()
+            for p in (0, 1)
+            if q + p in right
+        }
+        for left, right in zip(bonds[:-1], bonds[1:], strict=True)
+    ]
+    config = MPSConfig(max_bond=8)
+    h = heisenberg_chain_hamiltonian(5)
+    cores, _ = u1_mpo.compile_mpo(
+        [(_coefficient(t.coefficient), t.ops) for t in h.terms], 5
+    )
+    expected = u1_mpo.Environments(u1.U1State(blocks, bonds, 3, config), cores)
+    storage = SweepStorage(u1.U1State(blocks.copy(), bonds, 3, config), cores, mesh)
+    with (
+        patch.object(u1_storage, "_BATCH_BYTES", 1),
+        patch.object(u1_storage, "_PRODUCT_BYTES", 1),
+        patch.object(u1_storage, "_CACHE_BYTES", 1),
+    ):
+        for i in (0, 3, 1, 0):
+            torch.testing.assert_close(storage.outside(i), expected.outside(i))
+            for layer in storage.left[1:] + storage.right[1:]:
+                assert all(x.device.type == "cpu" for x in layer.values())
+            storage.invalidate(i)
+            expected.invalidate(i)
+    assert (mesh.storage["peak_local_host_environment_bytes"] > 0) == like.is_cuda
+    storage.release()
+    assert not storage.left and not storage.right
+
+
 def _check_storage(group: dist.ProcessGroup) -> None:
     like = torch.empty((), dtype=torch.complex128)
     mesh = Mesh(group, like, "storage")
     config = MPSConfig(max_bond=16)
     original = u1.random_state(8, 4, like, config, torch.Generator().manual_seed(19))
-    state = original.copy_for_sweep(8, 4, like, config)
+    state = original._validated_layout(8, 4, like, config)
+    assert all(
+        t is original.blocks[i][k]
+        for i, site in enumerate(state.blocks)
+        for k, t in site.items()
+    )
     h = heisenberg_chain_hamiltonian(8)
     cores, _ = u1_mpo.compile_mpo(
         [(_coefficient(t.coefficient), t.ops) for t in h.terms], 8
@@ -95,12 +147,16 @@ def _check_storage(group: dist.ProcessGroup) -> None:
     expected = u1_mpo.Environments(original, cores)
     storage = SweepStorage(state, cores, mesh, warm=True)
     assert 0 < state.stored_elements < original.stored_elements
+    for i, site in enumerate(state.blocks):
+        for bit, block in site.items():
+            assert block.data_ptr() != original.blocks[i][bit].data_ptr()
+            torch.testing.assert_close(block, original.blocks[i][bit])
     for i in (3, 0, 6, 2):
         reference = expected.outside(i)
         window = u1.Window(original.bonds[i], original.bonds[i + 2])
         shard = Shard(mesh, window)
         reductions = mesh.reduced
-        theta = storage.join(i, shard.local, shard.owner)
+        theta = storage.join(i, shard.vector, shard.placement)
         full = window.join(original.blocks[i], original.blocks[i + 1])
         action = Exchange(shard, storage, i)
         local = action(theta)
@@ -158,6 +214,147 @@ def _check_odd_cut(group: dist.ProcessGroup) -> None:
     assert observed == pytest.approx(float(expected), rel=1e-12)
 
 
+def test_large_window_plan() -> None:
+    # The half-filled 34-site peak window can be planned without allocating it.
+    left = {q: math.comb(16, q) for q in range(17)}
+    full = u1.Window(left, {q + 1: v for q, v in left.items()})
+    costs = {m: math.comb(17, m) ** 2 for m in range(18)}
+    owner = {}
+    loads = [0] * 8
+    for m in sorted(costs, key=lambda m: -costs[m]):
+        rank = loads.index(min(loads))
+        owner[m] = rank
+        loads[rank] += costs[m]
+    layout, sizes = u1_tiles.plan(full, owner, loads)
+    assert set(layout) == set(full.parts)
+    assert sum(sizes) == full.size == math.comb(34, 17)
+    assert max(sizes) < 0.6 * max(loads)
+    assert len({layout[k] for k in layout if sum(k[:2]) == 8}) > 1
+    assert u1_tiles.plan(full, owner, loads) == (layout, sizes)
+
+
+def test_tile_planner_column_and_fallbacks() -> None:
+    # A single incoming charge cannot be split by the first physical bit.
+    width = 4096
+    area = width**2
+    full = u1.Window({0: width}, {0: width, 1: width})
+    owners = {0: 0, 1: 1}
+    layout, loads = u1_tiles.plan(full, owners, [2 * area, area, 0])
+    assert loads == [area] * 3
+    assert layout[0, 0, 0] != layout[0, 0, 1]
+    # No strict improvement is possible with just two ranks.
+    unchanged = {(0, 0, 0): 0, (0, 0, 1): 0, (0, 1, 0): 1}
+    assert u1_tiles.plan(full, owners, [2 * area, area]) == (
+        unchanged,
+        [2 * area, area],
+    )
+    small = u1.Window({0: 1}, {0: 1, 1: 1})
+    assert u1_tiles.plan(small, owners, [2, 1, 0]) == (unchanged, [2, 1, 0])
+
+
+def _check_tiled(group: dist.ProcessGroup, device: str) -> None:
+    h = heisenberg_chain_hamiltonian(4)
+    exact = float(torch.linalg.eigvalsh(h.matrix())[0])
+    for dtype in (torch.float64, torch.complex128):
+        with patch.object(u1_tiles, "_MIN_ELEMENTS", 1):
+            result = run_dmrg(
+                h,
+                n_qubits=4,
+                n_particles=2,
+                max_bond=4,
+                process_group=group,
+                device=device,
+                dtype=dtype,
+                max_sweeps=4,
+                krylov_dim=4,
+            )
+        assert result.converged and result.energy_variance < 1e-16
+        assert result.energy == pytest.approx(exact, abs=1e-9)
+        data = result.to_dict()
+        updates = data["tiled_windows"]
+        assert isinstance(updates, int) and updates > 0
+        tiles = data["krylov_ownership"]
+        assert isinstance(tiles, list)
+        assert data["peak_window_elements_by_rank"] == [3, 3]
+        assert len({rank for q, p, r, rank in tiles if q + p == 1}) == 2
+        memory = data["memory"]
+        assert isinstance(memory, dict)
+        width = torch.empty((), dtype=dtype).element_size()
+        assert memory["peak_local_vector_bytes"] == 3 * width
+        if data["rank"] == 0:
+            assert memory["peak_local_factor_input_bytes"] == 4 * width
+        comm = data["communication"]
+        assert isinstance(comm, dict)
+        amount = torch.tensor(
+            [comm["regroup_sent_bytes"], comm["regroup_received_bytes"]], device=device
+        )
+        dist.all_reduce(amount, group=group)
+        assert amount[0] == amount[1] > 0
+
+
+@pytest.mark.parametrize("size", [2, 3, 8])
+def test_jacobi_pair_coverage(size: int) -> None:
+    rounds = u1_jacobi.schedule(size)
+    assert len(rounds) == 2 * size - 1
+    for pairs in rounds:
+        assert sorted(i for pair in pairs for i in pair) == list(range(2 * size))
+    assert len({pair for pairs in rounds for pair in pairs}) == math.comb(2 * size, 2)
+
+
+def _check_jacobi(group: dist.ProcessGroup) -> None:
+    for dtype in (torch.float64, torch.complex128):
+        for rows, cols in [(13, 19), (17, 11)]:
+            x = torch.randn(
+                (rows, cols), dtype=dtype, generator=torch.Generator().manual_seed(71)
+            )
+            mesh = Mesh(group, x[0, 0], "jacobi")
+            solver = u1_jacobi.Jacobi(mesh, rows, cols)
+            local = {
+                k: x[solver.offsets[k] : solver.offsets[k + 1]]
+                for k, r in solver.home.items()
+                if r == mesh.rank
+            }
+            values = solver.solve(local)
+            torch.testing.assert_close(
+                values, torch.linalg.svdvals(x), atol=1e-11, rtol=1e-11
+            )
+            assert solver.pivot < rows
+            assert 0 <= solver.residual <= 1e-13
+            factors = x.new_zeros((rows, cols + rows))
+            for k, t in solver.blocks.items():
+                factors[solver.offsets[k] : solver.offsets[k + 1]] = t
+            factors = mesh.sum(factors)
+            a, q = factors[:, :cols], factors[:, cols:]
+            torch.testing.assert_close(
+                q @ q.mH, torch.eye(rows, dtype=dtype), atol=1e-11, rtol=1e-11
+            )
+            torch.testing.assert_close(q @ x, a, atol=1e-11, rtol=1e-11)
+            off = a @ a.mH
+            off.diagonal().zero_()
+            assert float(off.norm() / x.norm().square()) <= 1e-13
+            torch.testing.assert_close(
+                a @ a.mH,
+                torch.diag(a.norm(dim=1).square()).to(dtype),
+                atol=1e-10,
+                rtol=1e-10,
+            )
+            with (
+                patch.object(u1_jacobi, "_MAX_SWEEPS", 1),
+                pytest.raises(RuntimeError, match="did not converge"),
+            ):
+                solver.solve(local)
+            failure = (
+                torch.linalg.LinAlgError("forced")
+                if mesh.rank == 0
+                else torch.linalg.eigh
+            )
+            with (
+                patch("torch.linalg.eigh", side_effect=failure),
+                pytest.raises(RuntimeError, match="pivot eigensolve failed"),
+            ):
+                solver.solve(local)
+
+
 def _worker(rank: int, url: str) -> None:
     torch.set_num_threads(1)
     dist.init_process_group(
@@ -166,9 +363,12 @@ def _worker(rank: int, url: str) -> None:
     try:
         group = dist.group.WORLD
         assert group is not None
+        _check_jacobi(group)
+        _check_tiled(group, "cpu")
         _check_routing(group)
         _check_split(group)
         _check_storage(group)
+        _check_streaming(group, "cpu")
         _check_odd_cut(group)
         h = heisenberg_chain_hamiltonian(6)
         for k in (0, 3, 6):
@@ -314,6 +514,111 @@ def test_real_path_requires_group() -> None:
         run_dmrg(h, n_qubits=4, n_particles=2, dtype=torch.float64)
 
 
+def test_halo_placement_counts_distinct_readers() -> None:
+    window = u1.Window({0: 1, 1: 1}, {1: 1, 2: 1})
+    a, b, c, d, e, f = window.parts
+    placement = {a: 0, b: 1, c: 1, d: 2, e: 2, f: 2}
+    links = {a: {b, c}, b: {a}, c: {a}, d: {e, f}}
+    loads = [1, 2, 3]
+    saved = u1_tiles.improve_halo(window, placement, loads, links)
+    assert saved == 3
+    assert placement[a] == placement[b] == placement[c]
+    assert max(loads) == 3 and sum(loads) == window.size
+
+
+def test_halo_swap_when_all_ranks_are_full() -> None:
+    window = u1.Window({0: 1, 1: 1}, {1: 1, 2: 1})
+    a, b, c, d, e, f = window.parts
+    placement = {a: 0, b: 0, c: 1, d: 0, e: 1, f: 1}
+    loads = [3, 3]
+    links = {k: set(group) - {k} for group in ((a, b, c), (d, e, f)) for k in group}
+    assert u1_tiles.improve_halo(window, placement, loads, links) == 6
+    assert loads == [3, 3]
+    assert (
+        placement[a]
+        == placement[b]
+        == placement[c]
+        != placement[d]
+        == placement[e]
+        == placement[f]
+    )
+
+
+def _check_panels(group: dist.ProcessGroup) -> None:
+    window = u1.Window({0: 72, 1: 80}, {1: 72, 2: 80})
+    for dtype in (torch.float64, torch.complex128):
+        x = torch.randn(
+            window.size,
+            device="cuda",
+            dtype=dtype,
+            generator=torch.Generator(device="cuda").manual_seed(13),
+        )
+        x = x / x.norm()
+        mesh = Mesh(group, x[0], "panels")
+        for reverse in (False, True):
+            with patch.object(u1_tiles, "_MIN_ELEMENTS", 1):
+                shard = Shard(mesh, window)
+            assert shard.tiled
+            vector = torch.cat([x[window.parts[k]] for k in shard.vector.parts])
+            counts: dict[str, int] = {}
+            a, b, bond, loss = shard.split(
+                vector, 129, 0.0, reverse, counts, driver="gram_eigh_fp64"
+            )
+            aa, bb, expected, discarded = window.split(x, 129, 0.0, reverse)
+            assert counts == {"u1_gram_eigh_fp64": 1}
+            assert bond == expected and loss == pytest.approx(discarded, abs=1e-10)
+            assert mesh.panel_charges == 1 + int(reverse)
+            torch.testing.assert_close(
+                mesh.sum(window.join(a, b)), window.join(aa, bb), atol=1e-10, rtol=1e-9
+            )
+        assert (
+            mesh.transfers["panel_gram_sent_bytes"]
+            + mesh.transfers["panel_gram_received_bytes"]
+            == 2 * 152**2 * x.element_size()
+        )
+        # Only the owner fails. Both ranks must fall back together.
+        with patch("torch.linalg.eigh", side_effect=torch.linalg.LinAlgError("forced")):
+            a, b, bond, loss = shard.split(
+                vector, 129, 0.0, True, {}, driver="gram_eigh_fp64"
+            )
+        assert mesh.panel_retries == 1
+        assert bond == expected and loss == pytest.approx(discarded, abs=1e-10)
+        torch.testing.assert_close(
+            mesh.sum(window.join(a, b)), window.join(aa, bb), atol=1e-10, rtol=1e-9
+        )
+
+
+def _check_jacobi_split(group: dist.ProcessGroup) -> None:
+    window = u1.Window({0: 71, 1: 80}, {1: 75, 2: 85})
+    for dtype in (torch.float64, torch.complex128):
+        x = torch.randn(
+            window.size,
+            device="cuda",
+            dtype=dtype,
+            generator=torch.Generator(device="cuda").manual_seed(54),
+        )
+        x = x / x.norm()
+        mesh = Mesh(group, x[0], "jacobi split")
+        for reverse in (False, True):
+            with patch.object(u1_tiles, "_MIN_ELEMENTS", 1):
+                shard = Shard(mesh, window)
+            assert shard.tiled
+            vector = torch.cat([x[window.parts[k]] for k in shard.vector.parts])
+            with patch.object(u1_jacobi, "_LOCAL_LIMIT", 128):
+                a, b, bond, loss = shard.split(
+                    vector, 129, 0.0, reverse, {}, driver="gram_eigh_fp64"
+                )
+            aa, bb, expected, discarded = window.split(x, 129, 0.0, reverse)
+            assert bond == expected and loss == pytest.approx(discarded, abs=1e-10)
+            assert mesh.jacobi_charges == 1 + int(reverse)
+            assert mesh.panel_charges == 0
+            torch.testing.assert_close(
+                mesh.sum(window.join(a, b)), window.join(aa, bb), atol=1e-10, rtol=1e-9
+            )
+        assert mesh.transfers["jacobi_sent_bytes"] > 0
+        assert mesh.jacobi_pivot <= 80
+
+
 def _cuda_split_worker(rank: int, url: str) -> None:
     torch.cuda.set_device(rank)
     dist.init_process_group(
@@ -327,6 +632,20 @@ def _cuda_split_worker(rank: int, url: str) -> None:
     try:
         group = dist.group.WORLD
         assert group is not None
+        _check_streaming(group, "cuda")
+        _check_tiled(group, "cuda")
+        _check_panels(group)
+        _check_jacobi_split(group)
+        from benchmarks.runners.tn.dmrg_u1_split import measure
+
+        mesh = Mesh(group, torch.empty((), dtype=torch.float64, device="cuda"), "audit")
+        with patch.object(u1_jacobi, "_LOCAL_LIMIT", 160):
+            audit = measure(mesh, 512)
+        assert audit["stage"] == "synthetic_center_split_only"
+        assert audit["distribution_semantics"] == "sharded_across_ranks"
+        assert not audit["scalability_claim_allowed"] and "energy" not in audit
+        assert audit["final_bond"] == 512 and audit["jacobi_charges"] == 3
+        assert audit["peak_window_elements"] == math.comb(20, 10)
         # The two ranks own different shapes, and reversing the sweep
         # exchanges the tall and wide projection cases.
         window = u1.Window({0: 135, 1: 145}, {1: 140, 2: 150})

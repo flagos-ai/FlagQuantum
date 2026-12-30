@@ -172,13 +172,35 @@ finally:
     dist.destroy_process_group()
 ```
 
-Each window assigns the largest middle-charge blocks first to the ranks
-holding the fewest elements. The action exchanges only source blocks needed
-for remote outputs. Lanczos reduces inner products, projections and norms.
-All ranks use one global singular-value budget. Each retained pair of
-site factors stays on the rank that performed its split. For the next
-join, ranks send each factor directly to the owner of the new middle
-charge. A missing physical transition contributes zero.
+Each window assigns whole middle charges to factorization ranks, placing
+the largest first on the least loaded rank. The Krylov basis normally uses
+the same layout. For windows with at least 2²⁴ elements and a maximum
+rank load above 125% of the mean, the solver also tries grouping each
+charge by the first or second physical bit. This cuts the charge matrix
+into block rows or block columns. It adopts a layout only if it lowers
+the largest vector length. A single physical block stays intact.
+
+For a tiled window the solver enumerates actual MPO transitions before
+binding the operator. It tries moving tiles closer to their readers, then
+allows swaps with tiles on a destination rank. A change must lower the
+sum of remote payloads per application without raising the maximum local
+vector length. Multiple paths reading one source on the same rank count
+once. The global `estimated_halo_avoided_bytes` accumulates that reduction
+over the actual operator calls, relative to the initial layout of each
+window. Read it on one rank. It does not include factorization transfers
+or predict the traffic of a separate run.
+
+Each rank requests the site factors and exterior matrices needed for its
+local outputs. A missing physical transition contributes zero. The action
+exchanges remote source blocks on each application. Lanczos reduces inner
+products, projections and norms. After the solve, only the optimized
+vector moves to the factorization ranks and any participating helpers. All ranks use one global
+singular-value budget. Each retained pair of site factors stays on the
+rank that performed its split.
+
+Splitting a charge can increase communication and change the assignment
+of random perturbations. Compare variance and energy across runs since
+identical seeds need not produce identical trajectories.
 
 For each new environment layer the ranks first enumerate allowed MPO
 transitions using charge labels and matrix shapes. Each output matrix
@@ -186,7 +208,23 @@ has one owner. That owner requests the source channels and site blocks
 it needs, then contracts its assigned matrices. The action uses the same
 approach to read only the boundary matrices required by local outputs.
 A block used by several paths on a remote rank travels once per exchange.
-Local reads reuse storage. The two scalar identity boundaries remain local.
+Device-local reads reuse storage. The two scalar identity boundaries remain local.
+
+For a large layer, ranks walk the same ordered list of transitions in
+batches. Each batch budgets 4 GiB across ranks for source, bra and ket
+inputs, counting repeated inputs before deduplication. One transition
+can exceed that budget. A block may travel again in a later batch.
+Multi-batch updates tile the first matrix product by rows (128 MiB
+target) and accumulate the second product into the owned output.
+The layer outputs, a single transition and backend workspaces must
+still fit on the device.
+
+On CUDA, a completed boundary layer larger than 8 GiB globally moves
+to host memory, retaining its distributed ownership. Reads stage only
+the requested blocks back to the device. Allow enough host RAM for
+the sum of these cached layers. This trades additional copies for
+lower GPU residency. Binding the two-site action and exchanging
+Krylov vectors still require separate GPU buffers.
 
 After the last sweep, the solver releases the environment caches. It
 contracts the shifted Hamiltonian and MPS inward from both ends. Each
@@ -210,15 +248,31 @@ done
 
 Compare the slowest rank and maximum `peak_allocated_bytes` across rank
 files. The CUDA allocator measures live PyTorch allocations and excludes
-external NCCL allocations. For sharded results, `rank_ownership` and
-`peak_window_elements_by_rank` describe the largest global window.
-`memory.peak_local_vector_bytes` covers one vector at the local maximum.
+external NCCL allocations. For the largest global window, `rank_ownership`
+maps each middle charge to its factorization rank. Each row of
+`krylov_ownership` lists incoming charge, first bit, second bit and Krylov
+rank, in that order. The middle charge equals incoming charge plus first
+bit. The entries of `peak_window_elements_by_rank` count Krylov elements
+at that window. The field `tiled_windows` counts updates that changed the
+layout across all sweeps.
+
+The independent maxima `memory.peak_local_vector_bytes` and
+`memory.peak_local_factor_input_bytes` cover one local Krylov vector and
+the local input to factorization respectively. A rank participating in a
+two-rank projection counts its own panel plus any ordinary charge blocks.
+The field `memory.peak_local_whole_charge_bytes` describes the input size
+if every charge stayed on its original factorization rank. These maxima
+may occur at different windows. They exclude communication and
+decomposition workspaces.
 For each of `mps` and `environment`, compare three byte counts under
 `memory` during the sweeps. For example, `peak_global_mps_bytes` measures
 the largest logical MPS. Summing `local_mps_bytes_at_global_peak` across
 ranks recovers that total. The independent `peak_local_mps_bytes` maxima
 can occur at different windows. These counts exclude staging buffers,
 scalar boundaries, caller inputs and the final result.
+Environment counts include cached host tensors. The separate
+`peak_local_host_environment_bytes` reports each rank's maximum
+offloaded cache size at the sampled sweep boundaries.
 
 ### Choose precision and factorization for a sharded sweep
 
@@ -233,13 +287,88 @@ precision changes the random perturbations.
 On CUDA, `svd_driver="gram_eigh_fp64"` uses a projected split for distributed
 charge blocks with both dimensions between 128 and 24576 inclusive.
 The tall case uses an additional QR to construct an orthonormal basis.
-Each owner computes projected row norms. Ranks apply one global truncation
+Ranks compute projected row norms and apply one global truncation
 budget before gathering retained columns and rows from the local factors.
-Other shapes and numerical eigensolver failures use the standard SVD.
+For these sizes a numerical failure on the owner falls back to standard
+SVD. Oversized charges have a separate distributed path described below.
 Zero-cutoff splits that fit without truncation still use the exact path.
 Gram matrices square the condition number, so very small singular directions
 can change. Check variance and neighboring bond sizes against the default.
 The `auto` policy remains limited to single-device solves.
+
+For a tiled CUDA window requiring truncation, the explicit Gram driver
+can divide a wide or square matrix into two column panels. Both physical
+columns must exist in the sweep direction. The largest eligible charges
+choose partners first. Each rank participates in at most one pair per
+update. The owner keeps the first panel and a helper with a light
+whole-charge workload receives the second. Both form partial Gram matrices.
+The owner sums them, computes the eigenbasis and sends it to the helper.
+Each rank projects its own panel. Summing squared row norms gives the
+weights for the same global budget as the other charges. Only retained
+rows of the helper projection return to the owner.
+
+The global field `panel_charges` counts successful two-rank charge
+projections across all updates. If a panel eigensolve raises a numerical
+linear algebra error, all ranks retry that update using the original
+whole-charge dispatch. The field `panel_retries` counts these updates.
+An allocation failure does not trigger a numerical fallback. In this
+two-panel path the Gram matrix and eigensolver workspace still have to
+fit on the owner.
+
+### Distributed Jacobi for oversized charges
+
+For a CUDA process group of size P, the explicit Gram driver switches to
+block Jacobi if a charge needs truncation, its larger dimension exceeds
+24576 and its smaller dimension is at least max(128, 2P). This dispatch
+is independent of Krylov tiling. Smaller ineligible blocks use standard
+SVD. Exact splits and the default driver are unchanged.
+
+Ranks divide the oriented charge matrix A into 2P row stripes. Each rank
+holds two stripes of the projected matrix and the corresponding rows of
+the accumulated basis adjoint. A local eigensolve diagonalizes the Gram
+matrix of a stripe pair. The rank applies the same unitary rotation to
+both arrays and sends the stripes to their next partners. Each pass
+covers every unordered pair once in 2P − 1 rounds. For 48620 rows on
+eight ranks a pivot has at most 6078 rows.
+
+The initial pass rotates every pair. Later passes skip a pair when the
+Frobenius norm of the off-diagonal part of its Gram matrix is at most
+1e-13 times the squared Frobenius norm of A divided by 2P. Convergence
+requires a complete pass without rotations. Near convergence, ranks can
+freeze rotations for one pass and measure the global off-diagonal norm.
+Every cross block is counted once in each orientation and each internal
+stripe once. This allows a pair to exceed its local share if the total
+norm stays within 1e-13 times the squared Frobenius norm of A. A failed
+check resumes ordinary passes. The global field
+`max_jacobi_relative_offdiagonal` records the maximum accepted relative
+bound across charges, or zero when unused. A failed pivot eigensolve
+or lack of convergence after 24 passes raises an error across the group.
+This avoids rebuilding an oversized Gram matrix on one device.
+
+All ranks sort the projected row norms. The charge owner contributes
+the resulting spectrum once to the existing global truncation. Retained
+rows stream to that owner one stripe at a time. The owner must still fit
+the retained factors. Check `jacobi_charges` and `jacobi_sweeps` for
+global counts of distributed charge decompositions and total Jacobi
+passes. These passes are internal to the split. The per-rank value
+`peak_local_jacobi_pivot` reports the largest pair dimension. Take the
+maximum across ranks. Factor input bytes include the local stripes and
+exclude the accumulated basis, pivot workspace and exchange buffers.
+
+To check a full synthetic central split with a known spectrum, use
+
+```bash
+PYTORCH_ALLOC_CONF=expandable_segments:True torchrun --standalone --nproc-per-node=8 \
+  -m benchmarks.runners.tn.dmrg_u1_split --bond 131072 --output /tmp/dmrg-split
+```
+
+The runner builds dense matrices from orthogonal sine transforms, prescribed
+singular values and rotations coupling the two halves of each charge. It
+checks the retained charge ranks, discarded weight and four random probe
+vectors per retained charge against the analytic truncation. Timing covers
+the split alone. The `synthetic_center_split_only` record includes neither a
+Hamiltonian solve nor a ground energy. A full sweep also needs room for
+Krylov vectors, exterior matrices, halo transfers and the returned state.
 
 Use identical problem sizes and iteration limits when comparing modes.
 
@@ -255,8 +384,10 @@ torchrun --standalone --nproc-per-node=2 -m benchmarks.runners.tn.dmrg_u1_sharde
 The real benchmark represents the same initial state with read-only
 overlapping views of short impulse vectors. Alternating the reversed bond
 index cancels each permutation with its neighbor. This saves memory for the
-caller-owned initial state only. The solver validates the input and copies
-its blocks before updates. The returned state still occupies its full size.
+caller-owned initial state only. Each rank validates the input. During
+distribution, rank zero sends the original blocks and each destination
+copies only its local blocks before updates. This also applies to blocks
+kept on rank zero. The solver never mutates caller tensors. The returned state still occupies its full size.
 
 ### Interpret distributed communication
 
@@ -272,6 +403,14 @@ overhead and any internal copies made by the transport.
 | `advance_env`, `advance_site` | Boundary matrices and MPS factors needed to extend a stack |
 | `action` | Exterior matrices used by the local operator |
 | `halo` | Remote Krylov blocks exchanged on each operator application |
+| `regroup` | Optimized Krylov blocks sent back to the factorization ranks |
+| `jacobi_input` | Krylov tiles redistributed to initial row stripes |
+| `jacobi` | Projected rows and accumulated basis rows exchanged between rounds |
+| `jacobi_factor` | Selected rows streamed back to charge owners |
+| `panel_input` | Krylov blocks routed into oriented column panels |
+| `panel_gram` | Partial Gram matrices sent to owners |
+| `panel_basis` | Eigenbases returned to helpers |
+| `panel_factor` | Retained projection rows returned to owners |
 | `measure` | Reconstructed boundaries for energy measurements |
 | `residual` | Residual propagation and charge-resolved QR |
 | `restore` | Complete sites for measurements and the returned state |
@@ -289,6 +428,15 @@ and inspect the measured bond dimensions, convergence and variance.
 ```bash
 torchrun --standalone --nproc-per-node=4 -m benchmarks.runners.tn.dmrg_u1_sharded \
   --bond 32768 --krylov-dim 4 --iterations 24 --sweeps 5 --output /tmp/dmrg-four
+```
+
+To inspect large-window placement, run the following on eight GPUs and
+compare the two local byte counts, the halo traffic and the regroup traffic.
+
+```bash
+torchrun --standalone --nproc-per-node=8 -m benchmarks.runners.tn.dmrg_u1_sharded \
+  --bond 8192 --krylov-dim 4 --precision float64 --svd-driver gram_eigh_fp64 \
+  --output /tmp/dmrg-eight
 ```
 
 A narrow sector can leave ranks empty. Warm-start validation and the final
