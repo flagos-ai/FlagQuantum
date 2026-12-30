@@ -287,16 +287,20 @@ def test_controlled_product_matches_dense_tile(bridge: bool, mask: int | None) -
         )
 
     factors = tuple(
-        matrix(4)
-        if bridge and i < 4 and mask is None
-        else torch.block_diag(matrix(2), matrix(2))
+        (
+            matrix(4)
+            if bridge and i < 4 and mask is None
+            else torch.block_diag(matrix(2), matrix(2))
+        )
         for i in range(6 if bridge else 4)
     )
     if mask is not None:
         factors = tuple(
-            m.view(2, 2, 2, 2).permute(1, 0, 3, 2).reshape(4, 4).contiguous()
-            if mask & (1 << i)
-            else m
+            (
+                m.view(2, 2, 2, 2).permute(1, 0, 3, 2).reshape(4, 4).contiguous()
+                if mask & (1 << i)
+                else m
+            )
             for i, m in enumerate(factors)
         )
     expected = state.clone()
