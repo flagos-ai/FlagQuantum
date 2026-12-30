@@ -114,13 +114,15 @@ def _center_projection_policy(
     # Only the center can truncate. At that point each outer site
     # presents its complete physical basis toward the central pair.
     half = cap.bit_length()
-    if tuple(map(len, ownership)) != (half, half) or any(
-        left != i % (2 * half - 1) for i, (_, left) in enumerate(cuts)
-    ):
+    if tuple(map(len, ownership)) != (half, half):
         return False, False
     parity = names <= {"rz", "rxx", "ryy", "rzz"}
     # Small NCCL exchanges can cost more than the saved solver work.
     sectors = parity and (cap >= 256 or backend == "gloo")
+    if any(left != i % (2 * half - 1) for i, (_, left) in enumerate(cuts)):
+        # Preserve the existing dense policy for non-parity reverse sweeps.
+        if not sectors or not _full_rotation_sweeps(cuts, 2 * half):
+            return False, False
     return cap <= 512 or sectors or backend == "nccl", sectors
 
 

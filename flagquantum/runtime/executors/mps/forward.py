@@ -321,9 +321,13 @@ def execute_torch_distributed_mps_forward(
             if automatic and not ordered_sweep and global_error_budget is None
             else None
         )
-        stationary = brickwork or (
-            full_sweeps and max_bond is not None and max_bond <= 32
-        )
+        square_gauges = sectors = False
+        if full_sweeps and default_policy:
+            square_gauges, sectors = _center_projection_policy(
+                rotation_bonds, ownership, max_bond, names, backend
+            )
+        small_sweep = full_sweeps and max_bond is not None and max_bond <= 32
+        stationary = sectors or brickwork or small_sweep
         if plan_rebalances and not stationary and not shard_order:
             product_splits, planned_rebalance, migration_batches = _ordered_plan(
                 ir.instructions,
@@ -345,11 +349,6 @@ def execute_torch_distributed_mps_forward(
         local_tensors = _zero_product_sites(
             ownership[rank], bsz, resolved_dtype, resolved_device
         )
-        square_gauges = sectors = False
-        if full_sweeps and default_policy:
-            square_gauges, sectors = _center_projection_policy(
-                rotation_bonds, ownership, max_bond, names, backend
-            )
         default_capped = (
             not exact_plan
             and rebalance_threshold == 1.5
@@ -555,7 +554,7 @@ def execute_torch_distributed_mps_forward(
             and capped_transport is not None
         )
         advance_from = planned_rebalance[0] if planned_rebalance else 0
-        pipeline = full_sweeps or (brickwork and advance_layers)
+        pipeline = full_sweeps or (brickwork and advance_layers and backend == "nccl")
         product_stop = 0
         rotation_stop = 0
         packed_rotations = False
