@@ -656,7 +656,7 @@ def plan_model(
         and not config.shard_hierarchy
         and config.compression is None
         and checkpoint is None
-        and not config.cuda_graph
+        and (not config.cuda_graph or (fermionic and isinstance(config.max_tier, int)))
         and not isinstance(model.hamiltonian, (DrivenHamiltonian, TimeDependent))
         and method in (None, "runge-kutta")
         and solve_tolerance is None
@@ -667,6 +667,7 @@ def plan_model(
         auto_group = bool(
             context
             and context.initialized
+            and (not config.cuda_graph or context.backend == "nccl")
             and context.world_size > 1
             and config.store_hierarchy in (None, "none")
         )
@@ -863,6 +864,8 @@ def plan_model(
                     low_b,
                     low_f,
                     int(fixed),
+                    int(cuda_graph),
+                    int(grad),
                     block_bytes,
                     rho.element_size(),
                     len(grid),
@@ -1034,38 +1037,15 @@ def place_candidate(
     plan: DQMEPlan, problem: Problem, ctx: TorchDistributedContext
 ) -> DQMEPlan:
     """Plan a fresh factorized solve at this candidate's actual mode count and tier."""
-    from .sharded import choose_workers, prepare, scope, select_distribution
+    from .sharded import choose_workers, prepare, scope, select_candidate
 
     if scope() is not ctx:
         raise CapabilityError(
             "execute automatic DQME in its original distributed scope"
         )
-    modes = sum(problem.mode_counts)
-    blocks = problem.auxiliary_count
-    edges = problem.edge_count
-    block_bytes = problem.initial.numel() * problem.initial.element_size()
-    dense = direct_storage(
-        blocks,
-        edges,
-        problem.initial.element_size(),
-        block_bytes,
-        1,
-        bool(problem.fermionic),
-    )
     budget = plan.memory_limit_bytes
-    use_shard, reason, estimate = select_distribution(
-        modes=modes,
-        tier=problem.max_tier,
-        blocks=blocks,
-        edges=edges,
-        block_bytes=block_bytes,
-        ranks=ctx.world_size,
-        cuda=problem.initial.is_cuda,
-        dense_bytes=dense,
-        graded=bool(problem.fermionic),
-        budget=budget,
-    )
-    estimate["dense_bytes"] = dense
+    use_shard, reason, estimate = select_candidate(plan, problem, ctx)
+    dense = estimate["dense_bytes"]
     problem = replace(problem, compression=None)
     shard = None
     if use_shard:
@@ -1074,7 +1054,9 @@ def place_candidate(
         estimate["active_ranks"] = workers
         if workers < ctx.world_size:
             reason = "limited_shard_width"
-        shard = prepare(problem, budget, False, plan.tier_search, workers=workers)
+        shard = prepare(
+            problem, budget, False, plan.tier_search, workers=workers, estimate=estimate
+        )
     elif (
         budget is not None
         and not problem.fermionic

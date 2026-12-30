@@ -262,6 +262,43 @@ whether the current rank owns blocks. `selection_reason` is
 `"limited_shard_width"` when the planner narrows the group. Tier searches
 record the width of each trial in `result.convergence.history[i].active_ranks`.
 
+### Automatic placement of two-level fermionic systems
+
+Fixed-tier fermionic and mixed reservoirs support collective planning with
+CUDA Graphs on NCCL. All ranks must supply the same model and options.
+
+```python
+with fq.distributed(device="cuda", backend="nccl"):
+    plan = fq.plan(
+        system,
+        solver=fq.dynamics.DQME(max_tier=6, cuda_graph=True),
+        initial_state={dot: 0},
+        times=times,
+        options=fq.ExecutionOptions(method="auto"),
+    )
+    info = plan.to_dict()
+    result = fq.run(plan)
+```
+
+For single-node inference without an explicit memory limit, the planner
+checks that all ranks can use the two-level Triton projection. It requires
+more work to amortize eager communication or a two-rank split than a wider
+graph replay. This heuristic targets repeated execution and does not time
+the user's model. A replicated plan runs the full trajectory on every rank.
+Use an ordinary single-device run to avoid allocating the other devices.
+
+For four or more workers, the planner can place the first boundary at a
+complete zero-occupation prefix. This reserves room for the vacuum rank's
+remote inputs and leaves at least 70% of its equal share of owned rows.
+The policy targets peak load and can increase aggregate transfer volume.
+Explicit sharding retains equal-sized partitions (up to one row).
+
+Inspect `distribution_estimate` for `minimum_work_blocks`,
+`two_level_projection` and `cuda_graph`. Automatic shards also report
+`peak_send_bytes_per_stage`, `peak_receive_bytes_per_stage`,
+`peak_rows_with_halo` and `peak_local_links`. These are separate maxima
+over ranks after partitioning, so they need not occur on the same rank.
+
 ## Fermionic reservoirs in the direct hierarchy
 
 Extend the DQME proposal with one Core record,

@@ -206,3 +206,42 @@ def test_auto_width_uses_gradient_cost_traffic_and_scope(monkeypatch):
     ctx.node_count = 1
     monkeypatch.setattr(sharded, "_new_group_admissible", lambda: False)
     assert choose(p) == 8
+
+
+@pytest.mark.parametrize(
+    "ranks,blocks,graph,expected",
+    [
+        (2, 110056, True, False),
+        (2, 216860, True, True),
+        (4, 110056, True, True),
+        (8, 110056, True, True),
+        (8, 110056, False, False),
+        (8, 216860, False, True),
+        (8, 300000, False, True),
+    ],
+)
+def test_projected_distribution_crossover(ranks, blocks, graph, expected):
+    from flagquantum.runtime.evolution.sharded import select_distribution
+
+    def decide(budget=None, projected=True):
+        return select_distribution(
+            modes=22,
+            tier=6,
+            blocks=blocks,
+            edges=5 * blocks,
+            block_bytes=64,
+            ranks=ranks,
+            cuda=True,
+            dense_bytes=10**8,
+            budget=budget,
+            graded=True,
+            projected=projected,
+            cuda_graph=graph,
+        )
+
+    use, reason, estimate = decide()
+    assert use is expected
+    assert reason == ("large_hierarchy" if expected else "small_hierarchy")
+    assert estimate["cuda_graph"] == int(graph)
+    assert decide(10**7)[:2] == (True, "local_storage_exceeds_budget")
+    assert decide(projected=False)[0]

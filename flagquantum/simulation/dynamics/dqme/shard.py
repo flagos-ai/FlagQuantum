@@ -174,25 +174,51 @@ def _graded_neighbors(rows: torch.Tensor, p: Problem) -> Iterator[
 # Reuse only structural CPU data while at least one plan owns the partition.
 # Never keep device buffers, model inputs or process groups alive here.
 _partitions: WeakValueDictionary[
-    tuple[tuple[int, ...], tuple[bool, ...], int, int, int], Partition
+    tuple[tuple[int, ...], tuple[bool, ...], int, int, int, bool], Partition
 ] = WeakValueDictionary()
 
 
-def shared_partition(p: Problem, rank: int, world: int) -> Partition:
-    key = p.mode_counts, p.fermionic, p.max_tier, rank, world
+def shared_partition(
+    p: Problem, rank: int, world: int, *, align: bool = False
+) -> Partition:
+    key = p.mode_counts, p.fermionic, p.max_tier, rank, world, align
     result = _partitions.get(key)
     if result is None:
-        result = partition(p, rank, world)
+        result = partition(p, rank, world, align=align)
         _partitions[key] = result
     return result
 
 
-def partition(p: Problem, rank: int, world: int) -> Partition:
+def _bounds(p: Problem, world: int, align: bool) -> list[int]:
+    """Leave the high-degree vacuum prefix room for its larger halo."""
+    n = p.auxiliary_count
+    if align and p.fermionic and world >= 4:
+        f = p.fermion_modes
+        b = sum(p.mode_counts) - f
+        for odd, count in zip(p.fermionic, p.mode_counts, strict=True):
+            for _ in range(count):
+                f -= int(odd)
+                b -= int(not odd)
+                first = block_count(b, f, p.max_tier)
+                if first * world <= n:
+                    # Keep the other ranks within 10% of an equal share.
+                    if 10 * first * world >= 7 * n:
+                        return [0] + [
+                            first + (n - first) * i // (world - 1) for i in range(world)
+                        ]
+                    break
+            else:
+                continue
+            break
+    return [(i * n + world - 1) // world for i in range(world + 1)]
+
+
+def partition(p: Problem, rank: int, world: int, *, align: bool = False) -> Partition:
     """Build local edges and deduplicated peer lists from owned rows only."""
     n = p.auxiliary_count
     if n < world:
         raise ValueError("each rank must own at least one hierarchy block")
-    bounds = [(i * n + world - 1) // world for i in range(world + 1)]
+    bounds = _bounds(p, world, align)
     start, stop = bounds[rank : rank + 2]
     rows = torch.arange(start, stop, device="cpu")
     owners = [i for i, size in enumerate(p.mode_counts) for _ in range(size)]

@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 from collections.abc import Callable
 from dataclasses import dataclass, replace
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 import torch
 import torch.distributed as dist
@@ -23,7 +23,11 @@ from flagquantum.simulation.dynamics.integrators.adaptive import RK4Interval
 
 from ..distributed.context import TorchDistributedContext, _prefix_group
 from ..distributed.scope_state import _new_group_admissible, active_distributed_context
+from .prepared import direct_storage
 from .tiers import TierSearch, has_live_inputs
+
+if TYPE_CHECKING:
+    from .dqme import DQMEPlan
 
 
 def scope() -> TorchDistributedContext:
@@ -75,6 +79,44 @@ def _traffic(
     return halo, saved
 
 
+def select_candidate(
+    plan: DQMEPlan, p: Problem, ctx: TorchDistributedContext
+) -> tuple[bool, str, dict[str, int]]:
+    """Agree on kernel availability before selecting a collective path."""
+    blocks, edges = p.auxiliary_count, p.edge_count
+    scalar = p.initial.element_size()
+    size = p.initial.numel() * scalar
+    dense = direct_storage(blocks, edges, scalar, size, 1, bool(p.fermionic))
+    projected = False
+    if (
+        p.fermionic
+        and ctx.backend == "nccl"
+        and ctx.node_count == 1
+        and plan.tier_search is None
+        and plan.memory_limit_bytes is None
+    ):
+        eligible = p.initial.shape == (2, 2) and plan.local_kernel == "triton_csr"
+        flag = torch.tensor(int(eligible), device=ctx.device)
+        dist.all_reduce(flag, op=dist.ReduceOp.MIN, group=ctx.process_group)
+        projected = bool(flag.item())
+    use, reason, estimate = select_distribution(
+        modes=sum(p.mode_counts),
+        tier=p.max_tier,
+        blocks=blocks,
+        edges=edges,
+        block_bytes=size,
+        ranks=ctx.world_size,
+        cuda=p.initial.is_cuda,
+        dense_bytes=dense,
+        graded=bool(p.fermionic),
+        budget=plan.memory_limit_bytes,
+        projected=projected,
+        cuda_graph=plan.cuda_graph,
+    )
+    estimate["dense_bytes"] = dense
+    return use, reason, estimate
+
+
 def select_distribution(
     *,
     modes: int,
@@ -87,13 +129,22 @@ def select_distribution(
     dense_bytes: int,
     budget: int | None,
     graded: bool = False,
+    projected: bool = False,
+    cuda_graph: bool = False,
 ) -> tuple[bool, str, dict[str, int]]:
     """Compare per-stage work and halo bounds without constructing a partition."""
     halo, saved = _traffic(modes, tier, blocks, edges, block_bytes, ranks, graded)
     # H800 fixed RK4 crossover was marginal at 27,132 blocks and clear
     # at 77,520. Avoid splitting below one CSR tile per CUDA rank.
     floor = max(32768, 1024 * ranks) if cuda else 1024
+    # A projected two-level block is much cheaper than a generic dense map.
+    # Eager launches have a higher crossover. Two peers save at most half
+    # the local work even with graph replay.
+    if projected:
+        floor = max(floor, 96 * 1024 if cuda_graph and ranks >= 4 else 192 * 1024)
     info = dict(
+        two_level_projection=int(projected),
+        cuda_graph=int(cuda_graph),
         ranks=ranks,
         modes=modes,
         tier=tier,
@@ -142,6 +193,8 @@ def choose_workers(
     # gradient reductions require more work per rank to amortize launch cost.
     training = p.require_gradients or has_live_inputs(p)
     target = 24576 if training else 16384
+    if estimate.get("two_level_projection") and estimate["cuda_graph"]:
+        target = 12288
     work = blocks * min(4, max(1, size // 64))
     estimate.update(target_work_per_worker=target, gradient_exchange=int(training))
     width = ranks
@@ -284,6 +337,7 @@ def prepare(
     policy: TierSearch | None = None,
     *,
     workers: int | None = None,
+    estimate: dict[str, int] | None = None,
 ) -> Shard:
     ctx = scope()
     block_bytes = p.initial.numel() * p.initial.element_size()
@@ -302,7 +356,8 @@ def prepare(
             p.workspace.partition = shared_partition(p, ctx.rank, width)
         local = p.workspace.partition
     else:
-        local = shared_partition(p, ctx.rank, width)
+        align = bool(estimate and estimate.get("two_level_projection") and width >= 4)
+        local = shared_partition(p, ctx.rank, width, align=align)
     live = has_live_inputs(p)
     intervals = len(p.times) - 1
     boundary = local.size * block_bytes
@@ -344,10 +399,39 @@ def prepare(
     mode = 2 if checkpointing == "auto" else int(checkpointing)
     mode += 3 * int(policy is not None)
     request = torch.tensor(
-        [count, mode, -mode, width, -width], device=ctx.device, dtype=torch.int64
+        [
+            count,
+            mode,
+            -mode,
+            width,
+            -width,
+            sum(local.outgoing),
+            sum(local.incoming),
+            local.domain.total,
+            edges,
+        ],
+        device=ctx.device,
+        dtype=torch.int64,
     )
     dist.all_reduce(request, op=dist.ReduceOp.MAX, group=ctx.process_group)
-    count, high, negative_low, largest, negative_smallest = request.tolist()
+    (
+        count,
+        high,
+        negative_low,
+        largest,
+        negative_smallest,
+        sent,
+        received,
+        rows,
+        links,
+    ) = request.tolist()
+    if estimate is not None:
+        estimate.update(
+            peak_send_bytes_per_stage=sent * block_bytes,
+            peak_receive_bytes_per_stage=received * block_bytes,
+            peak_rows_with_halo=rows,
+            peak_local_links=links,
+        )
     if largest != -negative_smallest:
         raise ValueError("all ranks must use identical DQME worker counts")
     if high != -negative_low:

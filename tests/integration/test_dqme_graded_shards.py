@@ -17,7 +17,8 @@ d = fq.dynamics
     "world,tier,mixed",
     [(3, 1, False), (5, 3, False), (8, 6, False), (3, 2, True), (7, 4, True)],
 )
-def test_prefix_matches_tier_generator(world, tier, mixed):
+@pytest.mark.parametrize("align", [False, True])
+def test_prefix_matches_tier_generator(world, tier, mixed, align):
     a, b = fq.Register(1, name="a"), fq.Register(1, name="b")
     lead = d.LorentzianBath(
         coupling=0.4, bandwidth=1.1, temperature=0.7, center=0.3
@@ -59,7 +60,7 @@ def test_prefix_matches_tier_generator(world, tier, mixed):
     states = torch.randn((len(nodes), 2, 4, 4), dtype=torch.complex128)
     expected = p.generator()(states)[order]
     inputs = states[order]
-    parts = [partition(p, i, world) for i in range(world)]
+    parts = [partition(p, i, world, align=align) for i in range(world)]
     directed = 0
     for rank, part in enumerate(parts):
         rows = []
@@ -105,3 +106,30 @@ def test_pade_order_changes_two_modes_for_each_lead():
     # At order two each Lorentzian has six modes and a Drude bath has three.
     policy = AccuracyPolicy(1e-5, (), (0, 1), 5)
     assert mode_limits((6, 3, 2), (True, False, True), policy) == (2, 6, 6, 14)
+
+
+def test_aligned_vacuum_prefix_keeps_partition_cache_separate():
+    from flagquantum.simulation.dynamics.dqme.shard import shared_partition
+
+    dot = fq.Register(1, name="dot")
+    bath = d.FermionicBath(
+        eta_plus=[0.2] * 5,
+        eta_minus=[0.1] * 5,
+        gamma_plus=list(range(1, 6)),
+        gamma_minus=list(range(1, 6)),
+    )
+    model = d.OpenQuantumSystem(
+        registers=[dot],
+        hamiltonian=fq.fermion.number(dot),
+        coupling=fq.fermion.annihilate(dot),
+        bath=bath,
+    )
+    p = fq.plan(
+        model, solver=d.DQME(max_tier=3), initial_state={dot: 0}, times=[0.0, 0.1]
+    ).problem
+    equal = shared_partition(p, 0, 4)
+    aligned = shared_partition(p, 0, 4, align=True)
+    assert aligned is shared_partition(p, 0, 4, align=True)
+    assert aligned is not equal
+    assert aligned.size == 42 < equal.size
+    assert aligned.domain.total < equal.domain.total
