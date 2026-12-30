@@ -184,6 +184,7 @@ class _TruncationSweep:
         self.projecting = False
         self.bidirectional = False
         self.segment: int | None = None
+        self.crossed = False
         self.previous: int | None = None
         self.weights_left = False
         self.intervals: dict[int, tuple[int, int]] = {}
@@ -281,6 +282,29 @@ class _TruncationSweep:
                         if self.bidirectional
                         else 0
                     )
+                if (
+                    self.bidirectional
+                    and len(state.ownership) == 2
+                    and self.cap in ALIGNMENT_LIMIT
+                ):
+                    cut = state.ownership[1][0]
+                    lo, hi = (
+                        (self.first, left)
+                        if step is _left_step
+                        else (right + 1, self.last + 1)
+                    )
+                    if lo <= cut - 6 and hi >= cut + 6:
+                        if (
+                            self.crossed
+                            and _pipeline_enabled(state)
+                            and all(
+                                b == self.cap for b in self.bonds[cut - 6 : cut + 7]
+                            )
+                        ):
+                            wires = self._pipeline(
+                                state, wires, cut, step is _right_step
+                            )
+                        self.crossed = True
                 for wire, ready, _ in _local_steps(
                     state,
                     wires,
@@ -313,6 +337,86 @@ class _TruncationSweep:
             elif self.first >= left:
                 self.first = right
             self.last = max(self.last, right)
+
+    def _pipeline(
+        self, state: RankOwnedMPSState, wires: range, cut: int, right: bool
+    ) -> range:
+        local = state.local_tensors
+        peer = 1 - state.rank
+        sending = state.rank == int(right)
+        step = _right_step if right else _left_step
+        width = self.cap
+        count = 0
+        candidates = wires[::-1] if sending else wires[1:]
+        for wire in candidates[: ALIGNMENT_LIMIT[width]]:
+            if local[wire].shape != (1, width, 2, width):
+                break
+            count += 1
+        assert count >= 6
+        if sending:
+            for wire, ready, _ in _local_steps(
+                state, wires[:-count], right=right, grouped=True, segment=width
+            ):
+                step(
+                    state,
+                    wire,
+                    transport=self.transport,
+                    ready=ready,
+                    normalize_phase=False,
+                )
+            run = wires[-count:]
+
+            def send(value: torch.Tensor) -> None:
+                self.transport.send(value.unsqueeze(-1), dst=peer)
+
+            result = try_alignment_segment(
+                [local[w] for w in run], right=right, preview=send
+            )
+            self.messages += 1
+            self.bytes += width * width * local[run[0]].element_size()
+            if result is None:
+                return run
+            local.update(zip(run, result.sites, strict=True))
+            send(result.transfer)
+            self.messages += 1
+            self.bytes += tensor_nbytes(result.transfer)
+            return wires[:0]
+        run = wires[1 : count + 1]
+        sites = [local[w] for w in run]
+
+        def receive() -> torch.Tensor:
+            return self.transport.receive(src=peer, reference=sites[0]).squeeze(-1)
+
+        def absorb(value: torch.Tensor) -> torch.Tensor:
+            site = local[run[0]]
+            return (
+                absorb_right_canonical_transfer(site, value)
+                if right
+                else absorb_left_canonical_transfer(value, site)
+            )
+
+        tentative = receive()
+        sites[0] = absorb(tentative)
+        result = try_alignment_segment(sites, right=right)
+        actual = receive()
+        self.messages += 2
+        self.bytes += 2 * tensor_nbytes(actual)
+        if result is None or not torch.equal(tentative, actual):
+            local[run[0]] = absorb(actual)
+            return wires[1:]
+        local.update(zip(run, result.sites, strict=True))
+        step(
+            state,
+            run[-1],
+            transport=self.transport,
+            ready=(result.sites[-1], result.transfer),
+            normalize_phase=False,
+        )
+        return wires[count + 1 :]
+
+
+def _pipeline_enabled(state: RankOwnedMPSState) -> bool:
+    return _reference(state).dtype == torch.complex64
 
 
 def _local_steps(

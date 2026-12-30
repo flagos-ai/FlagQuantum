@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import os
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import NamedTuple
 
 import torch
@@ -32,7 +32,12 @@ class _ChainOutputs(NamedTuple):
     transfer: torch.Tensor
 
 
-def _prefix_chain(sites: Sequence[torch.Tensor], *, right: bool) -> _ChainOutputs:
+def _prefix_chain(
+    sites: Sequence[torch.Tensor],
+    *,
+    right: bool,
+    preview: Callable[[torch.Tensor], None] | None = None,
+) -> _ChainOutputs:
     """Factor equal square sites with one batched Cholesky and solve.
 
     The incoming transfer of each site is represented by its Gram matrix.
@@ -48,7 +53,7 @@ def _prefix_chain(sites: Sequence[torch.Tensor], *, right: bool) -> _ChainOutput
     del batch
     count, bond, physical, _ = stored_sites.shape
     checked, solved_stored, upper_stored = _solve_segment(
-        stored_sites.to(torch.complex128)
+        stored_sites.to(torch.complex128), right, preview
     )
     stored_flat = stored_sites.reshape(count, bond, physical * bond)
     stored_absorbed = torch.matmul(upper_stored[:-1], stored_flat[1:])
@@ -80,6 +85,8 @@ def _prefix_chain(sites: Sequence[torch.Tensor], *, right: bool) -> _ChainOutput
 
 def _solve_segment(
     source: torch.Tensor,
+    right: bool,
+    preview: Callable[[torch.Tensor], None] | None,
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
     """Release double precision intermediates before checking rounded outputs."""
     count, bond, physical, right_bond = source.shape
@@ -109,6 +116,9 @@ def _solve_segment(
     factorized = finite_metric & (info == 0).all()
     upper = torch.where(factorized, factors, eye)
 
+    if preview is not None:
+        outgoing = upper[-1:].to(torch.complex64)
+        preview(outgoing.mT if right else outgoing)
     del stacked_grams, factors
     flat_source = site_rows.reshape(count, bond, physical * bond)
     absorbed = torch.matmul(upper[:-1], flat_source[1:])
@@ -177,7 +187,10 @@ def alignment_width(site: torch.Tensor, cap: int) -> int:
 
 
 def try_alignment_segment(
-    sites: Sequence[torch.Tensor], *, right: bool
+    sites: Sequence[torch.Tensor],
+    *,
+    right: bool,
+    preview: Callable[[torch.Tensor], None] | None = None,
 ) -> ChainFactorization | None:
     """Validate the whole run before committing any site or boundary transfer."""
     if not sites:
@@ -193,13 +206,16 @@ def try_alignment_segment(
         for site in sites
     ):
         return None
-    return _factor_chain(sites, right=right)
+    return _factor_chain(sites, right=right, preview=preview)
 
 
 def _factor_chain(
-    sites: Sequence[torch.Tensor], *, right: bool
+    sites: Sequence[torch.Tensor],
+    *,
+    right: bool,
+    preview: Callable[[torch.Tensor], None] | None = None,
 ) -> ChainFactorization | None:
-    outputs = _prefix_chain(sites, right=right)
+    outputs = _prefix_chain(sites, right=right, preview=preview)
     if not bool(outputs.valid):
         return None
     count = len(sites)
