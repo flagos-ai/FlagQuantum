@@ -1,4 +1,4 @@
-"""Block-diagonal pair factors for eight-wire tiles and bridge connectors."""
+"""Block-diagonal pair factors for eight-qubit tiles and bridge connectors."""
 
 from __future__ import annotations
 
