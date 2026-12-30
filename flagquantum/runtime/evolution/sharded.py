@@ -381,7 +381,18 @@ def prepare(
             p.workspace.partition = shared_partition(p, ctx.rank, width)
         local = p.workspace.partition
     else:
-        align = bool(estimate and estimate.get("two_level_projection") and width >= 4)
+        align: bool | Literal["orbital"] = bool(
+            estimate and estimate.get("two_level_projection") and width >= 4
+        )
+        if (
+            estimate
+            and estimate.get("parity_eligible")
+            and estimate.get("cuda_graph")
+            and p.initial.size(-1) in (4, 8, 16)
+            and all(p.fermionic)
+            and 4 <= width <= 8
+        ):
+            align = "orbital"
         local = shared_partition(p, ctx.rank, width, align=align)
     live = has_live_inputs(p)
     intervals = len(p.times) - 1

@@ -231,3 +231,53 @@ def test_mixed_shard_projects_selected_halos_once(rank):
     actual = action.local_derivative(state[: part.size], finish)
     assert calls == [True]
     torch.testing.assert_close(actual, expected, rtol=0, atol=1e-12)
+
+
+@pytest.mark.parametrize("world", [4, 8])
+def test_orbital_prefix_partition_matches_binary_neighbors(world):
+    from flagquantum.simulation.dynamics.dqme.shard import shared_partition
+
+    base = orbital_plan(False, False).problem
+    p = replace(
+        base,
+        mode_counts=(6, 6),
+        coefficients=tuple(x.repeat(3) for x in base.coefficients),
+    )
+    parts = [shared_partition(p, rank, world, align="orbital") for rank in range(world)]
+    assert parts[0] is shared_partition(p, 0, world, align="orbital")
+    assert parts[0] is not shared_partition(p, 0, world)
+    assert parts[0].size < shared_partition(p, 0, world).size
+    nodes = [i for i in range(1 << 12) if i.bit_count() <= p.max_tier]
+    assert [i for part in parts for i in range(part.start, part.stop)] == list(
+        range(len(nodes))
+    )
+    for rank, part in enumerate(parts):
+        assert 65 * len(nodes) <= part.size * world * 100 <= 115 * len(nodes)
+        if rank:
+            assert nodes[part.start - 1] >> 4 != nodes[part.start] >> 4
+        needed = {
+            node ^ (1 << bit)
+            for node in nodes[part.start : part.stop]
+            for bit in range(12)
+        }
+        for peer, source in enumerate(parts):
+            offset = sum(source.outgoing[:rank])
+            count = source.outgoing[rank]
+            assert count == part.incoming[peer]
+            sent = source.indices[offset : offset + count]
+            assert [nodes[source.start + j] for j in sent] == (
+                sorted(needed.intersection(nodes[source.start : source.stop]))
+                if rank != peer
+                else []
+            )
+
+
+def test_orbital_partition_falls_back_when_prefix_is_too_large():
+    from flagquantum.simulation.dynamics.dqme.shard import _binary_bounds, _bounds
+
+    p = orbital_plan(False, False).problem
+    assert _binary_bounds(48, 6, 8) is None
+    assert _binary_bounds(24, 6, 2) is None
+    assert _bounds(p, 4, "orbital") == _bounds(p, 4, False)
+    mixed = orbital_plan(False, True).problem
+    assert _bounds(mixed, 4, "orbital") == _bounds(mixed, 4, False)

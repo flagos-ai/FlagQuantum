@@ -291,6 +291,17 @@ For four or more workers, the planner can place the first boundary at a
 complete zero-occupation prefix. This reserves room for the vacuum rank's
 remote inputs and leaves at least 70% of its equal share of owned rows.
 The policy targets peak load and can increase aggregate transfer volume.
+
+For parity-preserving multi-orbital systems of dimension 4, 8 or 16
+with only fermionic reservoirs, automatic CUDA graph execution on four
+to eight workers can instead align all cuts to complete occupation
+prefixes. The planner groups rows by the first eight binary occupations.
+It scores the maximum estimated local work and mean received rows,
+counting each remote row once per receiving rank. A rank can own 65%
+to 115% of the average number of rows. If no such partition exists,
+the planner uses equal row counts. This heuristic can trade a larger
+local state for lower peak communication or less work on the busiest rank.
+
 Explicit sharding retains equal-sized partitions (up to one row).
 
 Inspect `distribution_estimate` for `minimum_work_blocks`,

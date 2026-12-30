@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
+from typing import Literal
 from weakref import WeakValueDictionary
 
 import torch
@@ -172,15 +173,78 @@ def _graded_neighbors(rows: torch.Tensor, p: Problem) -> Iterator[
             yield i, count, parent, child, spare, one, one
 
 
+def _binary_bounds(modes: int, tier: int, world: int) -> list[int] | None:
+    """Balance whole binary prefix subtrees without building the full graph."""
+    # Eight leading bits bound the search to 256 subtrees regardless of
+    # hierarchy size. Each holds every suffix up to its remaining degree.
+    depth = 8
+    if modes < depth or not 4 <= world <= 8:
+        return None
+    sizes = [
+        block_count(0, modes - depth, tier - i.bit_count()) for i in range(1 << depth)
+    ]
+    offsets = [0]
+    for size in sizes:
+        offsets.append(offsets[-1] + size)
+    total = offsets[-1]
+    # Allow 65% to 115% of the average row count, leaving room for
+    # larger halos near the vacuum while bounding local state storage.
+    minimum = (65 * total + 100 * world - 1) // (100 * world)
+    maximum = 115 * total // (100 * world)
+    # Retain one candidate per end prefix, tracking peak stage work and
+    # total receive volume. All ranks use the same integer tie breaking.
+    paths = {0: (0, 0, [0])}
+    for rank in range(world):
+        best: dict[int, tuple[int, int, list[int]]] = {}
+        remaining = world - rank - 1
+        for start, (peak, traffic, cuts) in paths.items():
+            halo: dict[int, int] = {}
+            for i in range(start, len(sizes)):
+                end = offsets[i + 1]
+                rows = end - offsets[start]
+                if rows > maximum:
+                    break
+                halo.pop(i, None)
+                for bit in range(depth):
+                    peer = i ^ (1 << bit)
+                    if start <= peer <= i:
+                        continue
+                    # A prefix flip preserves the suffix. Reachable suffix
+                    # sets for the same peer are nested by degree.
+                    overlap = min(sizes[i], sizes[peer])
+                    halo[peer] = max(halo.get(peer, 0), overlap)
+                if rows < minimum:
+                    continue
+                if total - end > remaining * maximum:
+                    continue
+                received = sum(halo.values())
+                # Owned rows participate in all RK updates and projections.
+                # Charge five units per owned row and one per halo input.
+                load = max(peak, 5 * rows + received)
+                volume = traffic + received
+                previous = best.get(i + 1)
+                if (
+                    previous is None
+                    or load * world + volume < previous[0] * world + previous[1]
+                ):
+                    best[i + 1] = load, volume, [*cuts, end]
+        paths = best
+    result = paths.get(len(sizes))
+    return None if result is None else result[2]
+
+
+_Alignment = bool | Literal["orbital"]
+
+
 # Reuse only structural CPU data while at least one plan owns the partition.
 # Never keep device buffers, model inputs or process groups alive here.
 _partitions: WeakValueDictionary[
-    tuple[tuple[int, ...], tuple[bool, ...], int, int, int, bool], Partition
+    tuple[tuple[int, ...], tuple[bool, ...], int, int, int, _Alignment], Partition
 ] = WeakValueDictionary()
 
 
 def shared_partition(
-    p: Problem, rank: int, world: int, *, align: bool = False
+    p: Problem, rank: int, world: int, *, align: _Alignment = False
 ) -> Partition:
     key = p.mode_counts, p.fermionic, p.max_tier, rank, world, align
     result = _partitions.get(key)
@@ -190,10 +254,15 @@ def shared_partition(
     return result
 
 
-def _bounds(p: Problem, world: int, align: bool) -> list[int]:
+def _bounds(p: Problem, world: int, align: _Alignment) -> list[int]:
     """Leave the high-degree vacuum prefix room for its larger halo."""
     n = p.auxiliary_count
-    if align and p.fermionic and world >= 4:
+    if align == "orbital":
+        if p.fermionic and all(p.fermionic):
+            cuts = _binary_bounds(p.fermion_modes, p.max_tier, world)
+            if cuts is not None:
+                return cuts
+    elif align and p.fermionic and world >= 4:
         f = p.fermion_modes
         b = sum(p.mode_counts) - f
         for odd, count in zip(p.fermionic, p.mode_counts, strict=True):
@@ -214,7 +283,9 @@ def _bounds(p: Problem, world: int, align: bool) -> list[int]:
     return [(i * n + world - 1) // world for i in range(world + 1)]
 
 
-def partition(p: Problem, rank: int, world: int, *, align: bool = False) -> Partition:
+def partition(
+    p: Problem, rank: int, world: int, *, align: _Alignment = False
+) -> Partition:
     """Build local edges and deduplicated peer lists from owned rows only."""
     n = p.auxiliary_count
     if n < world:
