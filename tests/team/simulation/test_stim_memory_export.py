@@ -36,7 +36,7 @@ def test_export_replaces_sdk_without_changing_its_consumer(
     monkeypatch.setattr(engine, "_stim", no_sdk)
     monkeypatch.setattr(
         _embedded_sampler,
-        "_text_experiment_engine",
+        "_embedded_engine",
         lambda: SimpleNamespace(validate_text_experiment=validated.append),
     )
     text = memory_to_stim_text(memory, noise=PhenomenologicalNoise(data_flip=0.1))
@@ -88,7 +88,7 @@ def test_native_limit_keeps_capability_error(
 
     monkeypatch.setattr(
         _embedded_sampler,
-        "_text_experiment_engine",
+        "_embedded_engine",
         lambda: SimpleNamespace(validate_text_experiment=overflow),
     )
     with pytest.raises(CapabilityError, match="4,096") as caught:

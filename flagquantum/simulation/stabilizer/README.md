@@ -20,8 +20,12 @@ the ones no amplitude store can hold.
   and reads the result against the all-zero state, which is exact and is one of
   `-1`, `0`, and `1`; the returned `PauliReadout` also names the conjugated string
   and its `i`-power, which is the observable a run of that circuit would have
-  flipped. This entry point imports no external engine, because expending a Pauli
-  through a Clifford circuit is Pauli algebra rather than tableau simulation.
+  flipped. Standard builds use local Python adjoint tables. Wheels built with
+  `FQ_BUILD_EMBEDDED_STIM=1` use the pinned native Stim circuit for registers
+  within its 24-bit target range. Both paths work without the Stim Python SDK.
+  Pass the same validated `CircuitIR` to reuse the most recent native plan
+  across different observables. The plan is discarded when that IR is released
+  or replaced. Each call still validates the program and the requested axes.
 - The Core measurement kinds this representation answers are
   `STABILIZER_MEASUREMENT_KINDS`, split into `STABILIZER_SAMPLING_KINDS` (drawn
   outcomes) and the expectation kinds (exact values). Runtime reads both sets

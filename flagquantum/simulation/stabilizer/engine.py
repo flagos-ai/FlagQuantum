@@ -13,6 +13,7 @@ from itertools import product
 from pathlib import Path
 from types import ModuleType
 from typing import Any
+from weakref import ReferenceType, ref
 
 import torch
 
@@ -341,6 +342,34 @@ class PauliReadout:
     expectation: int
 
 
+_EMBEDDED_PAULI = Path(__file__).with_name("_embedded_stim_profile.txt").is_file()
+
+# A single prepared circuit is sufficient for repeated observables on one IR.
+# Reference identity avoids hashing parameters or retaining the source program.
+_pauli_plan: tuple[ReferenceType[CircuitIR], object] | None = None
+
+
+def _release_pauli_plan(source: ReferenceType[CircuitIR]) -> None:
+    global _pauli_plan
+    cached = _pauli_plan
+    if cached is not None and cached[0] is source:
+        _pauli_plan = None
+
+
+def _embedded_pauli_adjoint(ir: CircuitIR, letters: str) -> tuple[str, int]:
+    from ._embedded_sampler import _embedded_engine
+
+    global _pauli_plan
+    native = _embedded_engine()
+    cached = _pauli_plan
+    if cached is not None and cached[0]() is ir:
+        plan = cached[1]
+    else:
+        plan = native.prepare_pauli(_clifford_instructions(ir))
+        _pauli_plan = (ref(ir, _release_pauli_plan), plan)
+    return native.pauli_before(plan, letters)
+
+
 def pauli_readout(
     program: Any,
     *,
@@ -393,7 +422,11 @@ def pauli_readout(
 
     ir = ensure_circuit_ir(program)
     letters = _pauli_letters(ir.n_wires, x, y, z)
-    letters, phase = _propagate_adjoint(_clifford_instructions(ir), letters)
+    # Stim reserves the high eight target bits for flags.
+    if _EMBEDDED_PAULI and ir.n_wires <= 1 << 24:
+        letters, phase = _embedded_pauli_adjoint(ir, letters)
+    else:
+        letters, phase = _propagate_adjoint(_clifford_instructions(ir), letters)
     if "X" in letters or "Y" in letters:
         return PauliReadout(letters=letters, phase=phase, expectation=0)
     # `U^dagger P U` is Hermitian because `P` is, so `i**phase` is real here and

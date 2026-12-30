@@ -59,7 +59,7 @@ def _annotated_operations_text(
 def _validate_text_experiment(text: str) -> None:
     _validate_stim_experiment_source(text)
     try:
-        _text_experiment_engine().validate_text_experiment(text)
+        _embedded_engine().validate_text_experiment(text)
     except OverflowError as error:
         raise CapabilityError(str(error)) from error
 
@@ -190,7 +190,7 @@ def _sample_detector_pair(
     return results[0], results[1]
 
 
-def _text_experiment_engine() -> ModuleType:
+def _embedded_engine() -> ModuleType:
     try:
         return import_module(f"{__package__}._embedded_stim")
     except (ImportError, OSError) as error:
@@ -221,7 +221,7 @@ def _prepare_text_experiment(
     text: str, seed: int | None
 ) -> tuple[_EmbeddedTextExperiment, int, int]:
     _validate_stim_experiment_source(text)
-    native = _text_experiment_engine()
+    native = _embedded_engine()
     try:
         handle, detectors, observables = native.prepare_text_experiment(
             text, _validate_seed(seed)
@@ -243,7 +243,7 @@ def _text_experiment_dem(
     text: str, decompose_errors: bool, normalize_uniform_pauli: bool
 ) -> str:
     _validate_stim_experiment_source(text)
-    native = _text_experiment_engine()
+    native = _embedded_engine()
     try:
         result: object = native.text_experiment_dem(
             text, decompose_errors, normalize_uniform_pauli
