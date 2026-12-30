@@ -623,8 +623,10 @@ def test_independent_sweeps_require_isolated_truncating_shards() -> None:
     shards = ((0, 1, 2), (3, 4))
     cuts = [(0, 0), (1, 3), (2, 1)]
     order = scheduling._independent_sweep_order
-    assert order(cuts, shards, 1) == [0, 1, 0]
-    assert order(cuts + [(3, 2)], shards, 1) is None
+    expected = [(0, 0), (3, 1), (0, 0)]
+    assert order(cuts, shards, 1) == expected
+    assert order(cuts + [(3, 2)], shards, 1) == expected
+    assert order(list(enumerate(range(4))), shards, 1) is None
     assert order(cuts[:1], shards, 1) is None
     assert order(cuts, shards, None) is None
     assert order(cuts, shards, 8) is None
@@ -653,3 +655,29 @@ def test_center_projection_requires_saturated_balanced_ascending_sweeps(
     assert policy(cuts, uneven, cap, rotations, "nccl") == (False, False)
     assert policy(cuts[::-1], (left, right), cap, rotations, "nccl") == (False, False)
     assert policy(cuts, (left, right), cap, rotations, "other") == (False, False)
+
+
+def test_prefix_tracks_group_norms_across_reporting_ranks() -> None:
+    shards = ((0, 1), (4, 3), (4, 5), (6, 7))
+    cuts = list(enumerate([1, 5, 0, 2, 4, 6, 3, 0]))
+    assert scheduling._independent_sweep_order(cuts, shards, 1) == [
+        (0, 0),
+        (4, 2),
+        (0, 0),
+        (0, 1),
+        (4, 2),
+        (4, 3),
+    ]
+    # Both reporters belong to a single component.
+    assert scheduling._independent_sweep_order([(0, 1), (1, 2)], shards, 1) is None
+
+
+def test_prefix_can_end_at_an_interior_cut() -> None:
+    shards = ((0, 1, 2, 3), (4, 5, 6, 7))
+    cuts = list(enumerate([0, 4, 2, 6, 1, 3, 5]))
+    assert scheduling._independent_sweep_order(cuts, shards, 1) == [
+        (0, 0),
+        (4, 1),
+        (2, 0),
+        (6, 1),
+    ]

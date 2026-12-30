@@ -182,15 +182,23 @@ class _TruncationSweep:
         self.current: int | None = None
         self.messages = self.bytes = self.steps = 0
 
-    def select_shard(self, owner: int, state: RankOwnedMPSState) -> None:
-        """A unit bond isolates both environments from all other shards."""
-        if owner == self.current:
+    def select_block(
+        self, order: Sequence[tuple[int, int]], index: int, state: RankOwnedMPSState
+    ) -> None:
+        """Track separate centers until the first gate outside the prefix."""
+        if index >= len(order):
+            if index == len(order):
+                # The first global projection must see every component's
+                # accumulated norm, even those away from the joining gate.
+                self.first, self.last = 0, state.n_qubits - 1
+            return
+        start, _ = order[index]
+        if start == self.current:
             return
         if self.current is not None:
             self.intervals[self.current] = (self.first, self.last)
-        start = state.ownership[owner][0]
-        self.first, self.last = self.intervals.get(owner, (start, start))
-        self.current = owner
+        self.first, self.last = self.intervals.get(start, (start, start))
+        self.current = start
 
     def product_prefix(self, cuts: list[tuple[int, int]]) -> dict[int, int]:
         """Avoid exchanging sites while exact Pauli products match thin QR shapes.

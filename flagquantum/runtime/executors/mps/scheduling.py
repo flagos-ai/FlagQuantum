@@ -363,24 +363,46 @@ def _independent_sweep_order(
     cuts: list[tuple[int, int]] | None,
     ownership: tuple[tuple[int, ...], ...],
     cap: int | None,
-) -> list[int] | None:
-    """Require multiple truncating shards and no two-site gate between owners."""
+) -> list[tuple[int, int]] | None:
+    """Pair each independent prefix gate's component root with its reporter.
+
+    A boundary stays at bond one until its first gate. Freeze the groups
+    before a new crossing can join previously active shards. A group can
+    span several adjacent ranks if it already exchanged boundary gates.
+    """
     if not cuts or len(ownership) < 2 or cap is None:
         return None
     owners = [rank for rank, sites in enumerate(ownership) for _ in sites]
     dims = [1] * (len(owners) + 1)
+    touched: set[int] = set()
+    projected: set[int] = set()
     active: set[int] = set()
-    order = []
-    for _, left in cuts:
-        owner = owners[left]
-        if owner != owners[left + 1]:
-            return None
+    stop = len(cuts)
+    for index, (_, left) in enumerate(cuts):
+        if left not in touched:
+            # A first crossing between two existing blocks may couple
+            # their centers even when both endpoints have the same owner.
+            if len(active) >= 2 and left - 1 in touched and left + 1 in touched:
+                stop = index
+                break
+            touched.add(left)
+            if len(touched) == len(owners) - 1:
+                return None
         width = 2 * min(dims[left], dims[left + 2])
         dims[left + 1] = min(width, cap)
         if width > cap:
-            active.add(owner)
-        order.append(owner)
-    return order if len(active) > 1 else None
+            projected.add(left)
+            active.add(owners[left])
+    if len(active) < 2:
+        return None
+    # Untouched cuts have bond one. Their right sites are the starts
+    # of independent intervals, including intervals inside one shard.
+    roots = [0]
+    for wire in range(1, len(owners)):
+        roots.append(roots[-1] if wire - 1 in touched else wire)
+    if len({roots[left] for left in projected}) < 2:
+        return None
+    return [(roots[left], owners[left]) for _, left in cuts[:stop]]
 
 
 def plan_mps_forward_schedule(

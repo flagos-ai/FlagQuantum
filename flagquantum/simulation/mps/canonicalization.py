@@ -117,23 +117,23 @@ def mps_center_norms(tensor: torch.Tensor) -> torch.Tensor:
 
 
 def scale_independent_records(
-    records: Sequence[Sequence[dict[str, Any]]], order: Sequence[int]
+    records: Sequence[Sequence[dict[str, Any]]], order: Sequence[tuple[int, int]]
 ) -> None:
     """Restore global Schmidt diagnostics in the original gate order.
 
-    Each unitary shard starts with unit squared norm and loses its local
+    Each independent group starts with unit squared norm and loses its local
     discarded weight at every projection. Its singular values in the full
-    state carry the product of the other shards' norms.
+    state carry the product of the other groups' norms.
     """
-    norms = [1.0] * len(records)
+    norms: dict[int, float] = {}
     cursors = [iter(group) for group in records]
-    for owner in order:
-        record = next(cursors[owner])
+    for start, reporter in order:
+        record = next(cursors[reporter])
         if record["method"] != "svd":
             continue
-        scale = math.prod(norm for i, norm in enumerate(norms) if i != owner)
+        scale = math.prod(norm for i, norm in norms.items() if i != start)
         weight = float(record["discarded_weight"])
-        norms[owner] = max(norms[owner] - weight, 0.0)
+        norms[start] = max(norms.get(start, 1.0) - weight, 0.0)
         record["discarded_weight"] = scale * weight
         if "singular_value_gap" in record:
             record["singular_value_gap"] *= math.sqrt(scale)

@@ -120,16 +120,22 @@ and report `stationary_canonical_sweeps`. Each sweep may run in
 either direction. One-site rotations between cuts are allowed.
 No cap is raised or chosen for the caller.
 
-For a single canonical sample, the executor can also select
-`independent_canonical_sweeps` when every two-site rotation stays within
-its initial shard and at least two shards can truncate. A single crossing
-anywhere in the circuit rules this out. Each shard tracks its own center
-until final canonicalization. To report global discarded weights and
-singular-value gaps, the executor replays local norm losses in gate order,
-starting from unit norms. These diagnostics are subject to roundoff.
-A global error budget disables independent sweeps. A nondefault finite
-rebalance threshold or explicit workspace budget retains the original
-planner for both shortcuts.
+For a single canonical sample with zero cutoff, the executor can select
+`independent_canonical_sweeps` for an independent prefix followed by a
+connected sweep. An untouched bond has dimension one. Before two blocks
+first interact, each can keep its own canonical center. A block can span
+ranks, and a rank can contain several blocks. The planner requires at
+least two potentially truncating blocks and two reporting ranks. Gates
+and projections within a block keep their input order.
+
+At the first joining gate after the prefix the unresolved interval
+expands to the entire chain. The next projection aligns both environments,
+including the norms of blocks away from that gate. Only prefix records
+need rescaling. The executor replays their discarded weights and singular
+value gaps in gate order using the other blocks' norms. These diagnostics
+are subject to roundoff. A global error budget disables independent
+sweeps. A nondefault finite rebalance threshold or explicit workspace
+budget retains the original planner for both shortcuts.
 
 When ownership stays fixed, the executor may batch up to 256 local scalar
 two-site rotations on the rank responsible for the split. The result reports
