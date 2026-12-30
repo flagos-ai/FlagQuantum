@@ -1124,3 +1124,77 @@ def test_stream_reuse_accounts_for_one_shared_copy_per_group() -> None:
     assert not _reuse_streamed_tree(dag, shared, 2)
     assert _reuse_streamed_tree(dag, shared, 4)
     assert not _reuse_streamed_tree(dag, frozenset(), 4)
+
+
+def test_chunked_replay_reduces_each_slice_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from unittest.mock import Mock
+
+    from flagquantum.runtime.executors.tensor_network import slice_replay as replay
+
+    angle = torch.tensor(0.27, dtype=torch.float64, requires_grad=True)
+    unused = angle.detach().clone().requires_grad_()
+    circuit = fq.Circuit(3, device="cpu", dtype=torch.complex128)
+    circuit.ry(0, theta=angle).cx(0, 1)
+    plan = build_tensor_network_expectation(circuit, z=[1])
+    dag = _sliced_tn_dag(plan, plan.slicing_plan(sliced_labels=(4,)), None)
+    reverse = plan_explicit_tn_reverse_dag(dag)
+    layout = replay._ReplayLayout.from_dag(dag)
+    snap = _Snapshot(layout.keys, layout.shapes, torch.Size(dag.values[-1].shape))
+    calls = []
+
+    def execute(*args: object) -> tuple[_Snapshot, list[torch.Tensor], bool, int]:
+        packed = args[4]
+        assert isinstance(packed, torch.Tensor)
+        calls.append(len(packed))
+        return snap, [snap.execute(dag, reverse, row) for row in packed], False, 1
+
+    monkeypatch.setattr(replay, "_replay_enabled", lambda *_: True)
+    monkeypatch.setattr(replay, "_run_packed", execute)
+    rows = (((4, 0),),) * 16 + (((4, 1),),) * 16
+    args = (dag, reverse, plan.nodes, layout, rows, (angle, unused))
+    result = replay._replay_chunked_slices(*args)
+    assert result is not None and calls == [16, 16]
+    value, gradients, bad, bad_grad, _, width, vector = result
+    assert (bad, bad_grad, width) == (0, 0, 1)
+    torch.testing.assert_close(value.real.squeeze(), 16 * angle.cos())
+    torch.testing.assert_close(gradients[0], -16 * angle.sin())
+    assert gradients[1] is None
+    torch.testing.assert_close(
+        vector, torch.stack((-16 * angle.sin(), angle.new_zeros(())))
+    )
+    monkeypatch.setattr(
+        replay, "_replay_local_slices", Mock(side_effect=(result, None))
+    )
+    assert replay._replay_chunked_slices(*args) is None
+
+
+def test_two_large_rows_share_one_capture_buffer(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextlib import nullcontext
+    from unittest.mock import Mock
+
+    from flagquantum.runtime.executors.tensor_network import slice_replay as replay
+
+    dag = Mock(
+        identity="dag", values=[Mock(nbytes=replay._LARGE_ROW_LIMIT, shape=(8,))]
+    )
+    reverse = Mock(identity="reverse", records=[Mock()])
+    rows = torch.ones(2, 8, dtype=torch.complex128)
+    free = 64 * 1024**3
+    monkeypatch.setattr(replay, "cuda_free_bytes", lambda _: free)
+    monkeypatch.setattr(replay, "cuda_warmup_stream", lambda _: nullcontext())
+    monkeypatch.setattr(replay, "_warmup", Mock())
+    monkeypatch.setattr(replay, "capture_cuda_graph", Mock())
+    monkeypatch.setattr(
+        replay, "_compile_validated_reverse", lambda *_: Mock(kernel_launch_count=1)
+    )
+    monkeypatch.setattr(
+        replay._Snapshot, "execute_rows", lambda self, dag, reverse, rows: rows.clone()
+    )
+    entry = replay._capture_slice(dag, reverse, (), (), rows, frozenset())
+    assert entry is not None and entry.buffer.shape == (1, 8)
+    free -= 1
+    assert replay._capture_slice(dag, reverse, (), (), rows, frozenset()) is None

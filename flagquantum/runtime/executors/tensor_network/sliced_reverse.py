@@ -48,6 +48,7 @@ from .reverse_dag import (
 )
 from .slice_replay import (
     _PACKED_TAPE_LIMIT,
+    _replay_chunked_slices,
     _replay_local_slices,
     _replay_slice,
     _ReplayLayout,
@@ -676,16 +677,21 @@ def execute_sliced_tn_explicit_reverse(
     # Gate tensors share the same parameter graph across local slices.
     # Retain only small leaf seeds until one joint VJP. Each CUDA replay
     # returns a fresh packed result, so include all its leaves in the bound.
+    chunked = len(assignment_batches) in (32, 64, 128, 256)
     packed_candidate = (
         _task_assignments is not None
         and slicing.contraction_path_source == "native_training"
         and batch_size == 1
-        and (1 <= len(assignment_batches) <= 8 or len(assignment_batches) == 16)
+        and (
+            1 <= len(assignment_batches) <= 8
+            or len(assignment_batches) == 16
+            or chunked
+        )
         and not deferred_parameter_pullback
         and checkpoint_budget_bytes is None
         and output_cotangent is None
         and not torch.are_deterministic_algorithms_enabled()
-        and len(assignment_batches) * schedule.layout.elements <= 262144
+        and min(16, len(assignment_batches)) * schedule.layout.elements <= 262144
     )
     # One slice can use packed CUDA replay too. Keep the original
     # per-slice fallback if graph capture is unavailable.
@@ -697,7 +703,8 @@ def execute_sliced_tn_explicit_reverse(
         and (len(assignment_batches) <= 4 or full_tape_bytes > _PACKED_TAPE_LIMIT)
     ):
         packed_schedule = schedule.compact or schedule
-        packed_replay = _replay_local_slices(
+        run = _replay_chunked_slices if chunked else _replay_local_slices
+        packed_replay = run(
             packed_schedule.dag,
             packed_schedule.reverse,
             source_nodes,
@@ -723,7 +730,7 @@ def execute_sliced_tn_explicit_reverse(
                 saved_tape_bytes=0,
                 rematerialized_operation_count=0,
                 peak_slice_tensor_bytes=width * schedule.layout.input_bytes,
-                packed_gate_pullbacks=1,
+                packed_gate_pullbacks=count // 16 if chunked else 1,
                 cuda_graph_replays=count // width,
                 real_batches=count // width if real else 0,
             )
