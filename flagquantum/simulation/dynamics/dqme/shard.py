@@ -14,7 +14,7 @@ from ..integrators.adaptive import RK4Interval, adaptive_interval
 from .evolution import Capture, PreparedRK4, Problem, Step
 from .generator import Domain, Generator
 from .graded import block_count
-from .parity import ParityAction, ParityLayout
+from .parity import ParityAction, ParityLayout, pack_operator, unpack_blocks
 
 
 @dataclass(frozen=True)
@@ -334,7 +334,7 @@ def evolve_local(
         indices = torch.tensor(part.indices, device=p.initial.device, dtype=torch.long)
         if prepared is not None:
             prepared.generator, prepared.indices = gen, indices
-    initial = p.initial.diagonal() if parity is not None else p.initial
+    initial = pack_operator(p.initial) if parity is not None else p.initial
     state = initial.new_zeros(part.size, *initial.shape)
     if part.start == 0:
         state[0] = initial
@@ -418,5 +418,5 @@ def evolve_local(
         physical.append(state[0].clone())
     trajectory = torch.stack(physical)
     if parity is not None:
-        trajectory = torch.diag_embed(trajectory)
+        trajectory = unpack_blocks(trajectory)
     return trajectory, torch.isfinite(state).all() & torch.isfinite(trajectory).all()

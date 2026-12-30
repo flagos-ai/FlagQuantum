@@ -325,3 +325,69 @@ def accumulate(
         apply: Callable[..., torch.Tensor] = _Coupling.apply
         return apply(out, left, right, offsets, sources, weights, rows)
     return _launch(out, left, right, offsets, sources, weights, eager_shard=eager_shard)
+
+
+@jit
+def _sector_products(
+    x: tl.tensor,
+    op: tl.tensor,
+    bits: tl.tensor,
+    left: tl.tensor,
+    right: tl.tensor,
+    size: tl.tensor,
+    k: tl.constexpr,
+    odd: tl.constexpr,
+    tile: tl.constexpr,
+) -> None:
+    idx = tl.program_id(0) * tile + tl.arange(0, tile)
+    valid = idx < size
+    block = idx // (2 * k * k)
+    row_sector = (idx // (k * k)) % 2
+    col_sector = row_sector ^ tl.load(bits + block, valid, 0).to(tl.int32)
+    i, j = (idx // k) % k, idx % k
+    lr = tl.full((tile,), 0.0, x.dtype.element_ty)
+    li = tl.full((tile,), 0.0, x.dtype.element_ty)
+    rr = tl.full((tile,), 0.0, x.dtype.element_ty)
+    ri = tl.full((tile,), 0.0, x.dtype.element_ty)
+    for t in tl.static_range(k):
+        a = 2 * ((row_sector * k + i) * k + t)
+        b = 2 * (((2 * block + (row_sector ^ odd)) * k + t) * k + j)
+        c = 2 * (((2 * block + row_sector) * k + i) * k + t)
+        d = 2 * ((col_sector * k + t) * k + j)
+        ar = tl.load(op + a)
+        ai = tl.load(op + a + 1)
+        br = tl.load(x + b, valid, 0.0)
+        bi = tl.load(x + b + 1, valid, 0.0)
+        cr = tl.load(x + c, valid, 0.0)
+        ci = tl.load(x + c + 1, valid, 0.0)
+        dr = tl.load(op + d)
+        di = tl.load(op + d + 1)
+        lr += ar * br - ai * bi
+        li += ar * bi + ai * br
+        rr += cr * dr - ci * di
+        ri += cr * di + ci * dr
+    tl.store(left + 2 * idx, lr, valid)
+    tl.store(left + 2 * idx + 1, li, valid)
+    tl.store(right + 2 * idx, rr, valid)
+    tl.store(right + 2 * idx + 1, ri, valid)
+
+
+def sector_products(
+    state: torch.Tensor, bits: torch.Tensor, op: torch.Tensor, k: int, odd: bool
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Apply both operator products directly to packed parity sectors."""
+    data = state.contiguous()
+    left, right = torch.empty_like(data), torch.empty_like(data)
+    tile = 256
+    _sector_products[(triton.cdiv(data.numel(), tile),)](
+        torch.view_as_real(data),
+        torch.view_as_real(op),
+        bits,
+        torch.view_as_real(left),
+        torch.view_as_real(right),
+        data.numel(),
+        k,
+        int(odd),
+        tile,
+    )
+    return left, right

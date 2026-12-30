@@ -15,7 +15,7 @@ from ..problem import _error, _solve_max_iterations
 from .generator import Generator, Operator, SearchWorkspace
 from .graded import block_count, edge_count
 from .packing import HermitianPacking
-from .parity import ParityAction, ParityLayout
+from .parity import ParityAction, ParityLayout, pack_operator, unpack_blocks
 
 
 @dataclass(frozen=True)
@@ -167,8 +167,8 @@ def propagate_tensors(
     """Keep finite checks on device until the mapped parameter chunk is complete."""
     rho = problem.initial
     if parity:
-        blocks = rho.new_zeros(problem.auxiliary_count, 2)
-        blocks[0] = rho.diagonal()
+        blocks = rho.new_zeros(problem.auxiliary_count, rho.numel() // 2)
+        blocks[0] = pack_operator(rho)
     else:
         blocks = initial_blocks(problem)
     generator: Callable[[torch.Tensor], torch.Tensor]
@@ -202,7 +202,7 @@ def propagate_tensors(
         generator = packed_derivative
     keep_all = problem.store_hierarchy == "all" and bool(problem.couplings)
     snapshots = [state] if keep_all else []
-    trajectory = [rho.diagonal() if parity else rho]
+    trajectory = [blocks[0].clone() if parity else rho]
     del blocks
     defect = 0.0
     intervals = problem.times.diff()
@@ -283,7 +283,7 @@ def propagate_tensors(
             trajectory.append(state[0].clone() if problem.couplings else state)
     physical = torch.stack(trajectory)
     if parity:
-        physical = torch.diag_embed(physical)
+        physical = unpack_blocks(physical)
     finite = torch.isfinite(physical).all() & torch.isfinite(state).all()
     if problem.couplings and problem.store_hierarchy == "final":
         if parity:

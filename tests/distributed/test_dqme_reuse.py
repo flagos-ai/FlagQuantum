@@ -130,3 +130,39 @@ if __name__ == "__main__":
                 p.problem.initial[0, 1] = 0.1
                 with pytest.raises(ValueError, match="parity changed"):
                     fq.run(p)
+
+        # Coherences between the two singly occupied states stay in one sector.
+        a, b = fq.Register(1, name="a"), fq.Register(1, name="b")
+        f = fq.fermion
+        model = d.OpenQuantumSystem(
+            registers=[a, b],
+            hamiltonian=0.3
+            * (f.create(a) * f.annihilate(b) + f.create(b) * f.annihilate(a))
+            + 0.5 * f.number(a) * f.number(b),
+            interactions=[
+                d.Interaction(
+                    operator=f.annihilate(x),
+                    bath=d.FermionicBath(
+                        eta_plus=[0.2],
+                        eta_minus=[0.1],
+                        gamma_plus=[1.0],
+                        gamma_minus=[1.0],
+                    ),
+                )
+                for x in (a, b)
+            ],
+        )
+        inputs = dict(initial_state={a: 1, b: 0}, times=[0.0, 0.07, 0.2])
+        dense = fq.run(
+            model, solver=d.DQME(max_tier=3, store_hierarchy="all"), **inputs
+        )
+        compact = fq.run(
+            model, solver=d.DQME(max_tier=3, shard_hierarchy=True), **inputs
+        )
+        info = compact.plan.to_dict()
+        assert info["halo_block_bytes"] == 128
+        assert info["state_encoding"] == "fermion_parity"
+        assert compact.density_matrices[-1, 1, 2].abs() > 0.01
+        torch.testing.assert_close(
+            compact.density_matrices, dense.density_matrices, atol=1e-12, rtol=0
+        )

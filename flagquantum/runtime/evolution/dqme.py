@@ -230,7 +230,11 @@ class DQMEPlan:
         size = (
             rho.real.element_size() if self.problem.compression else rho.element_size()
         )
-        return self.auxiliary_count * (2 if uses_parity(self) else rho.numel()) * size
+        return (
+            self.auxiliary_count
+            * (rho.numel() // 2 if uses_parity(self) else rho.numel())
+            * size
+        )
 
     def to_dict(self) -> dict[str, object]:
         """Report execution properties without serializing the live graph."""

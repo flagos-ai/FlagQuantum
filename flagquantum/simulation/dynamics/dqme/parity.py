@@ -1,4 +1,4 @@
-"""Exact two-level hierarchy evolution by fermionic occupation parity."""
+"""Exact multi-orbital hierarchy evolution by fermionic occupation parity."""
 
 from __future__ import annotations
 
@@ -18,9 +18,12 @@ if TYPE_CHECKING:
 
 def preserves_parity(p: Problem) -> bool:
     """Require exact structural zeros, including in the initial density."""
+    d = p.initial.size(-1)
     if (
         not p.fermionic
-        or p.initial.shape != (2, 2)
+        or d < 2
+        or d & (d - 1)
+        or p.initial.shape != (d, d)
         or p.initial_blocks is not None
         or p.require_gradients
         or p.drives
@@ -28,17 +31,85 @@ def preserves_parity(p: Problem) -> bool:
         or p.rk_tolerance is not None
     ):
         return False
+    # Register bit order does not affect the parity of a basis index.
+    bits = torch.tensor([i.bit_count() % 2 for i in range(d)], device=p.initial.device)
+    cross = bits[:, None] != bits[None, :]
     operators = (p.initial, p.hamiltonian, *p.couplings)
     checks = []
     for op, odd in zip(operators, (False, False, *p.fermionic), strict=True):
-        if not isinstance(op, torch.Tensor) or op.shape != (2, 2) or op.requires_grad:
+        if not isinstance(op, torch.Tensor) or op.shape != (d, d) or op.requires_grad:
             return False
-        # Diagonal H and even couplings preserve the pattern. Both an odd
-        # operator and its adjoint flip it, just as a binary link flips parity.
-        checks.append((op.diagonal() if odd else op.flip(1).diagonal()) == 0)
+        # Never threshold a weak parity-breaking matrix element.
+        checks.append(((op == 0) | (cross == odd)).all())
     return not any(v.requires_grad for v in p.coefficients) and bool(
-        torch.cat(checks).all()
+        torch.stack(checks).all()
     )
+
+
+def _order(d: int, device: torch.device) -> torch.Tensor:
+    return torch.tensor(
+        sorted(range(d), key=lambda i: i.bit_count() % 2), device=device
+    )
+
+
+def pack_operator(matrix: torch.Tensor, odd: bool = False) -> torch.Tensor:
+    """Group the two allowed square sectors by output row parity."""
+    d = matrix.size(0)
+    if d == 2:
+        return (matrix.flip(1) if odd else matrix).diagonal().contiguous()
+    order = _order(d, matrix.device)
+    blocks = (
+        matrix.index_select(0, order)
+        .index_select(1, order)
+        .reshape(2, d // 2, 2, d // 2)
+    )
+    return torch.stack((blocks[0, :, int(odd)], blocks[1, :, int(not odd)])).flatten()
+
+
+def unpack_blocks(
+    state: torch.Tensor, bits: torch.Tensor | None = None
+) -> torch.Tensor:
+    """Restore physical register order. Physical readout always has even parity."""
+    k = math.isqrt(state.size(-1) // 2)
+    if k == 1:
+        diag = torch.diag_embed(state)
+        return (
+            diag
+            if bits is None
+            else torch.where(bits[:, None, None], diag.flip(-1), diag)
+        )
+    # Scatter straight into the public order. Only the final checkpoint
+    # needs a per-block index, and no second dense hierarchy is materialized.
+    d = 2 * k
+    order = _order(d, state.device).reshape(2, k)
+    rows = d * order[:, :, None]
+    same = (rows + order[:, None, :]).flatten()
+    indices = same.expand(len(state), -1)
+    if bits is not None:
+        opposite = (rows + order.flip(0)[:, None, :]).flatten()
+        indices = torch.where(bits[:, None], opposite, same)
+    result = state.new_zeros(len(state), d * d)
+    return result.scatter_(1, indices, state).view(-1, d, d)
+
+
+def _products(
+    state: torch.Tensor, bits: torch.Tensor, op: torch.Tensor, odd: bool, fused: bool
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """For row sector s and auxiliary parity b, the column sector is s XOR b."""
+    k = math.isqrt(op.numel() // 2)
+    if fused and k <= 8 and state.numel() < 2**30:
+        from ...kernels.triton.numerics.dqme import sector_products
+
+        return sector_products(state, bits, op, k, odd)
+    blocks = state.reshape(-1, 2, k, k)
+    matrix = op.reshape(2, k, k)
+    left = matrix @ (blocks.flip(1) if odd else blocks)
+    # Select the right operand by the source column, without copying the
+    # operator once per row of the hierarchy.
+    right = torch.where(
+        bits[:, None, None, None], blocks @ matrix.flip(0), blocks @ matrix
+    )
+    return left.flatten(1), right.flatten(1)
 
 
 @dataclass(frozen=True)
@@ -82,31 +153,37 @@ class ParityLayout:
 
     def unpack(self, state: torch.Tensor) -> torch.Tensor:
         """Restore a checkpoint in the public density-matrix representation."""
-        diag = torch.diag_embed(state)
-        return torch.where(self.bits[:, None, None], diag.flip(-1), diag)
+        return unpack_blocks(state, self.bits)
 
 
 Reduction = Callable[[torch.Tensor, torch.Tensor, torch.Tensor], torch.Tensor]
 
 
 class ParityAction:
-    """Store one complex value per physical row, in column row XOR parity."""
+    """Store exactly the two allowed matrix sectors in every hierarchy block."""
 
     def __init__(self, gen: Generator, layout: ParityLayout):
         self.layout = layout
         owned = gen.domain.owned if gen.domain is not None else len(gen.decay)
         assert isinstance(gen.h, torch.Tensor)
-        h = gen.h.diagonal()
-        energy = -1j * (h - h.flip(0))
-        self.free = layout.bits[:owned, None] * energy - gen.decay[:owned, None]
+        self.fused = bool(gen.graded and gen.graded[0].csr is not None)
+        self.h = pack_operator(gen.h)
+        self.free = -gen.decay[:owned, None]
+        if self.h.numel() == 2:
+            energy = -1j * (self.h - self.h.flip(0))
+            self.free = self.free + layout.bits[:owned, None] * energy
         self.terms: list[tuple[bool, torch.Tensor, torch.Tensor, Reduction]] = []
         for term in gen.graded:
             op = term.operator
             assert isinstance(op, torch.Tensor)
             # Left multiplication flips the source row for an odd operator.
             # The right factor is selected by the source column instead.
-            left = (op.flip(1) if term.odd else op).diagonal().contiguous()
-            right = torch.where(layout.bits[:, None], left.flip(0), left)
+            left = pack_operator(op, term.odd)
+            right = (
+                torch.where(layout.bits[:, None], left.flip(0), left)
+                if self.h.numel() == 2
+                else left
+            )
             reduce: Reduction = term.reduce
             if term.csr is not None:
                 # Retain only sorted links, not the original edge tables.
@@ -128,11 +205,20 @@ class ParityAction:
     def local_derivative(
         self, owned: torch.Tensor, finish: Callable[[], torch.Tensor] | None = None
     ) -> torch.Tensor:
-        out = (owned * self.free).unsqueeze(1)
+        if self.h.numel() > 2:
+            a, b = _products(
+                owned, self.layout.bits[: len(owned)], self.h, False, self.fused
+            )
+            out = torch.addcmul(-1j * (a - b), owned, self.free).unsqueeze(1)
+        else:
+            out = (owned * self.free).unsqueeze(1)
         full = owned if finish is None else torch.cat((owned, finish()))
-        flipped = full.flip(1)
+        flipped = full.flip(1) if self.h.numel() == 2 else None
         for odd, left, right, reduce in self.terms:
-            lhs = (flipped if odd else full) * left
-            rhs = full * right
+            if flipped is None:
+                lhs, rhs = _products(full, self.layout.bits, left, odd, self.fused)
+            else:
+                lhs = (flipped if odd else full) * left
+                rhs = full * right
             out = reduce(out, lhs.unsqueeze(1), rhs.unsqueeze(1))
         return out.squeeze(1)

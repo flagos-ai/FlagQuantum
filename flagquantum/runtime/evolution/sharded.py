@@ -96,14 +96,17 @@ def select_candidate(
         and plan.tier_search is None
         and plan.memory_limit_bytes is None
     ):
-        eligible = p.initial.shape == (2, 2) and plan.local_kernel == "triton_csr"
-        # Negotiate both capabilities with the existing planning collective.
-        flag = torch.tensor(
-            int(eligible) + int(eligible and preserves_parity(p)), device=ctx.device
+        # Independent capabilities share one collective. Multi-orbital
+        # sectors reduce traffic without using the two-level projection.
+        flags = torch.tensor(
+            [
+                int(p.initial.shape == (2, 2) and plan.local_kernel == "triton_csr"),
+                int(preserves_parity(p)),
+            ],
+            device=ctx.device,
         )
-        dist.all_reduce(flag, op=dist.ReduceOp.MIN, group=ctx.process_group)
-        level = int(flag.item())
-        projected, paired = level >= 1, level == 2
+        dist.all_reduce(flags, op=dist.ReduceOp.MIN, group=ctx.process_group)
+        projected, paired = map(bool, flags.tolist())
     use, reason, estimate = select_distribution(
         modes=sum(p.mode_counts),
         tier=p.max_tier,
@@ -150,7 +153,7 @@ def select_distribution(
     # the local work even with graph replay.
     if projected:
         floor = max(floor, 96 * 1024 if cuda_graph and ranks >= 4 else 192 * 1024)
-    if paired:
+    if projected and paired:
         # Compact local stages leave less compute to amortize the exchange.
         if not cuda_graph or ranks < 4:
             floor = max(floor, 256 * 1024)

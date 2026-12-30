@@ -301,19 +301,63 @@ over ranks after partitioning, so they need not occur on the same rank.
 
 ### Parity-preserving hierarchy evolution
 
-For eligible two-level fermionic and mixed reservoirs, direct RK4 stores
-two complex numbers per auxiliary block throughout the solve. For even
-fermion occupation they are the diagonal entries. For odd occupation they
-are the off-diagonal entries in row order. The same layout applies to RK
-stages and to rows exchanged between ranks. No tolerance cutoff or
-precision change is involved.
+Fixed-tier direct RK4 can store half of each auxiliary matrix for
+fermionic and mixed reservoirs. In a binary occupation basis, group basis
+vectors by the parity of their number of occupied sites. An auxiliary
+block with even fermion occupation connects states of equal parity.
+An odd block connects opposite sectors. This also applies to RK stages
+and rows exchanged between ranks. Coherences within a sector, including
+the hopping coherence between `|01>` and `|10>`, are retained exactly.
 
-This path requires fixed-tier inference from a diagonal initial density,
-a diagonal Hamiltonian, diagonal bosonic operators and purely off-diagonal
-fermionic operators. The planner checks exact zeros in the dense operators.
-All ranks must qualify for sharded execution. Gradients, collapse operators,
-explicit memory limits, continuation from a checkpoint, adaptive searches,
-full history and unsupported layouts retain dense evolution.
+The planner checks for exact structural zeros in power-of-two dimensions.
+The initial density, Hamiltonian and bosonic operators must preserve parity.
+Each fermionic coupling must flip it. All ranks must qualify for sharded
+execution. Gradients, drives, collapse operators, explicit memory limits,
+continuation from a checkpoint, adaptive searches, full history and
+unsupported layouts retain dense evolution.
+
+For a double dot, the two registers label sites. For the Anderson impurity,
+they label the two spin orbitals of one site. The illustrative exponential
+coefficients below are independent inputs for each orbital.
+
+```python
+import flagquantum as fq
+
+d = fq.dynamics
+f = fq.fermion
+a = fq.Register(1, name="a")
+b = fq.Register(1, name="b")
+na, nb = f.number(a), f.number(b)
+hopping = f.create(a) * f.annihilate(b) + f.create(b) * f.annihilate(a)
+double_dot = 0.25 * na - 0.1 * nb + 0.18 * hopping
+anderson = -0.4 * (na + nb) + 0.8 * na * nb
+
+
+def lead(site, frequency):
+    bath = d.FermionicBath(
+        eta_plus=[0.13 + 0.1 * frequency],
+        eta_minus=[0.13 - 0.1 * frequency],
+        gamma_plus=[0.8 - 1j * frequency],
+        gamma_minus=[0.8 + 1j * frequency],
+    )
+    return d.Interaction(operator=f.annihilate(site), bath=bath)
+
+
+for h in (double_dot, anderson):
+    system = d.OpenQuantumSystem(
+        registers=[a, b],
+        hamiltonian=h,
+        interactions=[lead(a, 0.3), lead(b, -0.3)],
+    )
+    plan = fq.plan(
+        system,
+        solver=d.DQME(max_tier=3),
+        initial_state={a: 1, b: 0},
+        times=[0.0, 0.01, 0.02, 0.03],
+    )
+    print(plan.to_dict()["state_encoding"], plan.state_bytes)
+    print(fq.run(plan).density_matrices[-1])
+```
 
 Automatic placement accounts for the lower work per block when deciding
 whether to shard. Explicit sharding still uses the entire process group.
