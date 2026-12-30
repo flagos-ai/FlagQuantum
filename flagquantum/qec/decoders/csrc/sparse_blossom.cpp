@@ -180,8 +180,15 @@ PyObject* create(PyObject*, PyObject* arguments) {
     }
 }
 
+struct Direct {
+    size_t other;
+    pm::weight_int weight;
+    std::vector<size_t> labels;
+};
+
 pm::MatchingResult decode_row(pm::Mwpm& solver, const std::vector<size_t>& events,
-                              uint8_t* wide = nullptr) {
+                              uint8_t* wide = nullptr,
+                              const std::vector<std::vector<Direct>>* direct = nullptr) {
     solver.flooder.queue.cur_time = 0;
     for (size_t detector : events) {
         solver.create_detection_event(&solver.flooder.graph.nodes[detector]);
@@ -207,6 +214,23 @@ pm::MatchingResult decode_row(pm::Mwpm& solver, const std::vector<size_t>& event
             if (node.region_that_arrived) {
                 solver.shatter_blossom_and_extract_match_edges(node.region_that_arrived_top, matches);
             }
+        }
+        // Wide windows only request label parity. Once Blossom has chosen
+        // the matching, a certified unique one-edge path needs no search.
+        if (direct && !direct->empty()) {
+            const auto* nodes = solver.flooder.graph.nodes.data();
+            std::erase_if(matches, [&](const pm::CompressedEdge& pair) {
+                if (!pair.loc_to) return false;
+                size_t first = pair.loc_from - nodes, second = pair.loc_to - nodes;
+                if (second < first) std::swap(first, second);
+                for (const auto& edge : (*direct)[first]) {
+                    if (edge.other != second) continue;
+                    result.weight += edge.weight;
+                    for (auto label : edge.labels) wide[label] ^= 1;
+                    return true;
+                }
+                return false;
+            });
         }
         solver.extract_paths_from_match_edges(matches, wide, result.weight);
         return result;
@@ -389,10 +413,6 @@ struct Window {
     // short streams, with the same lifetime and eviction as the matcher.
     std::vector<std::vector<size_t>> groups;
     std::vector<size_t> touched;
-    struct Direct {
-        size_t other;
-        std::vector<size_t> labels;
-    };
     std::vector<std::vector<Direct>> direct;
 
     // Any alternative to a direct pair uses distinct incident edges at
@@ -409,7 +429,8 @@ struct Window {
         direct.resize(n);
         for (auto& e : edges) {
             if (e.second != n && e.weight < minimum[e.first] + minimum[e.second]) {
-                direct[e.first].push_back({e.second, std::move(e.observables)});
+                direct[e.first].push_back({
+                    e.second, static_cast<pm::weight_int>(2 * e.weight), std::move(e.observables)});
             }
         }
     }
@@ -652,7 +673,7 @@ struct Stream {
         ++part_solves;
         if (m.observables > observable_capacity) {
             prediction.assign(m.observables, 0);
-            decode_row(m.solver, events, prediction.data());
+            decode_row(m.solver, events, prediction.data(), &w.direct);
             const auto end = prediction.data() + prediction.size();
             auto cur = prediction.data();
             while (auto found = std::memchr(cur, 1, end - cur)) {
@@ -822,7 +843,24 @@ struct Stream {
 
     size_t shot_row(const uint8_t* row, size_t shot, size_t first, size_t width) {
         size_t fired = 0;
-        for (size_t pos = first; pos < first + width;) {
+        size_t pos = first;
+        // Read complete little-endian words without alignment assumptions.
+        // Non-byte-aligned rounds and the final partial word use the bit loop.
+        if constexpr (std::endian::native == std::endian::little) {
+            if (first % 8 == 0) {
+                while (first + width - pos >= 64) {
+                    uint64_t bits;
+                    std::memcpy(&bits, row + pos / 8, sizeof(bits));
+                    while (bits) {
+                        fire(shot, pos - first + std::countr_zero(bits));
+                        bits &= bits - 1;
+                        ++fired;
+                    }
+                    pos += 64;
+                }
+            }
+        }
+        while (pos < first + width) {
             auto shift = pos % 8;
             auto take = std::min(8 - shift, first + width - pos);
             unsigned bits = (row[pos / 8] >> shift) & ((1u << take) - 1);

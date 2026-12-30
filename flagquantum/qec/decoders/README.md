@@ -132,3 +132,39 @@ Neither metric measures streaming feedback. A live controller also needs
 a sustained syndrome input test, a final-round feedback deadline and a
 backlog measurement. Independent shots cannot stand in for consecutive
 rounds of a single evolving state.
+
+### Causal surface-memory replay
+
+The native window stream retains detector parity across commits. When a
+window tracks more than 64 logical and carry labels, the solver recovers
+the matched paths to find their label flips. For a matched pair with a
+direct edge strictly cheaper than the sum of its endpoints' minimum
+incident weights, any alternative path must cost more. The stream can
+apply that edge's labels and weight directly. All comparisons use the
+solver's quantized units. Ties, boundary matches and longer paths still
+go through path recovery. This shortcut operates after matching.
+
+Run the following from a build with the bundled matching extension,
+NumPy, Stim and PyMatching installed.
+
+```sh
+python tools/development/compare_surface_stream.py --distances 5 7 9 11 13 15
+python tools/development/compare_surface_stream.py --distances 9 13 15 --lookahead 3
+```
+
+Each trajectory is a single rotated Z memory with 16 packets of d rounds.
+The initial and terminal detector layers are half width. The terminal
+layer arrives with the last packet. The decoder commits d rounds at a
+time after observing d additional rounds by default. Reducing lookahead
+can change predictions. The tool reports disagreements with full-graph
+PyMatching and failures against the simulated logical observable.
+
+Replay uses one CPU thread and prebuilt windows. The unpaced pass reports
+mean service time per round including the final drain. The paced pass
+releases a packet every d microseconds using a host spin wait. It reports
+feedback delay from the scheduled last packet to the returned logical bit
+and the worst packet start delay within each trajectory. A start delay of
+at least one packet interval indicates backlog. The clock restarts between
+trajectories. Simulation, packing, graph construction, stream allocation
+and hardware transport are outside the measurements. This is a host
+replay experiment with finite trajectories. Controller latency remains unmeasured.
