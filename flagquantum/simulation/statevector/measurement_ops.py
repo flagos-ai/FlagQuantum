@@ -16,12 +16,13 @@ if TYPE_CHECKING:
 def _expectation_z(circuit: Circuit, qubits: tuple[int, ...]) -> torch.Tensor:
     """Evaluate per-qubit Z expectations for a local statevector circuit."""
 
-    from .local import state
-
     for qubit in qubits:
         if not 0 <= qubit < circuit.n_qubits:
             raise ValueError("wire is outside the statevector")
-    probabilities = torch.abs(state(circuit)) ** 2
+    # Read the circuit's own state accessor rather than the statevector helper:
+    # register layouts keep their gates on the mixed executor, so the qubit-only
+    # instruction list is empty and would report the initial state instead.
+    probabilities = circuit.probabilities()
     key = (qubits, str(probabilities.device), probabilities.dtype)
     signs = circuit._statevector_z_signs.get(key)
     if signs is None:
@@ -48,12 +49,13 @@ def _expectation_pauli_string(
 ) -> torch.Tensor:
     """Evaluate one X/Y/Z product observable for a local statevector circuit."""
 
-    from .local import _apply_gate_matrix, state
+    from .local import _apply_gate_matrix
     from .pauli_expectation_dispatch import (
         _try_apply_cataloged_statevector_pauli_expectation,
     )
 
-    current_state = state(circuit)
+    n_qubits = circuit.n_qubits
+    current_state = circuit.state()
     operators = tuple(
         (qubit, axis)
         for axis, qubits in (("X", x), ("Y", y), ("Z", z))
@@ -66,7 +68,7 @@ def _expectation_pauli_string(
     ):
         from .expectation_autograd import _apply_pauli_expectation
 
-        return _apply_pauli_expectation(current_state, operators, circuit.n_qubits)
+        return _apply_pauli_expectation(current_state, operators, n_qubits)
     dispatched = _try_apply_cataloged_statevector_pauli_expectation(
         current_state, operators
     )
@@ -82,7 +84,7 @@ def _expectation_pauli_string(
                 transformed,
                 matrix,
                 (qubit,),
-                circuit.n_qubits,
+                n_qubits,
                 uses_diagonal_kernel=False,
             )
     value = complex_mul(complex_conj(current_state), transformed).sum(dim=-1)
