@@ -109,25 +109,25 @@ def literal_matrices(
         matrices.update(zip(indices, batch.contiguous().unbind(), strict=True))
     if not matrices:
         return ()
-    # The same fixed CX matrix is read by every factor, independent of
-    # physical operands. Keep custom matrices and metadata on the normal path.
-    cx = None
+    # Fixed controlled gates depend on operand order only at application
+    # time. Resolve each matrix once per preparation, device and dtype.
+    constants: dict[str, torch.Tensor] = {}
     for i, g in enumerate(instructions):
         if i in matrices:
             continue
         fixed = (
-            g.name == "cx"
+            g.name in {"cx", "cz"}
             and len(g.wires) == 2
             and not g.params
             and not g.metadata
             and g.matrix is None
         )
-        if fixed and cx is not None:
-            matrices[i] = cx
+        if fixed and g.name in constants:
+            matrices[i] = constants[g.name]
         else:
             matrices[i] = _instruction_matrix(g, device=device, dtype=dtype)
             if fixed:
-                cx = matrices[i]
+                constants[g.name] = matrices[i]
     return tuple(matrices[i] for i in range(len(instructions)))
 
 
@@ -206,6 +206,22 @@ def run_steps(sweep: _ShardedForwardSweep) -> None:
         if key is not None:
             if plan is None:
                 plan = Replay(key, rank=sweep.rank, initial_sectors=sectors)
+                # Only amortize speculative loads on long, single-node sweeps.
+                if (
+                    sweep.world_size == sweep.local_world_size == 8
+                    and sweep.ir.n_wires == 32
+                    and len(sweep.ir.instructions) >= 1024
+                    and sweep.forward_only
+                    and sweep.swaps_before
+                    and sweep.shard_state.amplitudes.dtype == torch.complex64
+                ):
+                    from flagquantum.simulation.statevector.triton.sharding import (
+                        prepare_shard_kernels,
+                    )
+
+                    prepare_shard_kernels(
+                        sweep.shard_state.amplitudes.device, sweep.shard_functions
+                    )
                 _record(sweep, plan)
                 expected_communication = sum(
                     map(len, sweep.swaps_before.values())

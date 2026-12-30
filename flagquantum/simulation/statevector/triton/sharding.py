@@ -37,6 +37,7 @@ __all__ = [
     "codec_runtime",
     "Functions",
     "resolve_shard_kernel",
+    "prepare_shard_kernels",
     "involution",
     "missing_variants",
     "move_joint_sectors",
@@ -61,6 +62,26 @@ def resolve_shard_kernel(
     if kind in ("shard-split2", "shard-split3") and aot._device_arch(device) != 80:
         return None
     return shard_aot.function(device, kind, cache)
+
+
+def prepare_shard_kernels(device: torch.device, cache: Functions) -> None:
+    """Resolve common SM80 kernels before queued exchanges can block module loads."""
+    if aot._device_arch(device) != 80:
+        return
+    from ...kernels.triton.statevector.aot.catalog import _ARTIFACTS
+
+    families = (
+        "shard-tile",
+        "shard-bridge",
+        "shard-sector-",
+        "shard-joint",
+        "shard-split",
+    )
+    for kind in _ARTIFACTS:
+        if kind in ("shard-single", "factor-bridge") or (
+            kind.startswith(families) and not kind.endswith("-low")
+        ):
+            resolve_shard_kernel(device, kind, cache)
 
 
 def replay_identity(device: torch.device) -> tuple[Path, int] | None:
