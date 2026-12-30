@@ -370,10 +370,20 @@ With at least eight sites per rank on average, a boundary owner may
 advance disjoint local pairs before waiting for its peer. For outer
 bond dimensions L and R the thin split must fit the cap, so
 `2 * min(L, R) <= max_bond`. A stride of two leaves both outer dimensions
-unchanged. The scan stops before a product expansion or a possible
-projection. Either identity orientation can be computed early when
-the choice depends only on those dimensions. All center updates and
-projections stay in circuit order.
+unchanged. The ordinary scan stops before a product expansion or a
+possible projection. Either identity orientation can be computed early
+when the choice depends only on those dimensions.
+
+On NCCL at a projected cut with a cap of at least 64, the scan can skip pending
+projections and advance exact pairs farther along the same layer. The
+right owner can do this after sending its boundary tensor. In reverse
+order the left owner can work before receiving the boundary tensor.
+At the first local cut, work can also precede an incoming gauge if the
+opposite exterior is already aligned. Each advanced pair must retain its
+internal bond and preserve the exterior isometry (right for ascending,
+left for descending). The scan examines at most 128 following gates and
+stops at a product expansion, a stride change or the shard edge. Center
+updates, projections and split records remain in circuit order.
 At high entanglement most pairs require projection, limiting parallelism.
 
 [Two A100s](https://github.com/flagos-ai/FlagQuantum/actions/runs/52681419993/job/163036348727),
@@ -442,3 +452,26 @@ The comparison includes a 1.5% slowdown on the 64-site ascending case.
 The number of inter-rank messages and bytes was unchanged on this pair.
 Normalized infidelity relative to the prior pair remained below 8e-11.
 Maximum rank peak allocation rose by at most 0.13 MiB.
+
+### Overlap across projected brickwork cuts
+
+[Two A100s](https://github.com/flagos-ai/FlagQuantum/actions/runs/52687588585/job/163056540512),
+complex64, same timing protocol. The [probe](https://github.com/flagos-ai/FlagQuantum/blob/dc86680d11e46544431d35327cec2c501faa8acd/tests/distributed/mps_auto_gpu.py)
+disables only the new lookahead across projections in the control.
+The last two columns count exact pairs advanced at a boundary and before
+an incoming gauge, respectively, in a separate diagnostic pass.
+
+Sites/depth/cap | Direction | Single ms | Pair before ms | Pair after ms | Boundary | Gauge
+---|---|---:|---:|---:|---:|---:
+32/16/64 | Ascending | 375.16 | 387.94 | 384.77 | 15 | 15
+64/16/64 | Ascending | 1090.53 | 949.13 | 941.48 | 15 | 15
+64/16/64 | Descending | 1092.40 | 959.85 | 955.84 | 15 | 15
+32/18/128 | Ascending | 552.59 | 516.23 | 508.93 | 18 | 20
+32/16/64 | Alternate | 348.92 | 353.70 | 349.52 | 15 | 15
+
+Pair medians fell by 0.4–1.4%, small enough to warrant repeat measurements.
+Both 32-site cases at cap 64 remained slower than a single GPU.
+Distributed tensors and ordered truncation records matched exactly.
+Message and byte counts were unchanged. Peak rank allocation rose by up
+to 0.50 MiB. Gloo keeps the previous schedule because results varied,
+including a 5% slowdown on four CPU processes at 64 sites descending.

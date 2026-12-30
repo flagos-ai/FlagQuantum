@@ -49,8 +49,6 @@ from .compiled_layers import (
     require_layer_cache_drained,
 )
 from .distribution import (
-    _advance_disjoint_layer,
-    _advance_right_tail,
     _balance_sweep_storage,
     _ForwardReport,
     _global_mps_layout,
@@ -78,6 +76,11 @@ from .factorization import (
     MemoryProvider,
     _forward_svd_policy,
     cuda_factorization_memory_snapshot,
+)
+from .lookahead import (
+    _advance_disjoint_layer,
+    _advance_right_tail,
+    _projected_layer_work,
 )
 from .metadata_transport import all_gather_json
 from .p2p_transport import (
@@ -552,6 +555,7 @@ def execute_torch_distributed_mps_forward(
             and capped_transport is not None
         )
         advance_from = planned_rebalance[0] if planned_rebalance else 0
+        pipeline = full_sweeps or (brickwork and advance_layers and backend == "nccl")
         product_stop = 0
         rotation_stop = 0
         packed_rotations = False
@@ -791,7 +795,16 @@ def execute_torch_distributed_mps_forward(
             wires = instruction.wires
             owners = {owner_by_wire[wire] for wire in wires}
             product = instruction_index in product_splits
+            tail = None
             if sweep is not None and len(wires) == 2:
+                if pipeline and sweep.cap >= 64 and rank in owners:
+                    tail = _projected_layer_work(
+                        state,
+                        ir.instructions,
+                        instruction_index,
+                        *advance_args,
+                        adjacent=_advance_right_tail if full_sweeps else None,
+                    )
                 if shard_order:
                     sweep.select_block(shard_order, two_site_gate_index, state)
                 sweep.prepare(state, min(wires), product, local_exact=ordered_sweep)
@@ -930,8 +943,12 @@ def execute_torch_distributed_mps_forward(
                     )
                     local_count += 1
             else:
-                if (
+                if tail is not None and rank == owner_by_wire[min(wires)]:
+                    tail()
+                    tail = None
+                elif (
                     advance_layers
+                    and tail is None
                     and rank in owners
                     and two_site_gate_index >= advance_from
                 ):
@@ -957,23 +974,7 @@ def execute_torch_distributed_mps_forward(
                     transport=capped_transport or p2p_transport,
                     identity=sweep is not None and sweep.identity,
                     weights_left=sweep is not None and sweep.weights_left,
-                    right_work=(
-                        partial(
-                            _advance_right_tail,
-                            state,
-                            ir.instructions,
-                            instruction_index,
-                            sweep.bonds,
-                            pair_rotations,
-                            early,
-                        )
-                        if full_sweeps
-                        and sweep is not None
-                        and sweep.cap >= 64
-                        and rank == owner_by_wire[max(wires)]
-                        and sweep.projecting
-                        else None
-                    ),
+                    right_work=tail,
                 )
                 del matrix
                 boundary_count += 1

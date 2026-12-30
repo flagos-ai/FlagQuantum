@@ -533,7 +533,7 @@ def check_disjoint_layers(device: torch.device, *, canonical: bool = False) -> N
     import random
     from unittest.mock import patch
 
-    from flagquantum.runtime.executors.mps import forward
+    from flagquantum.runtime.executors.mps import forward, lookahead
 
     if dist.get_world_size() not in (2, 4):
         return
@@ -551,12 +551,18 @@ def check_disjoint_layers(device: torch.device, *, canonical: bool = False) -> N
                 circuit.rxx(left, left + 1, 0.71)
 
     advance = forward._advance_disjoint_layer
-    hits = torch.zeros(2, device=device)
+    hits = torch.zeros(4, device=device)
 
-    def observe(state, instructions, index, completed, *args):
+    def observe(state, instructions, index, completed, *args, projected=0):
         count = len(completed)
-        advance(state, instructions, index, completed, *args)
-        direction = int(min(instructions[index].wires) in state.local_tensors)
+        advance(state, instructions, index, completed, *args, projected=projected)
+        if projected:
+            direction = 2 + int(projected < 0)
+            side = "right" if projected > 0 else "left"
+            for info in list(completed.values())[count:]:
+                assert info["method"] == f"identity_{side}_gauge"
+        else:
+            direction = int(min(instructions[index].wires) in state.local_tensors)
         hits[direction] += len(completed) - count
 
     opts = dict(
@@ -565,11 +571,21 @@ def check_disjoint_layers(device: torch.device, *, canonical: bool = False) -> N
         max_bond=64 if canonical else 4,
         canonical_truncation=canonical,
     )
-    with patch.object(forward, "_advance_disjoint_layer", observe):
+    with (
+        patch.object(forward, "_advance_disjoint_layer", observe),
+        patch.object(lookahead, "_advance_disjoint_layer", observe),
+    ):
         actual = execute_torch_distributed_mps_forward(circuit, **opts)
     dist.all_reduce(hits)
-    assert hits.min().item() > 0
-    with patch.object(forward, "_advance_disjoint_layer", lambda *args: None):
+    assert hits[:2].min().item() > 0
+    if canonical and dist.get_backend() == "nccl":
+        assert hits[2:].min().item() > 0
+    else:
+        assert hits[2:].sum().item() == 0
+    with (
+        patch.object(forward, "_advance_disjoint_layer", lambda *args: None),
+        patch.object(forward, "_projected_layer_work", lambda *args, **kwargs: None),
+    ):
         baseline = execute_torch_distributed_mps_forward(circuit, **opts)
     assert actual.truncation_records == baseline.truncation_records
     assert any(r["discarded_weight"] > 1e-6 for r in actual.truncation_records)

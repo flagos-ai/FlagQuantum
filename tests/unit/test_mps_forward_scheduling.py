@@ -722,3 +722,36 @@ def test_canonical_sweep_keeps_exact_flanks_and_tracks_products() -> None:
     assert sweep.identity and (sweep.first, sweep.last) == (6, 13)
     sweep.prepare(state, 2, product=True, local_exact=True)
     assert not sweep.identity and (sweep.first, sweep.last) == (2, 13)
+
+
+def test_projected_lookahead_requires_an_aligned_unchanged_exterior() -> None:
+    from unittest.mock import Mock, patch
+
+    from flagquantum.runtime.executors.mps import lookahead
+    from flagquantum.runtime.executors.mps.canonicalization import _TruncationSweep
+    from flagquantum.runtime.executors.mps.p2p_transport import TORCH_DISTRIBUTED_P2P
+
+    circuit = fq.Circuit(24)
+    for left in range(12, 23, 2):
+        circuit.rzz(left, left + 1, 0.3)
+    gates = ensure_circuit_ir(circuit).instructions
+    state = Mock(spec=forward.RankOwnedMPSState)
+    state.rank = 1
+    state.ownership = (tuple(range(12)), tuple(range(12, 24)))
+    state.local_tensors = {i: torch.empty(0) for i in range(12, 24)}
+    sweep = _TruncationSweep(24, 64, TORCH_DISTRIBUTED_P2P)
+    sweep.square_gauges = True
+    sweep.bonds = [min(64, 1 << min(i, 24 - i)) for i in range(25)]
+    sweep.first, sweep.last = 10, 14
+    # Cuts 12, 14 and 16 require projection. Cut 18 is the first exact pair.
+    with patch.object(lookahead, "apply_rank_local_mps_instruction") as apply:
+        assert (
+            lookahead._projected_layer_work(state, gates, 0, {}, sweep, {}, {}) is None
+        )
+        sweep.last = 13
+        lookahead._projected_layer_work(state, gates, 0, {}, sweep, {3: 1}, {})
+        sweep.bonds[19] = 16
+        lookahead._projected_layer_work(state, gates, 0, {}, sweep, {}, {})
+        sweep.bonds[18:21] = [16, 32, 16]
+        lookahead._projected_layer_work(state, gates, 0, {}, sweep, {}, {})
+        apply.assert_not_called()

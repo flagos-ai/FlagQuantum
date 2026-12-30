@@ -23,12 +23,11 @@ from ....simulation.mps.parity import (
     sector_diagnostics,
 )
 from ....simulation.mps.rank_local import (
-    apply_rank_local_mps_instruction,
-    identity_gauge_site,
-    identity_gauge_weight,
+    apply_two_mps_tensors_with_info as _apply_two_mps_tensors_with_info,
 )
 from ....simulation.mps.rank_local import (
-    apply_two_mps_tensors_with_info as _apply_two_mps_tensors_with_info,
+    identity_gauge_site,
+    identity_gauge_weight,
 )
 from ....simulation.mps.rank_local import (
     tensor_nbytes as _tensor_nbytes,
@@ -89,123 +88,6 @@ def _prefetch_context(
             return nullcontext()
         return transport.prefetch(state.owner(site), site, state.local_tensors[left])
     return nullcontext()
-
-
-def _advance_disjoint_layer(
-    state: RankOwnedMPSState,
-    instructions: Sequence[Instruction],
-    index: int,
-    completed: dict[int, Mapping[str, Any]],
-    sweep: _TruncationSweep | None,
-    products: Mapping[int, int],
-    rotations: dict[int, torch.Tensor],
-) -> None:
-    """Compute the local part of a brickwork layer before blocking on its edge.
-
-    Local splits only read the two input tensors. A stride of two keeps each
-    pair disjoint from the boundary and every preceding pair. The main loop
-    consumes split diagnostics in circuit order.
-    """
-    local = state.local_tensors
-    left = min(instructions[index].wires)
-    step = -2 if left in local else 2
-    for pos in range(index + 1, min(index + 129, len(instructions))):
-        left += step
-        gate = instructions[pos]
-        if (
-            left not in local
-            or left + 1 not in local
-            or gate.wires
-            not in (
-                (left, left + 1),
-                (left + 1, left),
-            )
-        ):
-            break
-        identity = False
-        if sweep is not None:
-            # Only exact pairs can run before center alignment. Their outer
-            # bonds do not change on a stride-two run. A right identity
-            # depends on the unresolved interval unless square gauges are enabled.
-            rows, cols = sweep.bonds[left], sweep.bonds[left + 2]
-            if pos in products or 2 * min(rows, cols) > sweep.cap:
-                break
-            identity = sweep.cap >= 64
-            if identity and rows > cols and not sweep.square_gauges:
-                break
-        ref = local[left]
-        pair, info = apply_rank_local_mps_instruction(
-            gate,
-            (ref, local[left + 1]),
-            state.config,
-            bsz=1,
-            dtype=ref.dtype,
-            device=ref.device,
-            matrix=rotations.pop(pos, None),
-            identity=identity,
-        )
-        assert info is not None
-        local[left], local[left + 1] = pair
-        completed[pos] = info
-
-
-def _advance_right_tail(
-    state: RankOwnedMPSState,
-    instructions: Sequence[Instruction],
-    index: int,
-    dimensions: list[int],
-    rotations: dict[int, torch.Tensor],
-    completed: dict[int, Mapping[str, Any]],
-) -> None:
-    """Run commuting exact gates while the left owner projects the boundary.
-
-    Leave every intervening projection and the first exact neighbor
-    pending. Later same-axis rotations commute with that neighbor and
-    preserve the right isometry seen by the projections.
-    """
-    start = max(instructions[index].wires)
-    local = state.local_tensors
-    cap = state.config.max_bond
-    pending = None
-    for pos in range(index + 1, len(instructions)):
-        gate = instructions[pos]
-        left = start + pos - index - 1
-        if left + 1 not in local or gate.wires not in (
-            (left, left + 1),
-            (left + 1, left),
-        ):
-            break
-        # In the saturated interior the next projection keeps the
-        # existing bond size. Never consume its inputs ahead of time.
-        if (
-            pending is None
-            and dimensions[left] == dimensions[left + 1] == dimensions[left + 2] == cap
-        ):
-            continue
-        if (
-            dimensions[left + 1] != 2 * dimensions[left + 2]
-            or dimensions[left] <= dimensions[left + 2]
-        ):
-            break
-        if pending is None:
-            pending = gate.name
-            continue
-        if gate.name != pending:
-            break
-        ref = local[left]
-        pair, info = apply_rank_local_mps_instruction(
-            gate,
-            (ref, local[left + 1]),
-            state.config,
-            bsz=1,
-            dtype=ref.dtype,
-            device=ref.device,
-            matrix=rotations.pop(pos, None),
-            identity=True,
-        )
-        assert info is not None
-        local[left], local[left + 1] = pair
-        completed[pos] = info
 
 
 def _one_way_split(
