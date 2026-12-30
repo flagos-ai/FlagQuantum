@@ -40,14 +40,10 @@ class Rule:
     generator: int
 
 
-def _scatter(value: int, a: int, b: int) -> int:
-    return ((value & 3) << a) | ((value >> 2) << b if b != a else 0)
-
-
 def _clifford(name: str, wires: tuple[int, ...]) -> Rule:
     a, b = 2 * wires[0], 2 * wires[-1]
     table = TABLES[name]
-    delta = tuple(_scatter((value & 15) ^ i, a, b) for i, value in enumerate(table))
+    delta = tuple((value & 15) ^ i for i, value in enumerate(table))
     factor = tuple(-1.0 if value & 16 else 1.0 for value in table)
     return Rule(a, b, delta, factor, (0.0,) * 16, 0)
 

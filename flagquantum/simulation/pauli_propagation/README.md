@@ -54,7 +54,7 @@ timings. CUDA context startup and first-time compilation are excluded.
 ## Sparse propagation through rotations
 
 Use `SparsePauliPlan` when a single input Pauli may become a weighted sum.
-The plan snapshots static CircuitIR gates up to 32 wires. Supported rotations
+The plan snapshots static CircuitIR gates up to 1024 wires. Supported rotations
 are RX, RY, RZ, RXX, RYY, RZZ, phase, T and its adjoint, together with the
 Clifford gates accepted by the batch route. Angles must be finite real scalars
 in radians. For a longer Pauli product, lower the rotation into basis changes,
@@ -76,17 +76,23 @@ assert approx.term_count == 1
 assert abs(approx.expectation - full.expectation) <= approx.discarded_l1
 ```
 
-The implementation stores two bits per wire in a uint64 key and real
+The implementation stores two bits per wire in a little-endian array of
+uint64 words (32 wires per word) and real
 float64 coefficients. Each rotation maps an anticommuting term Q to
 cos(theta) Q + i sin(theta) P Q for generator P. Merge duplicate keys
 before pruning. The CUDA kernel fuses a run of Clifford instructions with
-the following rotation in the reverse walk. Sorting and compaction stay on
-device. Dynamic sizes and pruning totals can synchronize with the host.
+the following rotation in the reverse walk. When branches can overlap, the GPU builds an
+open-addressed hash table and compares every word on lookup. Each term
+can have only one partner under XOR with a fixed generator. The CPU uses
+lexicographic sorting. GPU compaction stays on device. Dynamic sizes and pruning totals can synchronize with the host.
 Only request `return_terms=True` when a Python dictionary is needed.
 
 By default there is no truncation. The number of terms can grow exponentially.
 Use `max_terms` to cap the number retained after each rotation. Intermediate
-arrays can contain twice that many candidate terms plus sorting workspace.
+arrays can contain twice that many candidate terms plus merge and pruning workspace.
+For up to 2048 candidates the GPU uses a shared-memory stable sort for
+caps and adaptive budgets. Larger sets use device-wide sorting. Ties follow
+the incoming row order, which can differ between CPU and GPU.
 A positive `cutoff` removes coefficients with smaller absolute magnitude.
 With only `error_budget`, the plan divides the remaining allowance among
 remaining rotations and drops the smallest terms that fit each share. With
@@ -107,3 +113,26 @@ Qiskit Addon OBP. Both measurements use prebuilt input circuits. The
 coefficient comparison includes plan construction and host output for both
 FlagQuantum paths. The expectation comparison reports prepared plans and
 a separate GPU timing including construction. All timings exclude first JIT.
+
+### Wide-register benchmarks
+
+Run from the repository root with FlagQuantum installed. For Julia, clone
+PauliPropagation.jl at commit `16ef1405088ee7f66b91c4567074a5b0bdc3195c`
+and set `PP` to that checkout.
+
+```sh
+julia --project="$PP" -e 'using Pkg; Pkg.instantiate()'
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+julia --project="$PP" -t1 benchmarks/internal/evidence/wide_pauli.jl
+python benchmarks/internal/evidence/wide_pauli.py
+python benchmarks/internal/evidence/wide_pauli.py --device cuda
+python benchmarks/internal/evidence/wide_pauli.py --device cuda --scaling
+```
+
+Compare the term counts and zero-state expectations first. The paired
+scripts report median wall times over nine warm calls with prepared
+inputs. FlagQuantum reuses a plan. Julia calls Performance.propagate on
+a gate vector and then overlapwithzero. GPU timings include scalar readback.
+The 8 to 18 active wires span the register. Register width does not imply
+a dense circuit. The separate scaling run measures seven warm calls per
+case and reports discarded L1 mass alongside latency.

@@ -112,7 +112,7 @@ def test_cancellation_budget_and_top_wire(device: str) -> None:
 @pytest.mark.unit
 def test_reject_invalid_inputs() -> None:
     with pytest.raises(CapabilityError):
-        SparsePauliPlan(fq.Circuit(33).to_ir())
+        SparsePauliPlan(fq.Circuit(1025).to_ir())
     with pytest.raises(CapabilityError):
         SparsePauliPlan(fq.Circuit(3).ccx(0, 1, 2).to_ir())
     plan = SparsePauliPlan(fq.Circuit(1).to_ir())
@@ -165,3 +165,81 @@ def test_custom_matrix_cannot_be_mistaken_for_named_gate() -> None:
     )
     with pytest.raises(CapabilityError, match="static named gate"):
         SparsePauliPlan(ir)
+
+
+@pytest.mark.parametrize("device", _DEVICES)
+@pytest.mark.parametrize("width", [33, 64, 128, 513, 1024])
+def test_cross_word_rotations_match_small_circuit(device: str, width: int) -> None:
+    """Embedding the same three active wires must preserve every signed term."""
+    if device == "cuda":
+        pytest.importorskip("cupy")
+
+    def plan(n: int, a: int, b: int, c: int) -> SparsePauliPlan:
+        ir = (
+            fq.Circuit(n)
+            .h(a)
+            .cx(a, c)
+            .ry(c, 0.12)
+            .rxx(b, c, 0.9)
+            .swap(a, b)
+            .rz(c, 0.3)
+            .ryy(c, a, -0.7)
+            .cz(c, b)
+            .rzz(a, c, 0.31)
+            .rx(a, -0.3)
+            .rx(a, 0.4)
+            .to_ir()
+        )
+        return SparsePauliPlan(ir, device=device)
+
+    def embed(word: str) -> str:
+        return word[0] + "I" * 30 + word[1] + "I" * (width - 33) + word[2]
+
+    small = plan(3, 0, 1, 2)
+    large = plan(width, 0, 31, width - 1)
+    for label in ("XYZ", "ZIX", "IIY", "XZX"):
+        base = small.readout(label, return_terms=True)
+        wide = large.readout(embed(label), return_terms=True)
+        assert base.terms is not None
+        assert wide.terms == pytest.approx(
+            {embed(k): v for k, v in base.terms.items()}, abs=1e-13
+        )
+        assert wide.expectation == pytest.approx(base.expectation, abs=1e-13)
+
+
+@pytest.mark.parametrize("device", _DEVICES)
+def test_high_word_partner_cancellation(device: str) -> None:
+    if device == "cuda":
+        pytest.importorskip("cupy")
+    c = fq.Circuit(128)
+    for q in range(116, 128):
+        c.ry(q, 0.25)
+    for q in reversed(range(116, 128)):
+        c.ry(q, -0.25)
+    plan = SparsePauliPlan(c.to_ir(), device=device)
+    label = "I" * 116 + "X" * 12
+    result = plan.readout(label, cutoff=1e-14, return_terms=True)
+    assert result.terms == pytest.approx({label: 1.0}, abs=1e-12)
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize("size", [1, 7, 255, 256, 257, 1025, 2048])
+def test_cuda_selection_matches_stable_reference(size: int) -> None:
+    cp = pytest.importorskip("cupy")
+    import numpy as np
+
+    from flagquantum.simulation.kernels.pauli_sparse import select_terms
+
+    values = (
+        np.random.default_rng(size).integers(-32, 33, size=size).astype(np.float64) / 64
+    )
+    magnitude = np.abs(values)
+    cap = max(1, size // 3)
+    keep = magnitude >= 0.125
+    keep[np.argsort(-magnitude, kind="stable")[cap:]] = False
+    actual = select_terms(cp.asarray(values), 0.125, cap, 0.0)
+    np.testing.assert_array_equal(actual.get(), keep)
+    order = np.argsort(magnitude, kind="stable")
+    keep[order] = np.cumsum(magnitude[order]) > 1.25
+    adaptive = select_terms(cp.asarray(values), 0.0, None, 1.25)
+    np.testing.assert_array_equal(adaptive.get(), keep)

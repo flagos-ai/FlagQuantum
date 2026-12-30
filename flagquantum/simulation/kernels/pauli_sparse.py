@@ -1,4 +1,4 @@
-"""Fuse a Clifford run and its following Pauli rotation in one CUDA launch."""
+"""CUDA sparse Pauli updates and exact matching of rotation partners."""
 
 from __future__ import annotations
 
@@ -9,29 +9,187 @@ if TYPE_CHECKING:
 
 
 def sparse_kernel() -> cp.ElementwiseKernel:
-    """Each input contributes a primary term and at most one secondary term."""
+    """Fuse a reverse Clifford run and its following rotation in place."""
 
     import cupy as cp
 
     return cp.ElementwiseKernel(
-        "uint64 key, float64 weight, raw int32 shifts, raw uint64 delta, "
-        "raw float64 factor, raw float64 branch, int32 start, int32 stop",
-        "uint64 updated, float64 primary, float64 secondary",
+        "float64 weight, raw int32 shifts, raw uint8 delta, "
+        "raw float64 factor, raw float64 branch, int32 start, int32 stop, int32 words",
+        "raw uint64 keys, float64 primary, float64 secondary",
         """
-        unsigned long long k = key;
+        const long long base = (long long)i * words;
         double w = weight;
         double extra = 0;
         for (long long g = start; g < stop; ++g) {
-            const int a = (k >> shifts[2*g]) & 3;
-            const int b = (k >> shifts[2*g+1]) & 3;
-            const long long j = 16*g + a + 4*b;
+            const int a = shifts[2*g], b = shifts[2*g+1];
+            const long long ia = base + a/64, ib = base + b/64;
+            const int x = (keys[ia] >> (a%64)) & 3;
+            const int y = (keys[ib] >> (b%64)) & 3;
+            const long long j = 16*g + x + 4*y;
             extra = w * branch[j];
             w *= factor[j];
-            k ^= delta[j];
+            const unsigned long long d = delta[j];
+            keys[ia] ^= (d & 3) << (a%64);
+            keys[ib] ^= (d >> 2) << (b%64);
         }
-        updated = k;
         primary = w;
         secondary = extra;
         """,
         "fq_sparse_pauli",
     )
+
+
+# Distinct incoming terms have distinct keys. Only the row index needs an
+# atomic write. The second launch observes the complete table, and checks
+# every word before accepting a candidate. There are no floating-point atomics.
+_HASH = r"""
+typedef unsigned long long Word;
+__device__ unsigned slot(const Word* row, const Word* change, int words) {
+    Word h = 0x9e3779b97f4a7c15ULL;
+    for (int j = 0; j < words; ++j) {
+        Word x = row[j] ^ (change ? change[j] : 0);
+        h ^= x + (h << 6) + (h >> 2);
+        h = (h ^ (h >> 30)) * 0xbf58476d1ce4e5b9ULL;
+    }
+    h = (h ^ (h >> 27)) * 0x94d049bb133111ebULL;
+    return (unsigned)(h ^ (h >> 31));
+}
+
+extern "C" __global__ void insert_keys(const Word* keys, int* slots,
+                                       int count, int words, unsigned mask) {
+    int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= count) return;
+    unsigned pos = slot(keys + (long long)i * words, nullptr, words) & mask;
+    while (atomicCAS(slots + pos, -1, i) != -1) pos = (pos + 1) & mask;
+}
+
+extern "C" __global__ void combine(const Word* keys, const Word* change,
+    const int* slots, double* primary, double* secondary,
+    int count, int words, unsigned mask) {
+    int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= count || secondary[i] == 0) return;
+    const Word* row = keys + (long long)i * words;
+    unsigned pos = slot(row, change, words) & mask;
+    while (slots[pos] != -1) {
+        const int target = slots[pos];
+        const Word* other = keys + (long long)target * words;
+        int j = 0;
+        while (j < words && (row[j] ^ change[j]) == other[j]) ++j;
+        if (j == words) {
+            // XOR with a fixed generator is a bijection: one writer per target.
+            primary[target] += secondary[i];
+            secondary[i] = 0;
+            return;
+        }
+        pos = (pos + 1) & mask;
+    }
+}
+"""
+
+
+def merge_partners(
+    keys: cp.ndarray, change: cp.ndarray, primary: cp.ndarray, secondary: cp.ndarray
+) -> None:
+    """Fold matching branches in place. Keep unmatched branches for compaction."""
+
+    import cupy as cp
+    import numpy as np
+
+    count, words = keys.shape
+    if not 0 < count < 2**31:
+        raise ValueError("CUDA hash table requires 1 to 2**31-1 terms")
+    capacity = 1 << (2 * count - 1).bit_length()
+    slots = cp.full(capacity, -1, dtype=cp.int32)
+    grid = ((count + 255) // 256,)
+    dims = (np.int32(count), np.int32(words), np.uint32(capacity - 1))
+    cp.RawKernel(_HASH, "insert_keys")(grid, (256,), (keys, slots, *dims))
+    cp.RawKernel(_HASH, "combine")(
+        grid, (256,), (keys, change, slots, primary, secondary, *dims)
+    )
+
+
+# One block owns the small frontier. Order equal magnitudes by original row,
+# matching a stable sort. A positive allowance removes a prefix of ascending
+# magnitudes. A cap keeps a prefix of descending magnitudes instead.
+_SELECT = r"""
+extern "C" __global__ void select_terms(
+    const double* values, unsigned char* keep, int n, int padded,
+    double cutoff, int cap, double allowance) {
+    __shared__ double mag[2048];
+    __shared__ int row[2048];
+    __shared__ double prefix[256];
+    const int t = threadIdx.x;
+    const bool adaptive = allowance > 0;
+    for (int i = t; i < padded; i += 256) {
+        row[i] = i;
+        mag[i] = i < n ? (adaptive ? fabs(values[i]) : -fabs(values[i])) : 1.0e300;
+    }
+    __syncthreads();
+    for (int size = 2; size <= padded; size *= 2) {
+        for (int gap = size / 2; gap; gap /= 2) {
+            for (int k = t; k < padded / 2; k += 256) {
+                const int i = 2*k - (k & (gap-1));
+                const int j = i + gap;
+                bool greater = mag[i] > mag[j] || (mag[i] == mag[j] && row[i] > row[j]);
+                if (greater != ((i & size) != 0)) {
+                    double m = mag[i]; mag[i] = mag[j]; mag[j] = m;
+                    int r = row[i]; row[i] = row[j]; row[j] = r;
+                }
+            }
+            __syncthreads();
+        }
+    }
+    if (!adaptive) {
+        for (int i = t; i < n; i += 256)
+            keep[row[i]] = i < cap && -mag[i] >= cutoff;
+        return;
+    }
+    const int chunk = (n + 255) / 256;
+    const int begin = t * chunk;
+    const int end = min(n, begin + chunk);
+    double sum = 0;
+    for (int i = begin; i < end; ++i) sum += mag[i];
+    prefix[t] = sum;
+    __syncthreads();
+    for (int gap = 1; gap < 256; gap *= 2) {
+        double prev = t >= gap ? prefix[t-gap] : 0;
+        __syncthreads();
+        prefix[t] += prev;
+        __syncthreads();
+    }
+    sum = t ? prefix[t-1] : 0;
+    for (int i = begin; i < end; ++i) {
+        sum += mag[i];
+        keep[row[i]] = sum > allowance;
+    }
+}
+"""
+
+
+def select_terms(
+    values: cp.ndarray, cutoff: float, cap: int | None, allowance: float
+) -> cp.ndarray:
+    """Select up to 2048 terms without materializing a global sort or scan."""
+
+    import cupy as cp
+    import numpy as np
+
+    n = len(values)
+    if not 0 < n <= 2048 or values.dtype != cp.float64 or not values.flags.c_contiguous:
+        raise ValueError("Expected 1 to 2048 contiguous float64 coefficients")
+    keep = cp.empty(n, dtype=cp.bool_)
+    cp.RawKernel(_SELECT, "select_terms")(
+        (1,),
+        (256,),
+        (
+            values,
+            keep,
+            np.int32(n),
+            np.int32(1 << (n - 1).bit_length()),
+            np.float64(cutoff),
+            np.int32(min(cap or n, n)),
+            np.float64(allowance),
+        ),
+    )
+    return keep

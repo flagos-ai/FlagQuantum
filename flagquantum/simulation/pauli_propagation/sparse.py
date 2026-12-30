@@ -30,24 +30,46 @@ class SparseReadout:
     terms: dict[str, float] | None
 
 
+def _words(key: int, count: int) -> list[int]:
+    """Little-endian 64-bit limbs, each containing 32 two-bit symbols."""
+
+    return [(key >> (64 * i)) & ((1 << 64) - 1) for i in range(count)]
+
+
 def _merge(
-    xp: ModuleType, keys: Any, values: Any, extra: Any, generator: int, overlap: bool
+    xp: ModuleType,
+    keys: Any,
+    values: Any,
+    extra: Any,
+    change: Any,
+    overlap: bool,
+    cuda: bool,
 ) -> tuple[Any, Any]:
-    """Merge before pruning. A rotation pairs Q with the unique P xor Q."""
+    """After a rotation, each key can have at most one matching partner."""
+
+    if cuda:
+        if overlap:
+            from flagquantum.simulation.kernels.pauli_sparse import merge_partners
+
+            merge_partners(keys, change, values, extra)
+        # Gather just the surviving keys, including the full high limbs.
+        n = len(values)
+        weights = xp.concatenate((values, extra))
+        rows = xp.flatnonzero(weights)
+        out = keys[rows % n]
+        out ^= (rows >= n)[:, None] * change
+        return out, weights[rows]
 
     split = extra != 0
-    keys = xp.concatenate((keys, keys[split] ^ xp.uint64(generator)))
+    keys = xp.concatenate((keys, keys[split] ^ change))
     values = xp.concatenate((values, extra[split]))
-    if not overlap:
-        keep = values != 0
-        return keys[keep], values[keep]
-    order = xp.argsort(keys)
-    keys, values = keys[order], values[order]
-    # Each of the two input lists is injective, so runs have length one or two.
-    pairs = keys[:-1] == keys[1:]
-    values[:-1] += xp.where(pairs, values[1:], 0.0)
+    if overlap:
+        order = xp.lexsort(keys.T)
+        keys, values = keys[order], values[order]
+        pairs = (keys[:-1] == keys[1:]).all(axis=1)
+        values[:-1] += xp.where(pairs, values[1:], 0.0)
+        values[1:][pairs] = 0.0
     keep = values != 0
-    keep[1:] &= ~pairs
     return keys[keep], values[keep]
 
 
@@ -79,13 +101,22 @@ def _prune(
     """Bound optional pruning by a per-rotation share of the remaining budget."""
 
     magnitude = xp.abs(values)
-    keep = magnitude >= cutoff
-    if max_terms is not None and len(keys) > max_terms:
-        order = xp.argsort(-magnitude, kind="stable")
-        keep[order[max_terms:]] = False
-    if allowance > 0:
-        order = xp.argsort(magnitude, kind="stable")
-        keep[order] = xp.cumsum(magnitude[order]) > allowance
+    if (
+        xp.__name__ == "cupy"
+        and 0 < len(keys) <= 2048
+        and (allowance > 0 or (max_terms is not None and max_terms < len(keys)))
+    ):
+        from flagquantum.simulation.kernels.pauli_sparse import select_terms
+
+        keep = select_terms(values, cutoff, max_terms, allowance)
+    else:
+        keep = magnitude >= cutoff
+        if max_terms is not None and len(keys) > max_terms:
+            order = xp.argsort(-magnitude, kind="stable")
+            keep[order[max_terms:]] = False
+        if allowance > 0:
+            order = xp.argsort(magnitude, kind="stable")
+            keep[order] = xp.cumsum(magnitude[order]) > allowance
     loss = float(magnitude[~keep].sum())
     return keys[keep], values[keep], loss
 
@@ -108,7 +139,7 @@ def _check_options(
 
 
 class SparsePauliPlan:
-    """Snapshot a bound Clifford and rotation circuit of up to 32 wires.
+    """Snapshot a bound Clifford and rotation circuit of up to 1024 wires.
 
     Prepare once per circuit. Untruncated calls retain all nonzero float64
     coefficients. CUDA requires CuPy and uses the current device at preparation.
@@ -116,9 +147,9 @@ class SparsePauliPlan:
 
     def __init__(self, program: CircuitIR, *, device: str = "cpu") -> None:
         ir = ensure_circuit_ir(program)
-        if ir.n_wires > 32:
+        if ir.n_wires > 1024:
             raise CapabilityError(
-                "Packed sparse Pauli propagation supports up to 32 wires"
+                "Packed sparse Pauli propagation supports up to 1024 wires"
             )
         if device not in ("cpu", "cuda"):
             raise ValidationError("device must be 'cpu' or 'cuda'")
@@ -127,6 +158,7 @@ class SparsePauliPlan:
         except ImportError as exc:
             raise CapabilityError("Sparse Pauli propagation requires NumPy") from exc
         self._width = ir.n_wires
+        self._words = (ir.n_wires + 31) // 32
         self._rules = tuple(reversed(tuple(rules(ir))))
         self._overlap = _possible_overlap(self._rules)
         self._rotations = sum(bool(r.generator) for r in self._rules)
@@ -145,7 +177,10 @@ class SparsePauliPlan:
             self._kernel = sparse_kernel()
         xp = self._xp
         self._shifts = xp.asarray([(r.a, r.b) for r in self._rules], dtype=xp.int32)
-        self._delta = xp.asarray([r.delta for r in self._rules], dtype=xp.uint64)
+        self._delta = xp.asarray([r.delta for r in self._rules], dtype=xp.uint8)
+        self._changes = xp.asarray(
+            [_words(r.generator, self._words) for r in self._rules], dtype=xp.uint64
+        )
         self._factor = xp.asarray([r.factor for r in self._rules], dtype=xp.float64)
         self._branch = xp.asarray([r.branch for r in self._rules], dtype=xp.float64)
         if self._device is not None:
@@ -156,8 +191,8 @@ class SparsePauliPlan:
     ) -> tuple[Any, Any, Any]:
         xp = self._xp
         if self._kernel is not None:
-            updated, primary, secondary = self._kernel(
-                keys,
+            primary, secondary = xp.empty_like(values), xp.empty_like(values)
+            self._kernel(
                 values,
                 self._shifts,
                 self._delta,
@@ -165,16 +200,24 @@ class SparsePauliPlan:
                 self._branch,
                 xp.int32(start),
                 xp.int32(stop),
+                xp.int32(self._words),
+                keys,
+                primary,
+                secondary,
             )
-            return updated, primary, secondary
+            return keys, primary, secondary
         extra = None
         for i in range(start, stop):
             rule = self._rules[i]
-            idx = ((keys >> rule.a) & 3) | (((keys >> rule.b) & 3) << 2)
+            ia, a = divmod(rule.a, 64)
+            ib, b = divmod(rule.b, 64)
+            idx = ((keys[:, ia] >> a) & 3) | (((keys[:, ib] >> b) & 3) << 2)
             if rule.generator:
                 extra = values * self._branch[i, idx]
             values *= self._factor[i, idx]
-            keys ^= self._delta[i, idx]
+            delta = self._delta[i, idx].astype(xp.uint64)
+            keys[:, ia] ^= (delta & 3) << a
+            keys[:, ib] ^= (delta >> 2) << b
         return keys, values, extra
 
     def readout(
@@ -205,7 +248,7 @@ class SparsePauliPlan:
         with (
             xp.cuda.Device(self._device) if self._device is not None else nullcontext()
         ):
-            keys = xp.asarray([key], dtype=xp.uint64)
+            keys = xp.asarray([_words(key, self._words)], dtype=xp.uint64)
             values = xp.ones(1, dtype=xp.float64)
             discarded = 0.0
             remaining = self._rotations
@@ -218,7 +261,13 @@ class SparsePauliPlan:
                 if not rule.generator:
                     break
                 keys, values = _merge(
-                    xp, keys, values, extra, rule.generator, stop in self._overlap
+                    xp,
+                    keys,
+                    values,
+                    extra,
+                    self._changes[stop - 1],
+                    stop in self._overlap,
+                    self._kernel is not None,
                 )
                 allowance = 0.0
                 if error_budget is not None and not cutoff and max_terms is None:
@@ -239,13 +288,14 @@ class SparsePauliPlan:
                         )
                 if not len(keys):
                     break
-            diagonal = (keys & xp.uint64(0x5555555555555555)) == 0
+            diagonal = ((keys & xp.uint64(0x5555555555555555)) == 0).all(axis=1)
             expectation = float(xp.where(diagonal, values, 0.0).sum())
             terms = None
             if return_terms:
                 terms = {
                     "".join(
-                        _ALPHABET[(k >> (2 * i)) & 3] for i in range(self._width)
+                        _ALPHABET[(k[i // 32] >> (2 * (i % 32))) & 3]
+                        for i in range(self._width)
                     ): v
                     for k, v in zip(keys.tolist(), values.tolist(), strict=True)
                 }
