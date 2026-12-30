@@ -89,11 +89,11 @@ from .p2p_transport import (
 )
 from .records import TorchDistributedMPSForwardResult
 from .scheduling import (
+    _brickwork_sweeps,
     _can_pipeline_boundary_batches,
     _center_projection_policy,
     _fits_exact_sweep,
     _forward_schedule,
-    _brickwork_sweeps,
     _full_rotation_sweeps,
     _independent_sweep_order,
     _inspect_forward_gates,
@@ -310,11 +310,8 @@ def execute_torch_distributed_mps_forward(
         default_policy = (
             global_error_budget is None and factorization_workspace_policy is None
         )
-        brickwork = (
-            automatic
-            and default_policy
-            and _brickwork_sweeps(rotation_bonds, ir.n_wires)
-        )
+        use_defaults = automatic and default_policy
+        brickwork = use_defaults and _brickwork_sweeps(rotation_bonds, ir.n_wires)
         ordered_sweep = full_sweeps or brickwork
         shard_order = (
             _independent_sweep_order(rotation_bonds, ownership, max_bond)
@@ -350,27 +347,27 @@ def execute_torch_distributed_mps_forward(
             square_gauges, sectors = _center_projection_policy(
                 rotation_bonds, ownership, max_bond, names, backend
             )
-        share_splits = (
-            world_size == 2
-            and bsz in (2, 4)
-            and not exact_plan
-            and max_bond in (128, 256, 512)
-            and canonical_truncation
+        default_capped = (
+            not exact_plan
             and rebalance_threshold == 1.5
             and default_policy
             and backend in ("nccl", "gloo")
+        )
+        share_splits = (
+            default_capped
+            and world_size == 2
+            and bsz in (2, 4)
+            and max_bond in (128, 256, 512)
+            and canonical_truncation
             and _full_rotation_sweeps(rotation_bonds, ir.n_wires)
         )
         local_projection = (
-            not exact_plan
+            default_capped
             and not canonical_truncation
             and rotation_bonds is not None
             and bsz == 1
-            and rebalance_threshold == 1.5
-            and default_policy
             and not torch.is_grad_enabled()
             and truncation_gradient_policy == "unsupported"
-            and backend in ("nccl", "gloo")
         )
         paired_eigh = False
         if factorization_workspace_policy is None:
@@ -411,6 +408,7 @@ def execute_torch_distributed_mps_forward(
         boundary_gate_batches: dict[int, tuple[int, ...]] = {}
         if allow_batches:
             can_pipeline = partial(
+                _brickwork_sweeps,
                 _can_pipeline_boundary_batches,
                 p2p_transport,
                 batch_size=bsz,
@@ -548,6 +546,13 @@ def execute_torch_distributed_mps_forward(
         rotation_dims = None
         if local_projection and capped_transport is not None and backend == "gloo":
             rotation_dims = capped_transport.dimensions
+        advance_args = early, sweep, product_splits, pair_rotations
+        advance_layers = (
+            (local_projection or brickwork)
+            and ir.n_wires >= 8 * world_size
+            and capped_transport is not None
+        )
+        advance_from = planned_rebalance[0] if planned_rebalance else 0
         product_stop = 0
         rotation_stop = 0
         packed_rotations = False
@@ -927,17 +932,12 @@ def execute_torch_distributed_mps_forward(
                     local_count += 1
             else:
                 if (
-                    local_projection
-                    and ir.n_wires >= 8 * world_size
-                    and capped_transport is not None
+                    advance_layers
                     and rank in owners
-                    and (
-                        planned_rebalance is None
-                        or two_site_gate_index >= planned_rebalance[0]
-                    )
+                    and two_site_gate_index >= advance_from
                 ):
                     _advance_disjoint_layer(
-                        state, ir.instructions, instruction_index, early
+                        state, ir.instructions, instruction_index, *advance_args
                     )
                 matrix = pair_rotations.pop(instruction_index, None)
                 if matrix is None and (

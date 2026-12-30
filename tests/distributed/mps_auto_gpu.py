@@ -29,6 +29,14 @@ def compare(device):
     rank, world = dist.get_rank(), dist.get_world_size()
     single = dist.new_group([0])
     gpu = device.type == "cuda"
+    advance = fw._advance_disjoint_layer
+    hits = [0]
+
+    def count(*args):
+        before = len(args[3])
+        advance(*args)
+        hits[0] += len(args[3]) - before
+
     original = fw._brickwork_sweeps
     modes = ("one", "old", "new")
     for n, depth, cap, order in [
@@ -59,6 +67,8 @@ def compare(device):
         for i in range(6):
             for m in (modes if i % 2 == 0 else modes[::-1]):
                 w = 1 if m == "one" else world
+                hits[0] = 0
+                fw._advance_disjoint_layer = count if i == 5 else advance
                 fw._brickwork_sweeps = (lambda *args: False) if m == "old" else original
                 dist.barrier()
                 if rank >= w:
@@ -95,6 +105,7 @@ def compare(device):
                                 float(x["discarded_weight"])
                                 for x in r.truncation_records
                             ),
+                            hits[0],
                             peak,
                             s["communication_messages"],
                             s["communication_bytes"],
@@ -143,6 +154,7 @@ def compare(device):
                 flush=True,
             )
         dist.barrier()
+    fw._advance_disjoint_layer = advance
     fw._brickwork_sweeps = original
     if not rank:
         dist.destroy_process_group(single)

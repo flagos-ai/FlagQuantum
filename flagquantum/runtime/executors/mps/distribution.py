@@ -96,6 +96,9 @@ def _advance_disjoint_layer(
     instructions: Sequence[Instruction],
     index: int,
     completed: dict[int, Mapping[str, Any]],
+    sweep: _TruncationSweep | None,
+    products: Mapping[int, int],
+    rotations: dict[int, torch.Tensor],
 ) -> None:
     """Compute the local part of a brickwork layer before blocking on its edge.
 
@@ -119,6 +122,17 @@ def _advance_disjoint_layer(
             )
         ):
             break
+        identity = False
+        if sweep is not None:
+            # Only exact pairs can run before center alignment. Their outer
+            # bonds do not change on a stride-two run. A right identity
+            # depends on the unresolved interval, so leave it in order.
+            rows, cols = sweep.bonds[left], sweep.bonds[left + 2]
+            if pos in products or 2 * min(rows, cols) > sweep.cap:
+                break
+            identity = sweep.cap >= 64
+            if identity and rows > cols:
+                break
         ref = local[left]
         pair, info = apply_rank_local_mps_instruction(
             gate,
@@ -127,6 +141,8 @@ def _advance_disjoint_layer(
             bsz=1,
             dtype=ref.dtype,
             device=ref.device,
+            matrix=rotations.pop(pos, None),
+            identity=identity,
         )
         assert info is not None
         local[left], local[left + 1] = pair
