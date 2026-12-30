@@ -568,9 +568,7 @@ def _capture_slice(
         and packed.numel() <= 262144
         and all(len(v.shape) <= 25 for v in dag.values)
     )
-    width = _capture_width(
-        capture_rows, tape_bytes, large_row=grouped_rows and len(packed) >= 4
-    )
+    width = _capture_width(capture_rows, tape_bytes, large_row=grouped_rows)
     batchable = all(len(value.shape) <= 24 for value in dag.values)
     if width == 2 and not batchable:
         width = 1
@@ -1095,3 +1093,63 @@ def _replay_local_slices(
         snapshot, results, packed, parameters
     )
     return value, gradients, nonfinite, bad_gradients, real, width, vector
+
+
+def _replay_chunked_slices(
+    dag: DistributedTNContractionDAG,
+    reverse: DistributedTNReverseDAG,
+    nodes: Sequence[TensorNetworkNode],
+    layout: _ReplayLayout,
+    assignments: Sequence[Sequence[tuple[int, int]]],
+    parameters: Sequence[torch.Tensor],
+    *,
+    ket_count: int = 0,
+) -> (
+    tuple[
+        torch.Tensor,
+        tuple[torch.Tensor | None, ...],
+        int,
+        int,
+        bool,
+        int,
+        torch.Tensor | None,
+    ]
+    | None
+):
+    """Reduce independent packed VJPs without retaining earlier leaf batches."""
+    total = correction = None
+    sums: list[torch.Tensor | None] = [None] * len(parameters)
+    errors: list[torch.Tensor | None] = [None] * len(parameters)
+    nonfinite = 0
+    mode = None
+    for offset in range(0, len(assignments), 16):
+        chunk = _replay_local_slices(
+            dag,
+            reverse,
+            nodes,
+            layout,
+            assignments[offset : offset + 16],
+            parameters,
+            ket_count=ket_count,
+        )
+        if chunk is None:
+            return None
+        value, gradients, bad, _, real, width, _ = chunk
+        if mode is not None and mode != (real, width):
+            # The caller reports one capture width for the entire rank.
+            return None
+        mode = (real, width)
+        total, correction = kahan_add(total, correction, value)
+        nonfinite += bad
+        for i, gradient in enumerate(gradients):
+            if gradient is not None:
+                sums[i], errors[i] = kahan_add(sums[i], errors[i], gradient)
+    if total is None or mode is None:
+        return None
+    vector = _pack_scalar_gradients(total, parameters, sums)
+    bad_gradients = (
+        _count_nonfinite_tensors([g for g in sums if g is not None])
+        if vector is None
+        else int((~torch.isfinite(vector)).sum().item())
+    )
+    return total, tuple(sums), nonfinite, bad_gradients, *mode, vector

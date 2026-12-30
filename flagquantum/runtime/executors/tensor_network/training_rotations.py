@@ -226,3 +226,59 @@ def _emit_path(
         x, y = best[index]
         slots[index] = active.merge(slots[x], slots[y])
     return _pair_steps_from_dynamic_path(leaves, outputs, active.pairs)
+
+
+def _compact_grid_row(
+    path: tuple[PairContractionStep, ...],
+    operands: tuple[tuple[str, tuple[int, ...], tuple[int, ...]], ...],
+    outputs: tuple[int, ...],
+    cuts: tuple[int, ...],
+) -> tuple[PairContractionStep, ...]:
+    """Reduce the retained tape after trading two smaller rows for one."""
+    peak, cost, volume = _path_score(path)
+    budget = cost + DEFAULT_WRITE_WEIGHT * volume
+    penalty = 4 * DEFAULT_WRITE_WEIGHT
+    best = cost + penalty * volume
+    # When products dominate memory traffic, include a write-oriented
+    # search so that a faster but wider rotation cannot crowd it out.
+    trials = _DEFAULT_TRIALS
+    if cost > 4 * penalty * volume:
+        trials += tuple((i, penalty) for i, _ in _DEFAULT_TRIALS)
+    roots = [path]
+    cut = frozenset(cuts)
+    for width in (2, 1, 1):
+        choices = []
+        for root in roots:
+            for trial in _annealed_orders(root, operands, outputs, trials, cut=cut):
+                high, work, writes = _path_score(trial)
+                score = work + penalty * writes
+                if (
+                    high <= peak
+                    and writes <= volume
+                    and work + DEFAULT_WRITE_WEIGHT * writes <= budget
+                    and score < best
+                ):
+                    choices.append((score, trial))
+        if not choices:
+            break
+        choices.sort(key=lambda item: item[0])
+        roots = [trial for _, trial in choices[:width]]
+        best, path = choices[0]
+    return path
+
+
+def _coarsen_grid(
+    wider: Sequence[
+        tuple[int, int, int, tuple[int, ...], tuple[PairContractionStep, ...]]
+    ],
+    path: tuple[PairContractionStep, ...],
+    operands: tuple[tuple[str, tuple[int, ...], tuple[int, ...]], ...],
+    outputs: tuple[int, ...],
+) -> tuple[tuple[int, ...], tuple[PairContractionStep, ...]] | None:
+    """Halve the slice count without increasing total writes or peak extent."""
+    peak, cost, writes = _path_score(path)
+    threshold = cost + DEFAULT_WRITE_WEIGHT * writes
+    for score, high, volume, cuts, candidate in sorted(wider, key=lambda x: x[0]):
+        if high <= peak and volume <= 2 * writes and score <= threshold:
+            return cuts, _compact_grid_row(candidate, operands, outputs, cuts)
+    return None

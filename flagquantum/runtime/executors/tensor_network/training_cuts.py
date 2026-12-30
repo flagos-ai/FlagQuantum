@@ -7,6 +7,7 @@ from dataclasses import dataclass, replace
 from functools import lru_cache
 from itertools import combinations
 from types import MappingProxyType
+from typing import Literal
 
 import torch
 
@@ -37,7 +38,12 @@ from .slice_replay import (
     _SINGLE_REAL_TAPE_LIMIT,
     _STREAMED_COMPLEX_LIMIT,
 )
-from .training_rotations import _annealed_orders, _rotate_binary_path
+from .training_rotations import (
+    _DEFAULT_TRIALS,
+    _annealed_orders,
+    _coarsen_grid,
+    _rotate_binary_path,
+)
 from .training_sweep import (
     _GENERAL_NODE_LIMIT,
     _SWEEP_NODE_LIMIT,
@@ -783,6 +789,8 @@ def _recover_grid_cuts(
     inputs: int,
     size: int,
     rank_bits: int,
+    *,
+    mode: Literal["ordinary", "adaptive", "streamed"] = "ordinary",
 ) -> tuple[tuple[int, ...], tuple[PairContractionStep, ...]]:
     """Compare total work across feasible streamed row and column trees."""
     best = None
@@ -794,10 +802,16 @@ def _recover_grid_cuts(
         max_bits -= 1
     if max_bits < 5:
         return (), ()
-    # If every admissible projection fails, use one extra cut as a
-    # search seed only. Restore at least one bond before execution.
-    for bits in range(5, min(len(eligible), max_bits + 1) + 1):
-        if bits > max_bits and best is not None:
+    # The ordinary search uses one extra cut as a temporary seed. It
+    # is also the first executable width for a streamed retry, so project
+    # that width only once and share the best tree between refinements.
+    wide = mode != "ordinary" and max_bits == rank_bits + 4 and size == 16
+    if mode == "streamed" and not wide:
+        return (), ()
+    first = max_bits + 1 if mode == "streamed" else 5
+    limit = _WIDE_GRID_BITS if wide else max_bits
+    for bits in range(first, min(len(eligible), limit + 1) + 1):
+        if best is not None and bits > max_bits:
             break
         for order, weight in orders:
             cuts, path = _project_cuts(
@@ -815,24 +829,51 @@ def _recover_grid_cuts(
                 best = (score, cuts, path)
     if best is None:
         return (), ()
+    args = (best, specs, outputs, eligible, peak_limit, inputs, size)
+    bits = len(best[1])
+    if mode != "streamed" and bits <= max_bits + 1:
+        result = _refine_grid_cuts(*args, seed_only=bits > max_bits, streamed=False)
+        if result[1] or not wide:
+            return result
+    return _refine_grid_cuts(*args, seed_only=bits > limit, streamed=True)
+
+
+def _refine_grid_cuts(
+    best: tuple[int, tuple[int, ...], tuple[PairContractionStep, ...]],
+    specs: tuple[tuple[str, tuple[int, ...], tuple[int, ...]], ...],
+    outputs: tuple[int, ...],
+    eligible: frozenset[int],
+    peak_limit: int,
+    inputs: int,
+    size: int,
+    *,
+    seed_only: bool,
+    streamed: bool,
+) -> tuple[tuple[int, ...], tuple[PairContractionStep, ...]]:
+    """Refine a projected tree, restoring a bond for search-only seeds."""
     total, cuts, path = best
-    # Only refine expensive streamed recoveries. Wider partitions can
-    # hide better local rotations until the cut dimensions disappear.
     if len(cuts) < 6:
         return cuts, path
-    seed_only = len(cuts) > max_bits
     _, _, volume = _path_score(path)
     cut = frozenset(cuts)
+    # Wide partitions replay the same tree many times. Explore rotations
+    # with a second write penalty and let intermediate search trees exceed
+    # the original volume. Only the final tree is eligible for execution.
+    trials = _DEFAULT_TRIALS
+    search_volume = volume
+    if streamed:
+        trials += tuple((seed, 16 * DEFAULT_WRITE_WEIGHT) for seed, _ in trials)
+        search_volume = min(2 * volume, _LARGE_ROW_LIMIT // size - inputs)
     roots = [path]
     for _ in range(2):
         candidates = []
         for root in roots:
-            for trial in _annealed_orders(root, specs, outputs, cut=cut):
+            for trial in _annealed_orders(root, specs, outputs, trials, cut=cut):
                 peak, cost, writes = _path_score(trial)
                 score = (cost + DEFAULT_WRITE_WEIGHT * writes) << len(cuts)
                 if (
                     peak <= peak_limit
-                    and (seed_only or writes <= volume)
+                    and (seed_only or writes <= search_volume)
                     and score < total
                 ):
                     candidates.append((score, trial))
@@ -863,6 +904,8 @@ def _recover_grid_cuts(
             )
         ):
             return trial_cuts, trial_path
+    if streamed and not seed_only and _path_score(path)[2] * 8 > volume * 9:
+        return best[1], best[2]
     return ((), ()) if seed_only else (cuts, path)
 
 
@@ -895,16 +938,20 @@ def _column_cuts(
                 # the search when the memory-first column tree also fails.
                 candidates = [(row, DEFAULT_WRITE_WEIGHT) for row in row_orders]
                 candidates.extend((tree, 512) for tree in (order, *orders))
-                return _recover_grid_cuts(
-                    candidates,
-                    specs,
-                    outputs,
-                    eligible,
-                    peak_limit,
-                    inputs,
-                    size,
-                    rank_bits,
-                )
+                args = (specs, outputs, eligible, peak_limit, inputs, size, rank_bits)
+                result = _recover_grid_cuts(candidates, *args, mode="adaptive")
+                if result[1] or size != 16 or inputs * 16 > 262144:
+                    return result
+                # If neither sweep fits even in chunks, restart the first
+                # tree from each axis with low and high write penalties.
+                restarts = [
+                    (trial, DEFAULT_WRITE_WEIGHT)
+                    for tree in (*row_orders[:1], order)
+                    for trial in _annealed_orders(
+                        tree, specs, outputs, ((0, DEFAULT_WRITE_WEIGHT), (0, 512))
+                    )
+                ]
+                return _recover_grid_cuts(restarts, *args, mode="streamed")
             continue
         score = work + DEFAULT_WRITE_WEIGHT * writes
         if best is None:
@@ -1061,6 +1108,7 @@ def _grid_cuts(
             )
             limit = _STREAMED_COMPLEX_LIMIT
             orders = []
+            wider = []
             for order in _annealed_orders(initial, specs, plan.output_labels):
                 orders.append(order)
                 for bits in (3, 4):
@@ -1070,7 +1118,18 @@ def _grid_cuts(
                     if not candidate:
                         continue
                     high, work, volume = _path_score(candidate)
-                    if high > peak_limit or (volume + inputs) * size > limit:
+                    if high > peak_limit:
+                        continue
+                    if (volume + inputs) * size > limit:
+                        # A grouped replay can admit a larger tape. Keep
+                        # these projections until the fifth cut is priced.
+                        if (
+                            bits == 4
+                            and size == 16
+                            and (volume + inputs) * size <= _LARGE_ROW_LIMIT
+                        ):
+                            score = work + DEFAULT_WRITE_WEIGHT * volume
+                            wider.append((score, high, volume, trial, candidate))
                         continue
                     if (
                         (writes + inputs) * size > limit
@@ -1123,6 +1182,12 @@ def _grid_cuts(
                             cuts, path = trial, candidate
                             peak, cost, writes = _path_score(path)
                             limit = _LARGE_ROW_LIMIT
+                if len(cuts) == 5 and wider:
+                    pair = _coarsen_grid(wider, path, specs, plan.output_labels)
+                    if pair is not None:
+                        cuts, path = pair
+                        peak, cost, writes = _path_score(path)
+                        limit = _LARGE_ROW_LIMIT
             # If only one local bit remains, try to eliminate it. Use
             # the cell boundary tree and favor writes during projection
             # to fit the larger row. Compare total work across all slices.
@@ -1162,7 +1227,7 @@ def _grid_cuts(
     if (
         not stage_seed
         and small_grid
-        and len(labels) < len(cuts) <= 7
+        and len(labels) < len(cuts) <= _WIDE_GRID_BITS
         and (writes + inputs) * size > _PACKED_TAPE_LIMIT
     ):
         cuts = _group_local_cuts(plan.nodes, path, cuts, len(labels))

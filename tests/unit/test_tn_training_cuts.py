@@ -1566,12 +1566,19 @@ def test_annealed_orders_share_only_the_starting_tree(
     "depth, seed, drop, world, slices, max_cost, tape_gib",
     [
         (11, 41, 0.2, 4, 32, 42_000_000_000, 2),
+        (12, 103, 0.3, 4, 16, 7_000_000_000, 3),
+        (12, 103, 0.3, 8, 16, 7_000_000_000, 3),
         (12, 29, 0.3, 4, 32, 8_000_000_000, 2),
         (12, 47, 0.3, 4, 32, 7_000_000_000, 5),
         (11, 59, 0.2, 4, 32, 8_000_000_000, 3),
         (11, 77, 0.2, 4, 64, 4_000_000_000, 2),
         (12, 90, 0.3, 4, 64, 9_000_000_000, 4),
         (12, 90, 0.3, 8, 64, 9_000_000_000, 4),
+        (12, 74, 0.3, 4, 128, 16_000_000_000, 5),
+        (12, 19, 0.3, 8, 512, 19_000_000_000, 5),
+        (11, 60, 0.2, 4, 256, 30_000_000_000, 4),
+        (11, 19, 0.2, 8, 1024, 120_000_000_000, 3),
+        (11, 74, 0.2, 4, 1024, 94_000_000_000, 5),
     ],
 )
 def test_sparse_grid_cuts_bound_work_and_tape(
@@ -1612,7 +1619,9 @@ def test_sparse_grid_cuts_bound_work_and_tape(
     inputs = sum(n.tensor.numel() for n in plan.nodes)
     writes = sum(step.intermediate_size for step in result.contraction_path)
     assert (inputs + writes) * result.element_size_bytes <= tape_gib * 1024**3
-    assert (slices // world) * inputs <= 262144
+    rows = slices // world
+    assert rows <= 256 and (rows <= 16 or rows % 16 == 0)
+    assert min(rows, 16) * inputs <= 262144
 
 
 @pytest.mark.parametrize("inputs, max_bits", [(16384, 6), (16385, 5)])
@@ -1643,3 +1652,103 @@ def test_grid_search_never_executes_oversized_seed(
         *range(5, max_bits + 2),
         max_bits,
     ]
+
+
+def test_streamed_grid_requires_space_for_a_complete_chunk(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flagquantum.runtime.executors.tensor_network import training_cuts as cuts
+    from flagquantum.simulation.tensor_network.models import PairContractionStep
+
+    step = PairContractionStep(0, "a", "b", (), (), (), (), 1, 1)
+    project = Mock(return_value=(tuple(range(7)), (step,)))
+    monkeypatch.setattr(cuts, "_project_cuts", project)
+    assert cuts._recover_grid_cuts(
+        [((step,), 8)],
+        (),
+        (),
+        frozenset(range(10)),
+        1 << 25,
+        16385,
+        16,
+        2,
+        mode="streamed",
+    ) == ((), ())
+    project.assert_not_called()
+
+
+@pytest.mark.parametrize("writes", [1125, 1126])
+def test_streamed_grid_bounds_writes_after_search(
+    monkeypatch: pytest.MonkeyPatch, writes: int
+) -> None:
+    from flagquantum.runtime.executors.tensor_network import training_cuts as cuts
+    from flagquantum.simulation.tensor_network.models import PairContractionStep
+
+    step = PairContractionStep(0, "a", "b", (), (), (), (), 100000, 1000)
+    labels = tuple(range(7))
+    temporary = replace(step, estimated_cost=50000, intermediate_size=1800)
+    final = replace(step, estimated_cost=20000, intermediate_size=writes)
+    monkeypatch.setattr(cuts, "_project_cuts", Mock(return_value=(labels, (step,))))
+    search = Mock(side_effect=(((temporary,),), ((final,),)))
+    monkeypatch.setattr(cuts, "_annealed_orders", search)
+    monkeypatch.setattr(cuts, "_restore_bonds", Mock(return_value=()))
+    result = cuts._recover_grid_cuts(
+        [((step,), 8)],
+        (),
+        (),
+        frozenset(labels),
+        1 << 25,
+        1024,
+        16,
+        2,
+        mode="streamed",
+    )
+    assert search.call_args.args[0] == (temporary,)
+    assert result == (labels, (final if writes == 1125 else step,))
+
+
+def test_failed_bond_restoration_reuses_the_first_streamed_projection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flagquantum.runtime.executors.tensor_network import training_cuts as cuts
+    from flagquantum.simulation.tensor_network.models import PairContractionStep
+
+    step = PairContractionStep(0, "a", "b", (), (), (), (), 1, 1)
+    labels = tuple(range(7))
+    oversized = replace(step, intermediate_size=1 << 26)
+    project = Mock(
+        side_effect=[
+            ((), (oversized,)),
+            ((), (oversized,)),
+            (labels, (step,)),
+            (labels[:-1], (oversized,)),
+        ]
+    )
+    monkeypatch.setattr(cuts, "_project_cuts", project)
+    monkeypatch.setattr(cuts, "_annealed_orders", Mock(return_value=()))
+    monkeypatch.setattr(cuts, "_restore_bonds", Mock(return_value=(step,)))
+    assert cuts._recover_grid_cuts(
+        [((step,), 8)], (), (), frozenset(labels), 1 << 25, 8192, 16, 2, mode="adaptive"
+    ) == (labels, (step,))
+    assert [c.args[4] for c in project.call_args_list] == [5, 6, 7, 6]
+
+
+def test_compact_grid_row_keeps_original_peak_volume_and_work_limits(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flagquantum.runtime.executors.tensor_network import (
+        training_rotations as rotations,
+    )
+    from flagquantum.simulation.tensor_network.models import PairContractionStep
+
+    step = PairContractionStep(0, "a", "b", (), (), (), (), 1000, 32)
+    path = (step, step)
+    # A large write penalty alone could trade too much work for fewer
+    # writes. A cheaper tree must also respect the largest intermediate.
+    more_work = (replace(step, estimated_cost=2600, intermediate_size=2),)
+    more_space = (replace(step, estimated_cost=1, intermediate_size=33),)
+    more_writes = (replace(step, estimated_cost=1, intermediate_size=22),) * 3
+    search = Mock(return_value=[more_work, more_space, more_writes])
+    monkeypatch.setattr(rotations, "_annealed_orders", search)
+    assert rotations._compact_grid_row(path, (), (), (2, 3)) == path
+    assert search.call_args.kwargs["cut"] == frozenset((2, 3))
