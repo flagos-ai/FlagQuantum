@@ -333,11 +333,13 @@ def execute_torch_distributed_mps_forward(
             ownership[rank], bsz, resolved_dtype, resolved_device
         )
         square_gauges = sectors = False
-        if (
+        inference = truncation_gradient_policy == "unsupported"
+        default_sweep = (
             full_sweeps
             and global_error_budget is None
             and factorization_workspace_policy is None
-        ):
+        )
+        if default_sweep:
             square_gauges, sectors = _center_projection_policy(
                 rotation_bonds, ownership, max_bond, names, backend
             )
@@ -515,6 +517,7 @@ def execute_torch_distributed_mps_forward(
                 _SquareTransferTransport(rank, p2p_transport.process_group),
             )
             sweep.square_gauges = square_gauges
+            sweep.bidirectional = default_sweep and inference
             if sectors:
                 assert capped_transport is not None
                 capped_transport.parity_order = parity_order(
@@ -800,12 +803,7 @@ def execute_torch_distributed_mps_forward(
             if sweep is not None and len(wires) == 2:
                 if shard_order:
                     sweep.select_block(shard_order, two_site_gate_index, state)
-                sweep.prepare(
-                    state,
-                    min(wires),
-                    product,
-                    local_exact=full_sweeps,
-                )
+                sweep.prepare(state, min(wires), product, local_exact=full_sweeps)
             if capped_transport is not None and len(wires) == 2:
                 left_site = min(wires)
                 if capped_counts is not None and not product:
@@ -926,6 +924,7 @@ def execute_torch_distributed_mps_forward(
                                 dtype=resolved_dtype,
                                 matrix=pair_rotations.pop(instruction_index, None),
                                 identity=sweep is not None and sweep.identity,
+                                weights_left=sweep is not None and sweep.weights_left,
                             )
                         updated_left, updated_right = outputs
                         assert split_info is not None
@@ -958,6 +957,7 @@ def execute_torch_distributed_mps_forward(
                     matrix,
                     transport=capped_transport or p2p_transport,
                     identity=sweep is not None and sweep.identity,
+                    weights_left=sweep is not None and sweep.weights_left,
                     right_work=(
                         partial(
                             _advance_right_tail,

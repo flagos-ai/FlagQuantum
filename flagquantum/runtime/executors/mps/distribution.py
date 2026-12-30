@@ -369,6 +369,7 @@ def apply_rank_boundary_gate(
     *,
     transport: MPSTensorTransport = TORCH_DISTRIBUTED_P2P,
     identity: bool = False,
+    weights_left: bool = False,
     right_work: Callable[[], None] | None = None,
 ) -> tuple[int, int, dict[str, Any] | None]:
     """Execute one adjacent two-site gate whose tensors have different owners."""
@@ -412,6 +413,7 @@ def apply_rank_boundary_gate(
             matrix,
             state.config,
             reverse=first > second,
+            weights_left=weights_left,
         )
         state.local_tensors[left_wire] = left
         record = {

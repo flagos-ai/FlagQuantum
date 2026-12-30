@@ -178,6 +178,9 @@ class _TruncationSweep:
         self.identity = False
         self.square_gauges = False
         self.projecting = False
+        self.bidirectional = False
+        self.previous: int | None = None
+        self.weights_left = False
         self.intervals: dict[int, tuple[int, int]] = {}
         self.current: int | None = None
         self.messages = self.bytes = self.steps = 0
@@ -228,6 +231,12 @@ class _TruncationSweep:
         right = left + 1
         width = 2 * min(self.bonds[left], self.bonds[right + 1])
         self.projecting = width > self.cap
+        # In a complete descending sweep the next pair shares the left
+        # site. Leave the center there to avoid a QR and a possible send.
+        self.weights_left = (
+            self.bidirectional and self.projecting and self.previous == right
+        )
+        self.previous = left
         self.bonds[right] = min(self.cap, width)
         # At small caps the identity allocations offset the saved QR calls.
         self.identity = (
@@ -274,7 +283,7 @@ class _TruncationSweep:
                     )
                     self.messages += count
                     self.bytes += size
-            self.first = self.last = right
+            self.first = self.last = left if self.weights_left else right
         else:
             # Neither side of a product expansion is guaranteed isometric.
             if product:
