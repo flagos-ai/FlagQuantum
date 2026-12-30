@@ -1,0 +1,181 @@
+# Exact batch Pauli readout
+
+The simulation module can prepare a Clifford CircuitIR once and propagate
+independent observables through its adjoint. Each call starts with the labels
+supplied by the caller. The prepared plan owns the translated gates and can
+serve more batches without revalidating the circuit. Prepare a new plan after
+changing the circuit. The stable top-level exports are unchanged.
+
+The CPU path needs NumPy. For a single NVIDIA GPU, install CuPy matching the
+CUDA toolkit (for example, `cupy-cuda12x` on CUDA 12). Use `device="cuda"`
+when preparing the plan on the desired CuPy device. Device requests never
+fall back to CPU. Neither path needs the Stim SDK.
+
+```python
+import flagquantum as fq
+from flagquantum.simulation.pauli_propagation.batch import PauliBatch
+
+ir = fq.Circuit(2).h(0).cx(0, 1).to_ir()
+plan = PauliBatch(ir)
+assert [r.expectation for r in plan.readout(["XX", "YY", "ZZ"])] == [1, -1, 1]
+assert plan.readout(["YY"])[0].phase == 2
+```
+
+For many observables, pass a uint8 array shaped `(batch, wires)` to
+`readout_codes`. The codes are I=0, X=1, Z=2 and Y=3. Wire zero is the first
+column. Each row represents an unsigned Pauli. The result contains output
+codes, powers of i (0 or 2) and signed expectations on the zero state. The
+arrays stay on the input device, and validation reads one scalar maximum from
+the GPU. The CPU equivalent takes NumPy arrays.
+
+```python
+import cupy as cp
+
+gpu = PauliBatch(ir, device="cuda")
+rows = cp.asarray([[1, 1], [3, 3], [2, 2]], dtype=cp.uint8)
+codes, phases, values = gpu.readout_codes(rows)
+assert values.tolist() == [1, -1, 1]
+```
+
+Both paths derive their local updates from the scalar adjoint tables. CPU
+packs each wire's X and Z bits across the batch and evaluates the sign as a
+Boolean polynomial. CUDA assigns one observable to each thread, reads a
+wire-major byte array and uses shared memory up to 768 wires, then global
+memory for wider inputs. Storage grows with batch size times width plus gate
+count. Split large batches if working memory is limited. The string interface
+also constructs Python results on the host.
+
+The optional comparison in `benchmarks/internal/evidence/pauli_batch.py` needs
+an embedded Stim wheel built with `FQ_BUILD_EMBEDDED_STIM=1`. Run the script
+against the installed wheel from outside the source checkout. It checks signed
+results against the embedded Stim loop and reports synchronized single-device
+timings. CUDA context startup and first-time compilation are excluded.
+
+## Sparse propagation through rotations
+
+Use `SparsePauliPlan` when a single input Pauli may become a weighted sum.
+The plan snapshots static CircuitIR gates up to 1024 wires. Supported rotations
+are RX, RY, RZ, RXX, RYY, RZZ, phase, T and its adjoint, together with the
+Clifford gates accepted by the batch route. Angles must be finite real scalars
+in radians. For a longer Pauli product, lower the rotation into basis changes,
+a CX parity ladder, RZ and the inverse ladder and basis changes. The
+`test_adaptive_budget_and_multiqubit_generator` example checks XYZ.
+
+```python
+import math
+import flagquantum as fq
+from flagquantum.simulation.pauli_propagation.sparse import SparsePauliPlan
+
+ir = fq.Circuit(1).ry(0, 0.1).to_ir()
+plan = SparsePauliPlan(ir)  # or device="cuda" with CuPy
+full = plan.readout("X", return_terms=True)
+assert math.isclose(full.expectation, math.sin(0.1))
+assert full.term_count == 2
+approx = plan.readout("X", error_budget=0.1)
+assert approx.term_count == 1
+assert abs(approx.expectation - full.expectation) <= approx.discarded_l1
+```
+
+The implementation stores two bits per wire in a little-endian array of
+uint64 words (32 wires per word) and real
+float64 coefficients. Each rotation maps an anticommuting term Q to
+cos(theta) Q + i sin(theta) P Q for generator P. Merge duplicate keys
+before pruning. The CUDA kernel fuses a run of Clifford instructions with
+the following rotation in the reverse walk. When branches can overlap, the GPU builds an
+open-addressed hash table and compares every word on lookup. Each term
+can have only one partner under XOR with a fixed generator. The CPU uses
+lexicographic sorting. GPU compaction stays on device. Dynamic sizes and pruning totals can synchronize with the host.
+Only request `return_terms=True` when a Python dictionary is needed.
+
+By default there is no truncation. The number of terms can grow exponentially.
+Use `max_terms` to cap the number retained after each rotation. Intermediate
+arrays can contain twice that many candidate terms plus merge and pruning workspace.
+For up to 2048 candidates the GPU uses a shared-memory stable sort for
+caps and adaptive budgets. Larger sets use device-wide sorting. Ties follow
+the incoming row order, which can differ between CPU and GPU.
+A positive `cutoff` removes coefficients with smaller absolute magnitude.
+With only `error_budget`, the plan divides the remaining allowance among
+remaining rotations and drops the smallest terms that fit each share. With
+an explicit cutoff or cap, exceeding the budget raises `CapabilityError`.
+An aggressive budget can remove all terms. Sorting can cost more time than
+it saves, particularly for small expansions.
+
+A discarded sum has operator norm at most the sum of the absolute discarded
+coefficients because each Pauli has norm one. Unitary conjugation preserves
+the norm, so summing that loss over all steps bounds the absolute expectation
+error on any normalized state. `discarded_l1` measures truncation only and
+excludes floating-point roundoff. The returned expectation uses the zero
+state. There is no gradient, noise-channel or dynamic-circuit support.
+
+For the independent benchmarks, run `benchmarks/internal/evidence/sparse_pauli.py`
+with Qiskit Aer and CuPy. Add `--obp` for full coefficient comparisons with
+Qiskit Addon OBP. Both measurements use prebuilt input circuits. The
+coefficient comparison includes plan construction and host output for both
+FlagQuantum paths. The expectation comparison reports prepared plans and
+a separate GPU timing including construction. All timings exclude first JIT.
+
+### Scalar readout dispatch
+
+The packaged CPU extension runs scalar readouts in C++ with the GIL released.
+It packs only wires touched by the circuit, preserving their relative order.
+Idle X or Y letters force a zero expectation while leaving term counts and
+pruning losses intact. Fixed-size keys allow vectorized XOR. The final run
+of one-wire Clifford gates becomes a diagonal test and a sign mask. Source
+trees without the extension and CPU calls with `return_terms=True` use NumPy.
+Rebuild the native extension after updating the source.
+
+CUDA plans with 1 to 16 branching rotations, at most 256 gates and provably
+disjoint branches can evaluate one path per thread in one kernel launch for
+unpruned scalar readout. The host sums one count and value per block. Work
+scales with the number of possible paths, even if some paths have zero weight.
+Other CUDA calls retain the general sparse algorithm.
+
+### Wide-register benchmarks
+
+Run from the repository root with FlagQuantum installed. For Julia, clone
+PauliPropagation.jl at commit `16ef1405088ee7f66b91c4567074a5b0bdc3195c`
+and set `PP` to that checkout.
+
+```sh
+julia --project="$PP" -e 'using Pkg; Pkg.instantiate()'
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+julia --project="$PP" -t1 benchmarks/internal/evidence/wide_pauli.jl
+python benchmarks/internal/evidence/wide_pauli.py
+python benchmarks/internal/evidence/wide_pauli.py --device cuda
+python benchmarks/internal/evidence/wide_pauli.py --device cuda --scaling
+python benchmarks/internal/evidence/wide_pauli.py --full-width
+```
+
+Compare the term counts and zero-state expectations first. The paired
+scripts report median wall times over nine warm calls with prepared
+inputs. FlagQuantum reuses a plan. Julia calls Performance.propagate on
+a gate vector and then overlapwithzero. GPU timings include scalar readback.
+The 8 to 18 active wires span the register. Register width does not imply
+a dense circuit. The separate scaling run measures seven warm calls per
+case and reports discarded L1 mass alongside latency.
+
+The full-width run applies H on every wire, a nearest-neighbor CNOT ladder
+and 12 evenly spaced RZ rotations. Compare the same script with and without
+the CPU extension. Verify the native entry point before timing a built wheel
+with `from flagquantum.simulation.kernels.native_cpu import _C` followed by
+`assert callable(_C.sparse_readout)`.
+
+### Mixed rotation workloads on CUDA
+
+For plans with at most 512 compiled gates and at least one branching
+rotation, a single CUDA block can process the initial expansion across
+multiple rotations. The disjoint scalar path above still takes precedence.
+Each step reads at most 1024 terms and may produce up to 2048 candidates.
+The block compares every word when matching XOR partners, applies pruning
+after merging, and compacts in primary-then-secondary order. Two 2048-row
+buffers alternate. If more than 1024 terms survive, the general algorithm
+resumes at the next gate with the current loss and remaining rotation count.
+A cap of 1024 or less keeps the entire propagation in the block. Output
+reduction, optional dictionary conversion and status readback are separate.
+
+Run `python benchmarks/internal/evidence/mixed_pauli.py --device cuda`
+on both revisions using the same script. It interleaves CX, CZ and RZ
+with repeated generators on 9, 14 and 19 active qubits. Each case reports
+the median of nine warm readouts, retained count, zero-state expectation
+and discarded L1 mass. Compare each pruning mode against the same mode.
+The hard cap of 512 terms does not enforce the adaptive budget of 0.01.
