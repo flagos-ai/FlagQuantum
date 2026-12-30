@@ -1902,3 +1902,40 @@ def test_retuning_rejects_oversized_or_compute_heavy_rotations(
         training_rotations, "_annealed_orders", Mock(return_value=trials)
     )
     assert training_rotations._retune_grid_row(path, (), (), (1, 2, 3)) == path
+
+
+def test_gate_capture_reserves_contraction_workspace(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flagquantum.runtime.executors.tensor_network import grid_replay as gr
+
+    replay = Mock(stages=None)
+    replay.packing.indices = (Mock(),)
+    cache = gr._GridCache(
+        replay.grid,
+        replay.schedule,
+        (),
+        12,
+        replay.packing,
+        Mock(),
+        frozenset(),
+        (0, 4),
+    )
+    angles = Mock(is_cuda=True, dtype=torch.float64)
+    free = Mock()
+    capture = Mock(return_value=None)
+    monkeypatch.setattr(gr, "cuda_current_stream_handle", lambda _: 12)
+    monkeypatch.setattr(gr, "cuda_free_bytes", free)
+    monkeypatch.setattr(gr, "cuda_graph_device", lambda *_: nullcontext())
+    monkeypatch.setattr(gr._GateGraphs, "capture", capture)
+    monkeypatch.setattr(gr, "_last_grid_cache", ContextVar("test_cache", default=cache))
+    limit = gr._PACKED_TAPE_LIMIT
+    run = gr._GridReplay._gate_graphs
+    assert run(replay, angles, limit + 1) is None
+    free.assert_not_called()
+    free.return_value = 64 * limit + 256 * 1024**2 - 1
+    assert run(replay, angles, limit) is None
+    capture.assert_not_called()
+    free.return_value += 1
+    assert run(replay, angles, limit) is None
+    capture.assert_called_once_with(replay.packing, replay.grid, replay.cone, angles)

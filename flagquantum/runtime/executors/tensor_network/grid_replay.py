@@ -22,6 +22,8 @@ from flagquantum.simulation.tensor_network.models import (
 )
 
 from .slice_replay import (
+    _PACKED_TAPE_LIMIT,
+    _SMALL_TAPE_LIMIT,
     _packed_pullback,
     _replay_enabled,
     _run_packed,
@@ -334,7 +336,7 @@ class _GridReplay:
             or self.stages is not None
             or self.packing.rotations is None
             or len(self.packing.indices) != 1
-            or tape_bytes > 64 * 1024**2
+            or tape_bytes > _PACKED_TAPE_LIMIT
             or not angles.is_cuda
             or angles.dtype != torch.float64
             or cached.stream != cuda_current_stream_handle(angles.device)
@@ -342,7 +344,10 @@ class _GridReplay:
             return None
         if cached.attempted:
             return cached.gates
-        if cuda_free_bytes(angles.device) < 256 * 1024**2:
+        # Leave the full contraction capture budget available after
+        # allocating the two small gate graphs.
+        reserve = 64 * tape_bytes if tape_bytes > _SMALL_TAPE_LIMIT else 0
+        if cuda_free_bytes(angles.device) < reserve + 256 * 1024**2:
             return None
         with cuda_graph_device(angles.device, "cannot nest TN gate replay"):
             gates = _GateGraphs.capture(self.packing, self.grid, self.cone, angles)

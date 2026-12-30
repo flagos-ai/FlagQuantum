@@ -51,7 +51,12 @@ from .distributed_optimizer import (
 from .distributed_sliced_reverse import _execute_validated_sliced_reverse
 from .grid_replay import _GridReplay
 from .sliced_tasks import plan_distributed_tn_slice_tasks
-from .staged_replay import _stage_candidate, cached_stage_slicing, prepare_staged_grid
+from .staged_replay import (
+    _stage_candidate,
+    cached_stage_slicing,
+    lacks_stage_partition,
+    prepare_staged_grid,
+)
 from .state import _claim_evidence_type, _communication_tiers
 from .training_cone import training_cone
 from .training_cuts import (
@@ -530,8 +535,9 @@ def train_distributed_tensor_network(
         and not cone.chain
         else None
     )
-    # Independent slices need no stage agreement. Only reuse fixed inputs
-    # for an identical automatic grid and the same local CUDA stream.
+    # Reuse independent inputs only for the same automatic grid and stream.
+    # A rejected partition still takes part in stage agreement below using
+    # the empty template. Other ranks may have cold caches.
     cached_grid = None
     if (
         cached_slicing is None
@@ -545,7 +551,11 @@ def train_distributed_tensor_network(
             batch.grid, rank, world_size, batch.indices.device
         )
         if cached_grid is not None:
-            if _stage_candidate(node_count, cached_grid.slicing.per_slice_cost):
+            if _stage_candidate(
+                node_count, cached_grid.slicing.per_slice_cost
+            ) and not lacks_stage_partition(
+                batch.grid, cached_grid.slicing, world_size
+            ):
                 cached_grid = None
             else:
                 cached_slicing = cached_grid.slicing
@@ -670,7 +680,7 @@ def train_distributed_tensor_network(
             process_group,
             node_count=node_count,
         )
-    if cached_grid is not None and cone is not None:
+    if replay is None and cached_grid is not None and cone is not None:
         if cached_grid.assignments == tuple(
             t.assignments for t in tasks.tasks if t.owner_rank == rank
         ):
