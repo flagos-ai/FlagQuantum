@@ -1,0 +1,12 @@
+repository = "https://github.com/Qiskit/qiskit"
+version = "2.6.2"
+revision = "0c26a5a158c4d62b2b303a8c2f3c6eb2b14653b4"
+license = "Apache-2.0"
+license_file = "tools/reference/native_pipeline/vendor/qiskit/LICENSE.txt"
+sources = [
+    "tools/reference/native_pipeline/vendor/qiskit",
+    "flagquantum/compiler/rust/src/sabre.rs",
+    "flagquantum/compiler/rust/src/cx_template.rs",
+    "flagquantum/compiler/rust/src/unitary_synthesis.rs",
+]
+changes = "Bundled compiler crates and adapted SABRE routing, CX templates and CZ synthesis for the static compiler. See NOTICE for upstream paths."

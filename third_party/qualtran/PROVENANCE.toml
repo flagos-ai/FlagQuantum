@@ -1,0 +1,12 @@
+repository = "https://github.com/quantumlib/Qualtran"
+version = "0.7.0"
+revision = "bcb17bb25360ed68ce3bc084645db3e929799389"
+license = "Apache-2.0"
+license_file = "LICENSE"
+sources = ["flagquantum/algorithms/chemistry/factorization/double_factorization_encoding_model.py"]
+changes = "Adapted Qualtran block encodings into native resource models. See NOTICE and individual file headers for attribution."
+
+[kickmix]
+revision = "9a0c11a4ee7697c082fbf8f2e1e8bf4a71fcb453"
+source = "flagquantum/compiler/formats/kmx/kmx_builder.py"
+changes = "Adapted the Kickmix circuit builder for FlagQuantum reversible circuits."

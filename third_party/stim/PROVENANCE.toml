@@ -1,0 +1,6 @@
+repository = "https://github.com/quantumlib/Stim"
+source_lock = "flagquantum/simulation/stabilizer/csrc/stim-sampler-source-lock.json"
+license = "Apache-2.0"
+license_file = "flagquantum/simulation/stabilizer/csrc/vendor/stim-1.16.0/LICENSE"
+sources = ["flagquantum/simulation/stabilizer/csrc/vendor/stim-1.16.0"]
+changes = "Selected translation units for the native stabilizer sampler. The source lock records the upstream commit and archive checksums."
