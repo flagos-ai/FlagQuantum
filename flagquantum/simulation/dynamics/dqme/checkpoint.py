@@ -11,6 +11,7 @@ import torch
 from flagquantum.core._register import RegisterLayout
 
 from .evolution import Problem
+from .graded import block_count
 
 
 @dataclass(frozen=True, eq=False)
@@ -25,8 +26,28 @@ class HierarchyState:
     mode_counts: tuple[int, ...]
     coefficients: tuple[torch.Tensor, torch.Tensor, torch.Tensor]
 
+    fermionic: tuple[bool, ...] = ()
+
     def __post_init__(self) -> None:
         n = sum(self.mode_counts)
+        if self.fermionic and (
+            len(self.fermionic) != len(self.mode_counts)
+            or not any(self.fermionic)
+            or any(
+                type(f) is not bool or (f and size % 2)
+                for size, f in zip(self.mode_counts, self.fermionic, strict=True)
+            )
+        ):
+            raise ValueError("invalid hierarchy checkpoint statistics")
+        nf = (
+            sum(
+                size
+                for size, f in zip(self.mode_counts, self.fermionic, strict=True)
+                if f
+            )
+            if self.fermionic
+            else 0
+        )
         d = math.prod(self.dimensions)
         if (
             not math.isfinite(self.time)
@@ -39,7 +60,7 @@ class HierarchyState:
             or bool(n) != bool(self.max_tier)
             or self.blocks.ndim not in (3, 4)
             or self.blocks.shape[-2:] != (d, d)
-            or self.blocks.size(0) != math.comb(n + self.max_tier, self.max_tier)
+            or self.blocks.size(0) != block_count(n - nf, nf, self.max_tier)
             or self.blocks.dtype not in (torch.complex64, torch.complex128)
             or not self.blocks.numel()
             or not torch.isfinite(self.blocks).all()
@@ -62,6 +83,7 @@ class HierarchyState:
             layout.dimensions != self.dimensions
             or layout.labels != self.labels
             or self.max_tier != problem.max_tier
+            or self.fermionic != problem.fermionic
             or self.mode_counts != problem.mode_counts
             or self.blocks.dtype != problem.initial.dtype
             or any(
@@ -84,7 +106,8 @@ class HierarchyState:
 
         torch.save(
             dict(
-                version=1,
+                version=2 if self.fermionic else 1,
+                **({"fermionic": self.fermionic} if self.fermionic else {}),
                 time=self.time,
                 blocks=copy(self.blocks),
                 dimensions=self.dimensions,
@@ -100,7 +123,8 @@ class HierarchyState:
     def load(cls, path: str | PathLike[str]) -> HierarchyState:
         """Load tensor data from a versioned checkpoint on CPU."""
         data = torch.load(path, map_location="cpu", weights_only=True)
-        if not isinstance(data, dict) or data.pop("version", None) != 1:
+        version = data.pop("version", None) if isinstance(data, dict) else None
+        if version not in (1, 2) or (version == 2) != bool(data.get("fermionic")):
             raise ValueError("unsupported hierarchy checkpoint")
         try:
             return cls(**data)

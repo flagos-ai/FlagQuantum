@@ -71,12 +71,16 @@ def check_report_rows(world: int) -> None:
                 metrics = result.canonicalization
                 assert len(metrics.state_norms) == batch
                 assert all(abs(value - 1) < 1e-6 for value in metrics.state_norms)
-        assert len(widths) == 2 and widths[0] == widths[1] + 3
+        # Four ranks use the shared report for the endpoint (four complex128
+        # numbers per sample). Smaller groups still pack three float64 norms.
+        assert len(widths) == 2 and widths[0] == widths[1] + (24 if world >= 4 else 3)
     finally:
         dist.destroy_process_group(group)
 
 
 def check_independent_pairs(world: int) -> None:
+    from flagquantum.runtime.executors.mps import canonicalization
+
     # Ten sites per rank leave a scalar at every rank boundary. Check
     # amplitudes without materializing the exponentially large state.
     n = 10 * world
@@ -86,11 +90,25 @@ def check_independent_pairs(world: int) -> None:
         circuit.rxx(q, q + 1, theta[q // 2])
     for center in (n - 1, n // 2, 0):
         reset_mps_p2p_stats()
-        result = execute_torch_distributed_mps_forward(
-            circuit, dtype=torch.complex128, canonical_center=center
-        )
+        with patch.object(
+            canonicalization,
+            "factor_left_canonical_site",
+            wraps=canonicalization.factor_left_canonical_site,
+        ) as factor:
+            result = execute_torch_distributed_mps_forward(
+                circuit, dtype=torch.complex128, canonical_center=center
+            )
+        assert [call.args[0].shape[0] for call in factor.call_args_list] == [
+            5,
+            4 if dist.get_rank() == world - 1 else 5,
+        ]
         stats = mps_p2p_stats()
         endpoints = result.canonicalization.messages_by_rank[dist.get_rank()] - 1
+        if center == n - 1 and world >= 4:
+            assert result.canonicalization.messages_by_rank == (1,) * world
+            assert result.canonicalization.bytes_by_rank == (96,) * world
+        else:
+            assert endpoints > 0
         assert stats["descriptor_message_count"] == 0
         assert stats["static_payload_message_count"] == endpoints
         assert stats["physical_message_count"] == endpoints

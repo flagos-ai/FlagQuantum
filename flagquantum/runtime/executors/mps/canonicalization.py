@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -10,7 +10,11 @@ import torch
 import torch.distributed as dist
 
 from ....simulation.mps.canonical_chain import (
+    ALIGNMENT_LIMIT,
+    MIN_ALIGNMENT_SITES,
+    alignment_width,
     chain_enabled,
+    try_alignment_segment,
     try_canonical_chain,
 )
 from ....simulation.mps.canonicalization import (
@@ -20,11 +24,17 @@ from ....simulation.mps.canonicalization import (
     factor_right_canonical_site,
     local_mixed_canonical_residual,
     mps_center_norms,
+    square_site_gauge,
 )
+from ....simulation.mps.parity import parity_right_qr
 from ....simulation.mps.rank_local import tensor_nbytes
 from ...distributed.scope_state import _group_global_rank
 from .metadata_transport import _gather_equal_rows
-from .p2p_transport import TORCH_DISTRIBUTED_P2P, MPSTensorTransport
+from .p2p_transport import (
+    TORCH_DISTRIBUTED_P2P,
+    MPSTensorTransport,
+    TorchDistributedMPSTensorTransport,
+)
 
 if TYPE_CHECKING:
     from .distribution import _ForwardReport
@@ -55,13 +65,16 @@ def _left_step(
     *,
     transport: MPSTensorTransport,
     ready: tuple[torch.Tensor, torch.Tensor] | None = None,
+    normalize_phase: bool = True,
 ) -> tuple[int, int, int]:
     left_owner, right_owner = _owner(state, wire), _owner(state, wire + 1)
     messages = communicated = temporary = 0
     if state.rank == left_owner:
         tensor = state.local_tensors[wire]
         canonical, transfer = (
-            factor_left_canonical_site(tensor) if ready is None else ready
+            factor_left_canonical_site(tensor, normalize_phase=normalize_phase)
+            if ready is None
+            else ready
         )
         state.local_tensors[wire] = canonical
         temporary = tensor_nbytes(canonical) + tensor_nbytes(transfer)
@@ -91,13 +104,14 @@ def _right_step(
     *,
     transport: MPSTensorTransport,
     ready: tuple[torch.Tensor, torch.Tensor] | None = None,
+    normalize_phase: bool = True,
 ) -> tuple[int, int, int]:
     left_owner, right_owner = _owner(state, wire - 1), _owner(state, wire)
     messages = communicated = temporary = 0
     if state.rank == right_owner:
         tensor = state.local_tensors[wire]
         transfer, canonical = (
-            factor_right_canonical_site(tensor)
+            factor_right_canonical_site(tensor, normalize_phase=normalize_phase)
             if ready is None
             else (ready[1], ready[0])
         )
@@ -123,12 +137,235 @@ def _right_step(
     return messages, communicated, temporary
 
 
+def _validate_canonical_inference(
+    instructions: Sequence[Any],
+    max_bond: int | None,
+    rotation_bonds: list[tuple[int, int]] | None,
+    truncation_gradient_policy: str,
+    compile_site_kernels: bool,
+    p2p_transport: MPSTensorTransport,
+) -> None:
+    if (
+        torch.is_grad_enabled()
+        or truncation_gradient_policy != "unsupported"
+        or type(max_bond) is not int
+        or max_bond <= 0
+        or rotation_bonds is None
+        or compile_site_kernels
+        or any(
+            isinstance(angle, complex)
+            or (isinstance(angle, torch.Tensor) and angle.is_complex())
+            for gate in instructions
+            for angle in gate.params.values()
+        )
+        or type(p2p_transport) is not TorchDistributedMPSTensorTransport
+    ):
+        raise ValueError(
+            "canonical_truncation requires no-grad inference with built-in "
+            "rotations with real angles, a positive cap, zero cutoff, finite rebalance threshold, "
+            "eager execution and the standard transport"
+        )
+
+
+class _TruncationSweep:
+    """Track the interval outside which the MPS is already isometric.
+
+    All ranks simulate the same thin splits. A one-site unitary preserves
+    either isometry. A projected pair can carry its weights in either direction.
+    Only a split that can discard weight needs both environments aligned.
+    """
+
+    def __init__(self, sites: int, cap: int, transport: MPSTensorTransport):
+        self.bonds = [1] * (sites + 1)
+        self.cap = cap
+        self.transport = transport
+        self.first = self.last = 0
+        self.identity = False
+        self.parity: torch.Tensor | None = None
+        self.inward: tuple[int, int] | None = None
+        self.square_gauges = False
+        self.projecting = False
+        self.bidirectional = False
+        self.segment: int | None = None
+        self.previous: int | None = None
+        self.weights_left = False
+        self.intervals: dict[int, tuple[int, int]] = {}
+        self.current: int | None = None
+        self.messages = self.bytes = self.steps = 0
+
+    def select_block(
+        self, order: Sequence[tuple[int, int]], index: int, state: RankOwnedMPSState
+    ) -> None:
+        """Track separate centers until the first gate outside the prefix."""
+        if index >= len(order):
+            if index == len(order):
+                # The first global projection must see every component's
+                # accumulated norm, even those away from the joining gate.
+                self.first, self.last = 0, state.n_qubits - 1
+            return
+        start, _ = order[index]
+        if start == self.current:
+            return
+        if self.current is not None:
+            self.intervals[self.current] = (self.first, self.last)
+        self.first, self.last = self.intervals.get(start, (start, start))
+        self.current = start
+
+    def product_prefix(
+        self, cuts: list[tuple[int, int]], *, compact: bool = False
+    ) -> dict[int, int]:
+        """Plan exact two-term splits until the first possible truncation.
+
+        In stationary brickwork, the old bond may be smaller than both
+        neighbors. A Pauli rotation doubles that bond at most. Keep the
+        smaller representation and replay its width on every owner.
+        """
+        dims = self.bonds.copy()
+        splits = {}
+        for index, left in cuts:
+            width = 2 * min(dims[left], dims[left + 2])
+            if compact:
+                width = min(width, 2 * dims[left + 1])
+            if width > self.cap:
+                break
+            if width == 2 * dims[left + 1]:
+                splits[index] = width
+            dims[left + 1] = width
+        return splits
+
+    def prepare(
+        self,
+        state: RankOwnedMPSState,
+        left: int,
+        product: bool = False,
+        *,
+        local_exact: bool = False,
+    ) -> None:
+        right = left + 1
+        width = 2 * min(self.bonds[left], self.bonds[right + 1])
+        if product:
+            width = min(width, 2 * self.bonds[right])
+        self.projecting = width > self.cap
+        # In a complete descending sweep the next pair is one or two cuts
+        # to the left. Keep the center on the near side to save one QR.
+        self.weights_left = (
+            self.bidirectional
+            and self.projecting
+            and self.previous in (right, right + 1)
+        )
+        # Leave the weights inside the active span. With two adjacent
+        # projections both orientations put the center on their common site.
+        if self.projecting and self.inward is not None and left in self.inward:
+            self.weights_left = left == self.inward[1]
+        self.previous = left
+        self.bonds[right] = min(self.cap, width)
+        # At small caps the identity allocations offset the saved QR calls.
+        self.identity = (
+            local_exact and self.cap >= 64 and not product and width <= self.cap
+        )
+        if self.identity and self.bonds[left] > self.bonds[right + 1]:
+            # A right identity keeps the weights on the left site. A unitary
+            # acting entirely in the right-isometric suffix preserves its
+            # row isometry, so the unresolved interval need not move.
+            if left >= self.last:
+                return
+            if self.square_gauges:
+                # The unresolved suffix still needs alignment. Carry the
+                # weights left without rotating its computational basis.
+                self.first = min(self.first, left)
+                if self.last == right:
+                    # The new right identity joins the isometric suffix.
+                    self.last = left
+                return
+            self.identity = False
+        if self.projecting:
+            owned = state.ownership[state.rank]
+            start, end = owned[0], owned[-1]
+            self.steps += max(0, left - self.first) + max(0, self.last - right)
+            for step, wires in (
+                (_left_step, range(max(self.first, start - 1), min(left, end + 1))),
+                (
+                    _right_step,
+                    range(min(self.last, end + 1), max(right, start - 1), -1),
+                ),
+            ):
+                if not wires:
+                    continue
+                # Product expansions often have deficient rank at the first
+                # long alignment. Start batching on the following pass.
+                segment = self.segment or 0
+                if self.segment is None and len(wires) >= MIN_ALIGNMENT_SITES:
+                    self.segment = (
+                        alignment_width(_reference(state), self.cap)
+                        if self.bidirectional
+                        else 0
+                    )
+                for wire, ready, _ in _local_steps(
+                    state,
+                    wires,
+                    right=step is _right_step,
+                    grouped=bool(segment) and len(wires) >= MIN_ALIGNMENT_SITES,
+                    segment=segment,
+                ):
+                    # Both environments need isometries only. A diagonal
+                    # unitary cancels against the transfer on the next site.
+                    if (
+                        self.parity is not None
+                        and step is _right_step
+                        and wire == self.cap.bit_length() + 1
+                        and wire in state.local_tensors
+                        and ready is None
+                    ):
+                        ready = parity_right_qr(state.local_tensors[wire], self.parity)
+                    count, size, _ = step(
+                        state,
+                        wire,
+                        transport=self.transport,
+                        normalize_phase=False,
+                        ready=(
+                            square_site_gauge(
+                                state.local_tensors[wire], left=step is _left_step
+                            )
+                            if ready is None
+                            and self.square_gauges
+                            and wire in state.local_tensors
+                            else ready
+                        ),
+                    )
+                    self.messages += count
+                    self.bytes += size
+            self.first = self.last = left if self.weights_left else right
+        else:
+            # Neither side of a product expansion is guaranteed isometric.
+            if product:
+                self.first = min(self.first, left)
+            elif self.first >= left:
+                # Inside the left-isometric prefix a unitary preserves the
+                # joined columns. With an exact left isometry factored out,
+                # the remaining right site still has orthonormal columns.
+                if not self.square_gauges or self.first <= right:
+                    self.first = right
+            self.last = max(self.last, right)
+
+
+def _alignment_chunk(length: int, limit: int) -> int:
+    """Use the fewest blocks, reserving six sites for each subsequent solve."""
+    if length <= limit:
+        return length
+    blocks = (length + limit - 1) // limit
+    if length < blocks * MIN_ALIGNMENT_SITES:
+        # Even a perfect partition leaves a short QR tail.
+        return limit
+    return min(limit, length - (blocks - 1) * MIN_ALIGNMENT_SITES)
+
+
 def _local_steps(
     state: RankOwnedMPSState,
     qubits: range,
     *,
     right: bool,
     grouped: bool,
+    segment: int = 0,
 ) -> Iterator[tuple[int, tuple[torch.Tensor, torch.Tensor] | None, int]]:
     """Yield sweep steps, replacing supported local runs with one chain."""
 
@@ -138,26 +375,36 @@ def _local_steps(
         return
     local = state.local_tensors
     offset = 0
-    selected = tuple(qubits)
+    selected = qubits
+    width = segment or 64
+    limit = ALIGNMENT_LIMIT[width] if segment else 8
+    factor = try_alignment_segment if segment else try_canonical_chain
+    stop = 0
     while offset < len(selected):
         first = selected[offset]
         if first not in local:
             yield first, None, 0
             offset += 1
             continue
-        run = []
-        for wire in selected[offset : offset + 8]:
-            tensor = local.get(wire)
-            if tensor is None or tensor.shape != (1, 64, 2, 64):
-                break
-            run.append(wire)
+        # A transfer between equal-width sites preserves their shape. Scan
+        # the run once, but fetch each block only after absorbing its input.
+        if stop <= offset:
+            stop = offset
+            while stop < len(selected):
+                tensor = local.get(selected[stop])
+                if tensor is None or tensor.shape != (1, width, 2, width):
+                    break
+                stop += 1
+        length = stop - offset
+        size = _alignment_chunk(length, limit) if segment else min(length, limit)
+        run = selected[offset : offset + size]
         result = (
-            try_canonical_chain([local[wire] for wire in run], right=right)
+            factor([local[wire] for wire in run], right=right)
             if len(run) >= 2
             else None
         )
         if result is None:
-            for wire in run or [first]:
+            for wire in run or (first,):
                 yield wire, None, 0
             offset += max(1, len(run))
             continue
@@ -169,26 +416,26 @@ def _local_steps(
 
 
 def _independent_prefix(
-    state: RankOwnedMPSState, first: int, last: int
+    state: RankOwnedMPSState, first: int, stop: int
 ) -> tuple[int, torch.Tensor, int] | None:
     """Factor repeated, disjoint components before receiving a scalar transfer.
 
     Both external bonds of each component have dimension one. Its outgoing
     factor is therefore a scalar per sample, which commutes with every other
-    component. Keep at least the last site for the combined scale and the
-    usual outgoing transfer. Never form a dense component state.
+    component. The exclusive stop bounds the local chunk. At the global
+    endpoint keep the updated center outside the final QR.
     """
     local = state.local_tensors
-    if not state.bsz or last - first < 4 or local[first].shape[1] != 1:
+    if not state.bsz or stop - first < 4 or local[first].shape[1] != 1:
         return None
     width = 1
     while local[first + width - 1].shape[-1] != 1:
         width += 1
-        if width > 8 or width * 4 > last - first:
+        if width > 8 or width * 4 > stop - first:
             return None
     pattern = tuple(local[first + i].shape for i in range(width))
     size = sum(tensor_nbytes(local[first + i]) for i in range(width))
-    capacity = min(256, (8 * 1024 * 1024) // max(1, size), (last - first) // width)
+    capacity = min(256, (8 * 1024 * 1024) // max(1, size), (stop - first) // width)
     if capacity < 4:
         return None
     count = 1
@@ -215,10 +462,19 @@ def _independent_prefix(
             )
             packed = updated
             del updated, transfer
+        packed_bytes = tensor_nbytes(packed)
+        if end == state.n_qubits and j == width - 1:
+            # The final component can share all preceding factorizations.
+            # Keep its center unnormalized for the combined scalar transfer.
+            end -= 1
+            count -= 1
+            local[end] = packed[-state.bsz :]
+            packed = packed[: -state.bsz]
+            wires = wires[:-1]
         canonical, transfer = factor_left_canonical_site(packed)
         peak = max(
             peak,
-            tensor_nbytes(packed) + tensor_nbytes(canonical) + tensor_nbytes(transfer),
+            packed_bytes + tensor_nbytes(canonical) + tensor_nbytes(transfer),
         )
         local.update(zip(wires, torch.split(canonical, state.bsz), strict=True))
         del packed, canonical
@@ -227,12 +483,33 @@ def _independent_prefix(
     return end, scale, peak
 
 
+def _finish_scalar_rows(
+    state: RankOwnedMPSState, rows: torch.Tensor, target: int
+) -> torch.Tensor:
+    """Apply disconnected shard factors and measure the actual scaled center."""
+    ref = _reference(state)
+    words = state.bsz * ref.element_size() // 8
+    factors = rows[:-1, :words].reshape(-1).view(ref.dtype).reshape(-1, state.bsz)
+    scale = factors.prod(dim=0).reshape(state.bsz, 1, 1, 1)
+    if state.rank == state.world_size - 1:
+        # Keep the local autograd graph. Remote factors are detached just
+        # as they are for an ordinary point-to-point boundary transfer.
+        center = scale * state.local_tensors[target]
+        state.local_tensors[target] = center
+    else:
+        # An odd metadata width may leave a complex128 row misaligned.
+        center = scale * rows[-1].clone().view(ref.dtype).reshape(state.bsz, -1, 2, 1)
+    return mps_center_norms(center.detach()).double()
+
+
 def canonicalize_rank_owned_mps(
     state: Any,
     *,
     center: int | None = None,
     independent_components: bool = False,
+    scale_row_elements: int = 0,
     report: _ForwardReport | None = None,
+    truncation_sweep: _TruncationSweep | None = None,
     transport: MPSTensorTransport = TORCH_DISTRIBUTED_P2P,
 ) -> MPSCanonicalizationMetrics:
     """Move a sharded MPS center using local QR and boundary transfer matrices."""
@@ -241,24 +518,39 @@ def canonicalize_rank_owned_mps(
     if not 0 <= target < state.n_qubits:
         raise ValueError(f"canonical center must be in [0, {state.n_qubits - 1}]")
     local_messages = local_bytes = local_temporary = 0
-    grouped = chain_enabled(_reference(state))
+    # Reuse the checked alignment width on the final path to the requested
+    # center. The same incoming edge must be absorbed before a local batch.
+    segment = (truncation_sweep.segment or 0) if truncation_sweep else 0
+    grouped = bool(segment) or chain_enabled(_reference(state))
     # A sweep touches only local bonds and the two adjacent transfers.
     # Only a scalar incoming transfer may be deferred past independent sites.
     owned = state.ownership[state.rank]
     first, last = owned[0], owned[-1]
-    start = max(0, first - 1)
-    prefix = _independent_prefix(state, first, last) if independent_components else None
+    outgoing = None
+    start = first if scale_row_elements else max(0, first - 1)
+    stop = last if scale_row_elements else min(last + 1, state.n_qubits - 1)
+    right_start = min(last + 1, state.n_qubits - 1)
+    if truncation_sweep is not None:
+        # Only the unresolved interval and the path to the requested center
+        # need transfers. Include the neighboring site for each receive.
+        start = max(start, truncation_sweep.first)
+        stop = min(stop, target)
+        right_start = min(right_start, truncation_sweep.last)
+    limit = last + 1 if state.world_size > 1 else stop
+    prefix = (
+        _independent_prefix(state, first, limit) if independent_components else None
+    )
     if prefix is not None:
         start, scale, local_temporary = prefix
-        while last - start >= 4:
-            more = _independent_prefix(state, start, last)
+        while limit - start >= 4:
+            more = _independent_prefix(state, start, limit)
             if more is None:
                 break
             start, factor, peak = more
             local_temporary = max(local_temporary, peak + tensor_nbytes(scale))
             scale = scale * factor
             del more, factor
-        if first:
+        if first and not scale_row_elements:
             incoming = transport.receive(
                 src=_owner(state, first - 1), reference=state.local_tensors[first]
             ).squeeze(-1)
@@ -266,17 +558,30 @@ def canonicalize_rank_owned_mps(
             local_bytes += tensor_nbytes(incoming)
             scale = incoming * scale
             del incoming
-        updated = absorb_left_canonical_transfer(scale, state.local_tensors[start])
-        state.local_tensors[start] = updated
-        local_temporary = max(
-            local_temporary, tensor_nbytes(scale) + tensor_nbytes(updated)
-        )
-        del updated, scale, prefix
+        if start > last and scale_row_elements:
+            outgoing = scale
+        elif start > last:
+            # A complete shard of independent components has scalar output.
+            # No local QR needs to wait for the previous owner's scale.
+            transport.send(scale.unsqueeze(-1), dst=_owner(state, start))
+            local_messages += 1
+            local_bytes += tensor_nbytes(scale)
+        else:
+            # The center may still have a nontrivial left bond. Apply the
+            # independent scale to every entry in its sample.
+            updated = scale.unsqueeze(-1) * state.local_tensors[start]
+            state.local_tensors[start] = updated
+            local_temporary = max(
+                local_temporary, tensor_nbytes(scale) + tensor_nbytes(updated)
+            )
+            del updated
+        del scale, prefix
     for wire, ready, extra in _local_steps(
         state,
-        range(start, min(last + 1, state.n_qubits - 1)),
+        range(start, stop),
         right=False,
         grouped=grouped,
+        segment=segment,
     ):
         messages, byte_count, temporary = _left_step(
             state,
@@ -289,9 +594,10 @@ def canonicalize_rank_owned_mps(
         local_temporary = max(local_temporary, temporary + extra)
     for wire, ready, extra in _local_steps(
         state,
-        range(min(last + 1, state.n_qubits - 1), max(target, first - 1), -1),
+        range(right_start, max(target, first - 1), -1),
         right=True,
         grouped=grouped,
+        segment=segment,
     ):
         messages, byte_count, temporary = _right_step(
             state,
@@ -303,17 +609,74 @@ def canonicalize_rank_owned_mps(
         local_bytes += byte_count
         local_temporary = max(local_temporary, temporary + extra)
 
+    if scale_row_elements and last != target and outgoing is None:
+        # A short or irregular shard may not have a complete packed prefix.
+        canonical, outgoing = factor_left_canonical_site(state.local_tensors[last])
+        state.local_tensors[last] = canonical
+        local_temporary = max(
+            local_temporary, tensor_nbytes(canonical) + tensor_nbytes(outgoing)
+        )
+
+    return _collect_metrics(
+        state,
+        target,
+        report,
+        scale_row_elements,
+        outgoing,
+        local_messages,
+        local_bytes,
+        local_temporary,
+    )
+
+
+def _collect_metrics(
+    state: RankOwnedMPSState,
+    target: int,
+    report: _ForwardReport | None,
+    scale_row_elements: int,
+    outgoing: torch.Tensor | None,
+    local_messages: int,
+    local_bytes: int,
+    local_temporary: int,
+) -> MPSCanonicalizationMetrics:
     # All-gather one fixed-width metrics row per rank. A large vector of
     # norms uses its own broadcast to avoid replicating it on every row.
     pack_norms = state.bsz * state.world_size <= 4096
     local_messages += 1 if pack_norms else 2
-    local_bytes += (4 + state.bsz) * 8
+    payload_words = state.bsz if pack_norms else 0
     device = _reference(state).device
     center_owner = _owner(state, target)
-    if state.rank == center_owner:
-        norms = mps_center_norms(state.local_tensors[target]).detach().double()
+    if scale_row_elements:
+        source = state.local_tensors[target] if outgoing is None else outgoing
+        payload_words = scale_row_elements * source.element_size() // 8
+        raw = (
+            torch.view_as_real(source.detach().resolve_conj())
+            .reshape(-1)
+            .view(torch.int64)
+        )
+        # All other owners contribute one complex scalar per sample. The
+        # final owner fills its row with the unscaled center instead, letting
+        # every rank recover identical norms including rounding in the MPS dtype.
+        if outgoing is None:
+            payload = raw
+        else:
+            payload = raw.new_zeros(payload_words)
+            payload[: raw.numel()].copy_(raw)
+        local_temporary = max(
+            local_temporary,
+            2 * tensor_nbytes(payload)
+            + state.world_size * state.bsz * source.element_size(),
+        )
+    elif state.rank == center_owner:
+        payload = (
+            mps_center_norms(state.local_tensors[target])
+            .detach()
+            .double()
+            .view(torch.int64)
+        )
     else:
-        norms = torch.zeros(state.bsz, dtype=torch.float64, device=device)
+        payload = torch.zeros(state.bsz, dtype=torch.int64, device=device)
+    local_bytes += (4 + (payload_words if pack_norms else state.bsz)) * 8
     residual = local_mixed_canonical_residual(state.local_tensors, target).detach()
     counts = (local_messages, local_bytes, local_temporary)
     if device.type == "cpu":
@@ -325,7 +688,7 @@ def canonicalize_rank_owned_mps(
     # Bit views preserve both int64 counters and float64 diagnostics exactly.
     fields = [counters, residual.reshape(1).view(torch.int64)]
     if pack_norms:
-        fields.append(norms.view(torch.int64))
+        fields.append(payload)
     if report is not None:
         # Layout and split bytes retain their own accounting scope. Only the
         # canonicalization fields above contribute to the canonical counters.
@@ -342,7 +705,14 @@ def canonicalize_rank_owned_mps(
         )
     else:
         dist.all_gather(list(gathered.unbind()), row, group=state.process_group)
-    if not pack_norms:
+    stop = 4 + payload_words
+    if scale_row_elements:
+        norms = _finish_scalar_rows(state, gathered[:, 4:stop], target)
+        if device.type != "cpu":
+            # Reuse the gathered buffer for a single host read.
+            gathered[center_owner, 4 : 4 + state.bsz].copy_(norms.view(torch.int64))
+    elif not pack_norms:
+        norms = payload.view(torch.float64)
         dist.broadcast(
             norms,
             src=_group_global_rank(state.process_group, center_owner),
@@ -350,12 +720,11 @@ def canonicalize_rank_owned_mps(
         )
     host = gathered.cpu()
     table = host[:, :3].tolist()
-    stop = 4 + (state.bsz if pack_norms else 0)
     if report is not None:
         report.unpack(state, host[:, stop:].tolist())
     values = host[:, 3:stop].view(torch.float64)
-    if pack_norms:
-        norms = values[center_owner, 1:]
+    if pack_norms and (not scale_row_elements or device.type != "cpu"):
+        norms = values[center_owner, 1 : 1 + state.bsz]
     return MPSCanonicalizationMetrics(
         center=target,
         residual=float(values[:, 0].max()),

@@ -5,13 +5,227 @@ from __future__ import annotations
 import threading
 import weakref
 from collections import defaultdict
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
 import torch
 
 from flagquantum.core.ir.circuit import Instruction
+
+from .errors import NonlocalMPSCompilationError
+
+_ROTATION_NAMES = frozenset(("rx", "ry", "rz", "rxx", "ryy", "rzz"))
+
+
+def _inspect_forward_gates(
+    instructions: Sequence[Instruction],
+    *,
+    plan_rebalances: bool,
+    compile_site_kernels: bool,
+) -> tuple[list[tuple[int, int]] | None, set[str], int]:
+    """Validate routed instructions and collect cuts for the rotation planner."""
+    rotation_bonds: list[tuple[int, int]] | None = [] if plan_rebalances else None
+    names: set[str] = set()
+    two_site_count = 0
+    for index, instruction in enumerate(instructions):
+        wires = instruction.wires
+        two_site_count += len(wires) == 2
+        if rotation_bonds is not None:
+            if (
+                instruction.name not in _ROTATION_NAMES
+                or instruction.matrix is not None
+                or instruction.metadata
+            ):
+                rotation_bonds = None
+            else:
+                names.add(instruction.name)
+                if len(wires) == 2:
+                    rotation_bonds.append((index, min(wires)))
+        if (
+            compile_site_kernels
+            and instruction.name in {"rxx", "ryy", "rzz"}
+            and wires != tuple(sorted(wires))
+        ):
+            raise NonlocalMPSCompilationError(
+                "compiled site-sharded two-site rotations require ascending adjacent wire order"
+            )
+        if (
+            instruction.metadata.get("is_channel")
+            or len(wires) not in {1, 2}
+            or (len(wires) == 2 and abs(wires[0] - wires[1]) != 1)
+        ):
+            raise NonlocalMPSCompilationError(
+                f"instruction {index}:{instruction.name} on wires {wires} is "
+                "not one-site or adjacent two-site; route it before MPS execution"
+            )
+    return rotation_bonds, names, two_site_count
+
+
+def _brickwork_sweeps(cuts: list[tuple[int, int]] | None, sites: int) -> bool:
+    """Match complete alternating parity layers in either traversal direction."""
+    if not cuts or sites < 8 or len(cuts) < 2 * (sites - 1):
+        return False
+    offset = 0
+    parity = cuts[0][1] % 2
+    while offset < len(cuts):
+        layer = range(parity, sites - 1, 2)
+        if offset + len(layer) > len(cuts):
+            return False
+        if cuts[offset][1] != parity:
+            layer = layer[::-1]
+        for left in layer:
+            if cuts[offset][1] != left:
+                return False
+            offset += 1
+        parity ^= 1
+    return True
+
+
+def _full_rotation_sweeps(cuts: list[tuple[int, int]] | None, sites: int) -> bool:
+    """Recognize full adjacent sweeps, ignoring intervening one-site gates."""
+    span = sites - 1
+    if not cuts or span < 2 or len(cuts) < 2 * span or len(cuts) % span:
+        return False
+    for start in range(0, len(cuts), span):
+        first = cuts[start][1]
+        direction = 1 if first == 0 else -1
+        for offset in range(span):
+            if cuts[start + offset][1] != first + direction * offset:
+                return False
+    return True
+
+
+def _dense_projection_span(
+    sites: int, ranks: int, cap: int | None, names: set[str], backend: str
+) -> tuple[int, int] | None:
+    """Find the two extremes of a short run of potentially binding cuts."""
+    if (
+        ranks not in (1, 2)
+        or cap not in (128, 256, 512, 1024)
+        or backend not in ("gloo", "nccl")
+        or (cap == 1024 and (backend != "nccl" or sites != 23))
+        or not names.intersection(("rx", "ry"))
+    ):
+        return None
+    edge = cap.bit_length() - 1
+    last = sites - edge - 2
+    return (edge, last) if 1 <= last - edge <= 6 else None
+
+
+def _center_projection_policy(
+    cuts: list[tuple[int, int]] | None,
+    ownership: tuple[tuple[int, ...], ...],
+    cap: int | None,
+    names: set[str],
+    backend: str,
+) -> tuple[bool, bool]:
+    """Select square gauges and parity splitting from rank-shared inputs."""
+    if (
+        not cuts
+        or cap is None
+        or cap not in (128, 256, 512, 1024)
+        or backend not in ("gloo", "nccl")
+    ):
+        return False, False
+    half = cap.bit_length()
+    sizes = tuple(map(len, ownership))
+    parity = names <= {"rz", "rxx", "ryy", "rzz"}
+    if sizes in ((half, half + 1), (2 * half + 1,)):
+        # Two adjacent cuts can truncate. The compressed side switches
+        # from right to left as the center advances across the middle site.
+        # At cap 128 the extra NCCL exchanges cost more than a dense solve.
+        eligible = (
+            parity
+            and (cap >= 256 or backend == "gloo")
+            and all(left == i % (2 * half) for i, (_, left) in enumerate(cuts))
+        )
+        return eligible, eligible
+    # At a single central cut both physical bases are complete.
+    if sizes != (half, half):
+        return False, False
+    # Small NCCL exchanges can cost more than the saved solver work.
+    sectors = parity and (cap >= 256 or backend == "gloo")
+    if any(left != i % (2 * half - 1) for i, (_, left) in enumerate(cuts)):
+        # Preserve the existing dense policy for non-parity reverse sweeps.
+        if not sectors or not _full_rotation_sweeps(cuts, 2 * half):
+            return False, False
+    return cap <= 512 or sectors or backend == "nccl", sectors
+
+
+def _rotation_topology(
+    instructions: Sequence[Instruction],
+    n_qubits: int,
+    world_size: int,
+    max_bond: int | None,
+    rotation_bonds: list[tuple[int, int]] | None,
+) -> list[tuple[int, int]] | None:
+    topology = rotation_bonds if max_bond is None else None
+    if (
+        type(max_bond) is int
+        and world_size > 1
+        and len(instructions) <= 4096
+        and n_qubits <= 8192
+    ):
+        # At zero cutoff only the ordered cuts and cap affect this plan.
+        # Plain integers keep device storage and autograd graphs out of the plan.
+        topology = [
+            (index, min(int(site) for site in gate.wires))
+            for index, gate in enumerate(instructions)
+            if len(gate.wires) == 2
+        ]
+    return topology
+
+
+def _product_run_end(
+    instructions: Sequence[Instruction],
+    index: int,
+    products: Mapping[int, int],
+    limit: int,
+) -> int:
+    """Stop before an overlapping pair, metadata or a migration checkpoint."""
+    used: set[int] = set()
+    stop = index
+    while stop in products and stop - index < limit:
+        candidate = instructions[stop]
+        if candidate.metadata or not used.isdisjoint(candidate.wires):
+            break
+        used.update(candidate.wires)
+        stop += 1
+    return stop
+
+
+def _shared_sweep_plan(
+    cuts: list[tuple[int, int]] | None,
+    sites: int,
+    ranks: int,
+    batch: int,
+    cap: int | None,
+) -> tuple[bool, bool]:
+    """Return stationary brickwork and sample sharing for default canonical runs.
+
+    Keep batched projections in the original orientation. Only the samples
+    of one boundary solve are independent, not consecutive projections.
+    """
+    if ranks not in (1, 2) or batch not in (2, 4) or cap not in (128, 256, 512):
+        return False, False
+    if _brickwork_sweeps(cuts, sites):
+        # Only the central bond can exceed the cap at this chain length.
+        # Extra exchanges did not pay off on longer multi-cut layers.
+        return True, ranks == 2 and sites == 2 * cap.bit_length()
+    return False, ranks == 2 and _full_rotation_sweeps(cuts, sites)
+
+
+def _fits_exact_sweep(bonds: list[tuple[int, int]], sites: int, cap: int) -> bool:
+    """Prove every original thin split fits before changing any factorization."""
+    dimensions = [1] * (sites + 1)
+    for _, left in bonds:
+        rank = 2 * min(dimensions[left], dimensions[left + 2])
+        if rank > cap:
+            return False
+        dimensions[left + 1] = rank
+    return True
+
 
 # These built-in operators are diagonal in the computational basis for every
 # valid parameter value. Custom matrices take the exact elementwise proof path
@@ -237,6 +451,70 @@ def _diagonal_flags(instructions: Sequence[Instruction]) -> list[bool]:
         )
         for instruction, is_diagonal in zip(instructions, carried, strict=True)
     ]
+
+
+def _forward_schedule(
+    instructions: Sequence[Instruction],
+    ownership: Sequence[Sequence[int]],
+    compiled: bool,
+    threshold: float,
+) -> MPSForwardInstructionSchedule:
+    """Compiled caches and migration checkpoints both use input order."""
+    if not compiled and threshold == float("inf"):
+        return plan_mps_forward_schedule(instructions, ownership=ownership)
+    size = len(instructions)
+    return MPSForwardInstructionSchedule(
+        tuple(range(size)),
+        int(bool(size)) if compiled else size,
+        0,
+        policy="compiled_layer_order" if compiled else "rebalance_ordered",
+    )
+
+
+def _independent_sweep_order(
+    cuts: list[tuple[int, int]] | None,
+    ownership: tuple[tuple[int, ...], ...],
+    cap: int | None,
+) -> list[tuple[int, int]] | None:
+    """Pair each independent prefix gate's component root with its reporter.
+
+    A boundary stays at bond one until its first gate. Freeze the groups
+    before a new crossing can join previously active shards. A group can
+    span several adjacent ranks if it already exchanged boundary gates.
+    """
+    if not cuts or len(ownership) < 2 or cap is None:
+        return None
+    owners = [rank for rank, sites in enumerate(ownership) for _ in sites]
+    dims = [1] * (len(owners) + 1)
+    touched: set[int] = set()
+    projected: set[int] = set()
+    active: set[int] = set()
+    stop = len(cuts)
+    for index, (_, left) in enumerate(cuts):
+        if left not in touched:
+            # A first crossing between two existing blocks may couple
+            # their centers even when both endpoints have the same owner.
+            if len(active) >= 2 and left - 1 in touched and left + 1 in touched:
+                stop = index
+                break
+            touched.add(left)
+            if len(touched) == len(owners) - 1:
+                return None
+        width = 2 * min(dims[left], dims[left + 2])
+        dims[left + 1] = min(width, cap)
+        if width > cap:
+            projected.add(left)
+            active.add(owners[left])
+    if len(active) < 2:
+        return None
+    # Untouched cuts have bond one. Their right sites are the starts
+    # of independent intervals, including intervals inside one shard.
+    roots = [0]
+    for wire in range(1, len(owners)):
+        roots.append(roots[-1] if wire - 1 in touched else wire)
+    if len({roots[left] for left in projected}) < 2:
+        return None
+    return [(roots[left], owners[left]) for _, left in cuts[:stop]]
 
 
 def plan_mps_forward_schedule(

@@ -38,11 +38,14 @@ def test_prefix_respects_retention_and_drain(budget: int, prepared: int) -> None
     assert cache.local.builds == s.decisions == 4
 
 
-def test_prefix_stops_at_window_limit() -> None:
+def test_long_schedule_keeps_last_commit_and_drain() -> None:
     s = _Stream(boundary_graph(70), 1, 2, 1, backend="native")
     assert s.prewarm((1,) * 70) == (0, 64)
-    s.push_packed(bytes(9), (1,) * 70)
-    assert not s.finish().any()
+    s.push_packed(bytes(9), (1,) * 69)
+    builds = s.cache.local.builds
+    s.push_packed(bytes([1]), (1,))
+    assert s.finish().item() == 1
+    assert s.cache.local.builds == builds
     assert s.cache.local.hits == 64
     assert s.cache.local.builds == 70
 

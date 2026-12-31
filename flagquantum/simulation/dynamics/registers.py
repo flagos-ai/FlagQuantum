@@ -10,7 +10,8 @@ import torch
 
 from flagquantum.core._register import RegisterLayout
 from flagquantum.core.ir.state_space import ProductStateSpace
-from flagquantum.core.operators.local import LocalObservable, as_local
+from flagquantum.core.operators.fermion import FermionOperator
+from flagquantum.core.operators.local import Factor, LocalObservable, Term, as_local
 from flagquantum.core.operators.observable import Observable, _PauliTerm
 
 from .problem import (
@@ -55,6 +56,20 @@ def _spin(kind: str, d: int, device: torch.device, dtype: torch.dtype) -> torch.
 def bind(value: Any, layout: RegisterLayout, rho: torch.Tensor) -> Any:
     dims = layout.dimensions
     qubits = all(d == 2 for d in dims)
+    if isinstance(value, FermionOperator):
+        # Use the same Jordan-Wigner strings as named register operands.
+        # Keep complex weights for non-Hermitian exchange operators.
+        value = LocalObservable(
+            tuple(
+                Term(
+                    t.coefficient,
+                    tuple(Factor(i, "fermion_create") for i in t.creations)
+                    + tuple(Factor(i, "fermion_annihilate") for i in t.annihilations),
+                )
+                for t in value.terms
+            )
+            or (Term(0j, ()),)
+        )
     if isinstance(value, Observable) and qubits:
         return value
     if not isinstance(value, (LocalObservable, Observable)):

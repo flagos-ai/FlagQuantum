@@ -404,8 +404,7 @@ struct Correction {
     size_t count = 0;
 };
 
-struct Window {
-    std::vector<Correction> corrections;
+struct WindowTopology {
     std::vector<size_t> component;
     size_t parts = 0;
 
@@ -459,10 +458,15 @@ struct Window {
         }
     }
 
-    Key key;
-    size_t edges = 0;
     std::unique_ptr<Matcher> matcher;
     std::vector<size_t> destinations;
+};
+
+struct Window {
+    Key key;
+    size_t edges = 0;
+    std::vector<Correction> corrections;
+    std::shared_ptr<WindowTopology> topology;
 };
 
 constexpr size_t window_limit = 64;
@@ -472,6 +476,7 @@ struct WindowGraph {
     std::vector<std::vector<Edge>> rows;
     std::vector<size_t> reach;
     std::list<std::shared_ptr<Window>> windows;
+    std::array<Key, 2> terminal{};
     std::mutex mutex;
 
     WindowGraph(size_t n, size_t m, size_t limit, std::vector<Edge> edges)
@@ -482,6 +487,37 @@ struct WindowGraph {
             }
             rows[edge.first].push_back(std::move(edge));
         }
+    }
+
+    // Compare the original ordered rows before clipping. Equal relative targets,
+    // boundary markers, weights and labels imply identical local solver input,
+    // including the order of carry destinations and all tie-breaking decisions.
+    bool translates(size_t left, size_t previous, size_t width) const {
+        for (size_t i = 0; i < width; ++i) {
+            const auto& a = rows[left + i];
+            const auto& b = rows[previous + i];
+            if (a.size() != b.size()) return false;
+            for (size_t j = 0; j < a.size(); ++j) {
+                const auto& x = a[j];
+                const auto& y = b[j];
+                if ((x.second == rows.size()) != (y.second == rows.size()) ||
+                    (x.second != rows.size() && x.second - x.first != y.second - y.first) ||
+                    x.weight != y.weight || x.observables != y.observables) return false;
+            }
+        }
+        return true;
+    }
+
+    void retain(const std::shared_ptr<Window>& w) {
+        while (windows.size() >= window_limit || retained > budget - w->edges) {
+            auto victim = std::prev(windows.end());
+            while (victim != windows.begin() &&
+                   ((*victim)->key == terminal[0] || (*victim)->key == terminal[1])) --victim;
+            retained -= (*victim)->edges;
+            windows.erase(victim);
+        }
+        windows.push_front(w);
+        retained += w->edges;
     }
 
     std::shared_ptr<Window> get(size_t left, size_t stop, size_t right, size_t& hits,
@@ -497,6 +533,22 @@ struct WindowGraph {
         }
         auto w = std::make_shared<Window>();
         w->key = key;
+        // Keep the position LRU, edge accounting and syndrome caches independent.
+        // Inspect only recent entries to bound lookup work on irregular graphs.
+        size_t inspected = 0;
+        for (const auto& previous : windows) {
+            if (++inspected > 4) break;
+            const auto [a, b, c] = previous->key;
+            if (b - a != stop - left || c - a != right - left ||
+                !translates(left, a, right - left)) continue;
+            if (previous->edges > remaining) return nullptr;
+            w->edges = previous->edges;
+            w->topology = previous->topology;
+            retain(w);
+            ++builds;  // A new position was admitted to the window cache.
+            return w;
+        }
+        w->topology = std::make_shared<WindowTopology>();
         std::vector<Edge> edges;
         std::map<size_t, size_t> endpoints;
         size_t detectors = 0;
@@ -522,7 +574,7 @@ struct WindowGraph {
                     if (e->second >= stop && e->second < rows.size()) {
                         auto [pos, added] = endpoints.emplace(j, labels + endpoints.size());
                         if (added) {
-                            w->destinations.push_back(j - left);
+                            w->topology->destinations.push_back(j - left);
                         }
                         local.observables.push_back(pos->second);
                     }
@@ -536,18 +588,13 @@ struct WindowGraph {
                 e.second = detectors;
             }
         }
-        w->matcher = make_matcher(detectors, labels + endpoints.size(), edges);
+        w->topology->matcher = make_matcher(detectors, labels + endpoints.size(), edges);
         w->edges = edges.size();
         ++builds;
         if (budget && w->edges <= budget) {
-            w->partition(detectors, edges);
-            w->index_pairs(detectors, edges);
-            while (windows.size() >= window_limit || retained > budget - w->edges) {
-                retained -= windows.back()->edges;
-                windows.pop_back();
-            }
-            windows.push_front(w);
-            retained += w->edges;
+            w->topology->partition(detectors, edges);
+            w->topology->index_pairs(detectors, edges);
+            retain(w);
         }
         return w;
     }
@@ -590,7 +637,7 @@ struct Stream {
 
     size_t part_solves = 0, part_hits = 0, partial = 0, direct_pairs = 0;
     void correct(Window& w, const std::vector<size_t>& events) {
-        if (events.back() >= w.matcher->detectors) {
+        if (events.back() >= w.topology->matcher->detectors) {
             throw std::invalid_argument("active isolated detector");
         }
         flips.clear();
@@ -599,17 +646,17 @@ struct Stream {
         // Keep its small syndromes intact for the exact window cache. Two
         // detectors may still take the direct-edge shortcut in compute_part.
         const bool single = shots == 1;
-        if (w.parts <= 1 || events.size() == 1 ||
-            (events.size() == 2 && (single || w.component[events[0]] == w.component[events[1]]))) {
+        if (w.topology->parts <= 1 || events.size() == 1 ||
+            (events.size() == 2 && (single || w.topology->component[events[0]] == w.topology->component[events[1]]))) {
             match_part(w, events);
         } else {
-            auto& groups = w.groups;
-            auto& touched = w.touched;
-            if (groups.empty()) groups.resize(w.parts);
+            auto& groups = w.topology->groups;
+            auto& touched = w.topology->touched;
+            if (groups.empty()) groups.resize(w.topology->parts);
             try {
                 touched.clear();
                 for (auto id : events) {
-                    auto part = w.component[id];
+                    auto part = w.topology->component[id];
                     if (groups[part].empty()) touched.push_back(part);
                     groups[part].push_back(id);
                 }
@@ -660,9 +707,9 @@ struct Stream {
     }
 
     void compute_part(Window& w, const std::vector<size_t>& events) {
-        auto& m = *w.matcher;
-        if (events.size() == 2 && !w.direct.empty()) {
-            for (const auto& pair : w.direct[events.front()]) {
+        auto& m = *w.topology->matcher;
+        if (events.size() == 2 && !w.topology->direct.empty()) {
+            for (const auto& pair : w.topology->direct[events.front()]) {
                 if (pair.other == events.back()) {
                     flips.insert(flips.end(), pair.labels.begin(), pair.labels.end());
                     ++direct_pairs;
@@ -673,7 +720,7 @@ struct Stream {
         ++part_solves;
         if (m.observables > observable_capacity) {
             prediction.assign(m.observables, 0);
-            decode_row(m.solver, events, prediction.data(), &w.direct);
+            decode_row(m.solver, events, prediction.data(), &w.topology->direct);
             const auto end = prediction.data() + prediction.size();
             auto cur = prediction.data();
             while (auto found = std::memchr(cur, 1, end - cur)) {
@@ -719,7 +766,7 @@ struct Stream {
                     if (id < graph->labels) {
                         frame[shot * graph->labels + id] ^= 1;
                     } else {
-                        auto dest = w->destinations[id - graph->labels];
+                        auto dest = w->topology->destinations[id - graph->labels];
                         if (fixed) {
                             row[dest] ^= 1;
                         } else {
@@ -760,8 +807,8 @@ struct Stream {
     }
 
     // Plan only from public round sizes. No detector data, shot buffers,
-    // corrections or stream positions are touched. Keep a prefix that can
-    // coexist in the LRU, including the final drain when it fits.
+    // corrections or stream positions are touched. For long schedules give
+    // the final two decisions priority within the existing edge and slot limits.
     std::pair<size_t, size_t> prewarm(const std::vector<size_t>& rounds) {
         if (start || !widths.empty()) throw std::invalid_argument("stream already started");
         if (packet_width(rounds) != graph->rows.size()) {
@@ -771,13 +818,15 @@ struct Stream {
         size_t left = 0, visible = 0, remaining = graph->budget;
         size_t found = 0, built = 0;
         std::deque<size_t> pending;
-        auto prepare = [&](size_t offset) {
-            if (!offset) return true;
-            if (found + built == window_limit) return false;
-            auto w = graph->get(left, left + offset, left + visible, found, built, remaining);
-            if (!w) return false;
-            remaining -= w->edges;
-            return true;
+        std::vector<Key> prefix;
+        std::array<Key, 2> tail{};
+        size_t positions = 0;
+        auto record = [&](size_t offset) {
+            if (!offset) return;
+            Key key(left, left + offset, left + visible);
+            if (prefix.size() < window_limit) prefix.push_back(key);
+            tail = {tail[1], key};
+            ++positions;
         };
         for (auto width : rounds) {
             visible += width;
@@ -785,13 +834,31 @@ struct Stream {
             while (pending.size() >= window) {
                 auto offset = ready(pending, left, visible);
                 if (offset == SIZE_MAX) break;
-                if (!prepare(offset)) return {found, built};
+                record(offset);
                 left += offset;
                 visible -= offset;
                 pending.erase(pending.begin(), pending.begin() + commit);
             }
         }
-        prepare(visible);
+        record(visible);
+        auto prepare = [&](const Key& key) {
+            auto [begin, stop, end] = key;
+            auto w = graph->get(begin, stop, end, found, built, remaining);
+            if (!w) return false;
+            remaining -= w->edges;
+            return true;
+        };
+        graph->terminal = {};
+        if (positions > window_limit) {
+            for (size_t i = 0; i < tail.size(); ++i) {
+                if (prepare(tail[i])) graph->terminal[i] = tail[i];
+            }
+        }
+        for (const auto& key : prefix) {
+            if (found + built == window_limit) break;
+            if (key == graph->terminal[0] || key == graph->terminal[1]) continue;
+            if (!prepare(key)) break;
+        }
         return {found, built};
     }
 
@@ -1451,7 +1518,7 @@ PyObject* clear_corrections(PyObject*, PyObject* capsule) {
         std::lock_guard<std::mutex> lock((*g)->mutex);
         for (auto& w : (*g)->windows) {
             w->corrections.clear();
-            w->touched.clear();
+            w->topology->touched.clear();
         }
     }
     Py_RETURN_NONE;
@@ -1495,7 +1562,7 @@ PyObject* pair_paths(PyObject*, PyObject* args) {
 PyMethodDef methods[] = {
     {"pair_paths", pair_paths, METH_VARARGS, "Compute packed accelerator paths and ambiguity tags."},
     {"clear_corrections", clear_corrections, METH_O, "Discard syndrome cache entries between VM jobs."},
-    {"prewarm_stream", prewarm_stream, METH_VARARGS, "Compile a cacheable window prefix."},
+    {"prewarm_stream", prewarm_stream, METH_VARARGS, "Prepare window positions within the cache budget."},
     {"push_sparse", push_sparse, METH_VARARGS, "Push sorted shot and detector pairs."},
     {"component_stats", component_stats, METH_O, "Return solves, reuses, partially reused windows and direct pairs."},
     {"stream_stats", stream_stats, METH_O, "Return solved, reused and empty shot windows."},

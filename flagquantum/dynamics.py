@@ -4,6 +4,7 @@ from .core.drives import TimeDependent
 from .core.dynamics import (
     DQME,
     BosonicBath,
+    FermionicBath,
     Interaction,
     Lindblad,
     OpenQuantumSystem,
@@ -17,6 +18,10 @@ from .simulation.dynamics.baths import (
     SampledCorrelation,
     SampledSpectrum,
     decompose,
+)
+from .simulation.dynamics.baths.fermionic import (
+    LorentzianBath,
+    SampledFermionicSpectrum,
 )
 from .simulation.dynamics.dqme.checkpoint import HierarchyState
 from .simulation.dynamics.dqme.correlation import CorrelationResult, Spectrum
@@ -38,6 +43,9 @@ __all__ = (
     "DynamicsResult",
     "DQME",
     "BosonicBath",
+    "FermionicBath",
+    "LorentzianBath",
+    "SampledFermionicSpectrum",
     "decompose",
     "ExponentialBath",
     "SampledCorrelation",

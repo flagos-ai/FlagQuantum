@@ -618,3 +618,125 @@ def test_shared_scalar_rotation_pullback(
     tol = 2e-5 if dtype == torch.complex64 else 1e-12
     for value, ref in zip(actual, expected, strict=True):
         torch.testing.assert_close(value, ref, rtol=tol, atol=tol)
+
+
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+@pytest.mark.parametrize("batch", [1, 3])
+@pytest.mark.parametrize("fits", [True, False])
+def test_mixed_rotation_shapes_share_columns_within_budget(
+    monkeypatch: pytest.MonkeyPatch, dtype: torch.dtype, batch: int, fits: bool
+) -> None:
+    from flagquantum.simulation.mps import compiled_layers as layers
+    from flagquantum.simulation.mps.rank_local import instruction_matrix_for_mps
+
+    gen = torch.Generator().manual_seed(163)
+    angles = torch.randn(4, generator=gen, dtype=torch.float64, requires_grad=True)
+    vector = torch.randn(batch, generator=gen, dtype=torch.float64, requires_grad=True)
+    shapes = ((1, 2), (2, 4), (4, 1), (2, 4))
+    initial = {
+        q: torch.randn(batch, right, 2, left, dtype=dtype, generator=gen)
+        .transpose(1, 3)
+        .requires_grad_()
+        for q, (left, right) in enumerate(shapes)
+    }
+    gates = [
+        Instruction(name, (q,), params={"theta": theta})
+        for q in initial
+        for name, theta in (("ry", angles[q]), ("rz", vector), ("rx", angles[0]))
+    ]
+    expected = dict(initial)
+    for gate in gates:
+        q = gate.wires[0]
+        matrix = instruction_matrix_for_mps(gate, bsz=batch, device="cpu", dtype=dtype)
+        expected[q] = apply_one_mps_tensor(expected[q], matrix)
+
+    widths: list[int] = []
+    column = layers._rotation_column
+
+    def record(gates: tuple[Instruction, ...], sample: torch.Tensor) -> torch.Tensor:
+        widths.append(len(gates))
+        return column(gates, sample)
+
+    monkeypatch.setattr(layers, "_rotation_column", record)
+    budget = sum(t.nbytes + 4 * batch * t.element_size() for t in initial.values())
+    actual = dict(initial)
+    assert layers.apply_local_rotation_run(
+        gates, actual, max_bytes=budget - int(not fits)
+    ) == (12, True)
+    assert widths == ([4] * 3 if fits else [2] * 3)
+    torch.testing.assert_close(actual, expected)
+    seeds = tuple(
+        torch.randn(x.shape, dtype=dtype, generator=gen) for x in initial.values()
+    )
+    inputs = (angles, vector, *initial.values())
+    # Parameter gradients accumulate in the real precision of the site operations.
+    tol = 2e-6 if dtype == torch.complex64 else 1e-12
+    torch.testing.assert_close(
+        torch.autograd.grad(tuple(actual.values()), inputs, seeds),
+        torch.autograd.grad(tuple(expected.values()), inputs, seeds),
+        atol=tol,
+        rtol=tol,
+    )
+
+
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+@pytest.mark.parametrize("name", ["rxx", "ryy", "rzz"])
+@pytest.mark.parametrize("reverse", [False, True])
+def test_packed_owned_pairs_follow_live_scalar_inputs(dtype, name, reverse):
+    from flagquantum.simulation.mps.compiled_layers import pack_owned_pair_rotations
+    from flagquantum.simulation.mps.rank_local import (
+        _contract_pair_matrix,
+        instruction_matrix_for_mps,
+    )
+
+    left = torch.randn(1, 3, 2, 5, dtype=dtype)
+    right = torch.randn(1, 5, 2, 4, dtype=dtype)
+    angles = torch.linspace(-1.0, 1.0, 5, dtype=torch.float64)
+    gates = [
+        Instruction(name, (1, 0) if reverse else (0, 1), params={"theta": a})
+        for a in angles
+    ]
+    for _ in range(2):
+        packed = pack_owned_pair_rotations(gates, [1, 3, 4], left)
+        assert set(packed) == {1, 3, 4}
+        for index, matrix in packed.items():
+            expected = instruction_matrix_for_mps(
+                gates[index], bsz=1, device="cpu", dtype=dtype
+            )
+            torch.testing.assert_close(
+                _contract_pair_matrix(left, right, matrix, reverse=reverse),
+                _contract_pair_matrix(left, right, expected, reverse=reverse),
+            )
+        angles.add_(0.19)
+
+
+def test_packed_pair_bounds_and_vector_fallback():
+    from flagquantum.simulation.mps.compiled_layers import pack_owned_pair_rotations
+
+    gate = Instruction("rzz", (0, 1), params={"theta": 0.5})
+    vector = Instruction("rzz", (0, 1), params={"theta": torch.ones(1)})
+    assert pack_owned_pair_rotations([gate] * 257, list(range(257)), _site(0)) == {}
+    assert pack_owned_pair_rotations([gate], [0], _site(0)) == {}
+    assert pack_owned_pair_rotations([vector] * 2, [0, 1], _site(0)) == {}
+
+
+@pytest.mark.parametrize("local_sites", [(1,), (0, 1)])
+def test_rotation_layout_survives_partition_of_shape_bucket(local_sites):
+    from flagquantum.simulation.mps.compiled_layers import apply_local_rotation_run
+
+    dims = (1, 8, 8, 8, 1)
+    gen = torch.Generator().manual_seed(407)
+    sites = {
+        q: torch.randn(1, dims[q], 2, dims[q + 1], dtype=torch.complex64, generator=gen)
+        for q in range(4)
+    }
+    gates = [
+        Instruction(name, (q,), params={"theta": torch.randn((), generator=gen)})
+        for q in sites
+        for name in ("rx", "ry")
+    ]
+    shard = {q: sites[q] for q in local_sites}
+    apply_local_rotation_run(gates, sites, max_bytes=8192)
+    apply_local_rotation_run(gates, shard, max_bytes=8192, dimensions=dims)
+    for q, value in shard.items():
+        torch.testing.assert_close(value, sites[q], rtol=0, atol=0, check_stride=True)

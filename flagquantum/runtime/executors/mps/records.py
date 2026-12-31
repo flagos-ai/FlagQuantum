@@ -481,6 +481,12 @@ class TorchDistributedMPSForwardResult:
     instruction_schedule_wave_count: int = 0
     instruction_schedule_reordered_count: int = 0
     instruction_execution_order: tuple[int, ...] = ()
+    canonical_truncation: bool = False
+    alignment_steps: int = 0
+    alignment_messages: int = 0
+    alignment_bytes: int = 0
+    shared_boundary_splits: int = 0
+    parity_boundary_splits: int = 0
 
     def full_state(self) -> torch.Tensor:
         return self.shard_state.full_state()
@@ -522,17 +528,25 @@ class TorchDistributedMPSForwardResult:
             "rank_ownership": self.shard_state.summary(),
             "local_gate_count": self.local_gate_count,
             "boundary_gate_count": self.boundary_gate_count,
+            "shared_boundary_splits": self.shared_boundary_splits,
+            "parity_boundary_splits": self.parity_boundary_splits,
+            "canonical_truncation": self.canonical_truncation,
+            "alignment_steps": self.alignment_steps,
+            "alignment_messages": self.alignment_messages,
+            "alignment_bytes": self.alignment_bytes,
             "boundary_messages": self.boundary_messages,
             "boundary_bytes": self.boundary_bytes,
             "rebalance_messages": self.rebalance_messages,
             "rebalance_bytes": self.rebalance_bytes,
             "communication_messages": (
                 self.boundary_messages
+                + self.alignment_messages
                 + self.rebalance_messages
                 + self.canonicalization.messages_by_rank[self.shard_state.rank]
             ),
             "communication_bytes": (
                 self.boundary_bytes
+                + self.alignment_bytes
                 + self.rebalance_bytes
                 + self.canonicalization.bytes_by_rank[self.shard_state.rank]
             ),

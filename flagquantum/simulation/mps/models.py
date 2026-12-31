@@ -71,6 +71,7 @@ class MPSConfig:
     #: returning a gradient that is not one, and
     #: ``"projected_stop_subspace"`` authorizes the approximation.
     truncated_gradient: TruncatedGradient = "refuse"
+    paired_eigh: bool = False
 
     def __post_init__(self) -> None:
         if self.svd_driver not in MPS_SVD_DRIVERS:

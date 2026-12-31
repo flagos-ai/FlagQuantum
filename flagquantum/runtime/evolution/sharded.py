@@ -5,25 +5,34 @@ from __future__ import annotations
 import hashlib
 from collections.abc import Callable
 from dataclasses import dataclass, replace
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 import torch
 import torch.distributed as dist
 
 from flagquantum.errors import CapabilityError, PlanningError
-from flagquantum.simulation.dynamics.dqme.evolution import Problem
+from flagquantum.simulation.dynamics.dqme.evolution import PreparedRK4, Problem
 from flagquantum.simulation.dynamics.dqme.generator import Domain, can_fuse
+from flagquantum.simulation.dynamics.dqme.parity import ParityLayout, preserves_parity
 from flagquantum.simulation.dynamics.dqme.shard import (
     Partition,
     evolve_local,
-    partition,
+    shared_partition,
 )
 from flagquantum.simulation.dynamics.integrators import SUBSTEPS_PER_INTERVAL
 from flagquantum.simulation.dynamics.integrators.adaptive import RK4Interval
 
-from ..distributed.context import TorchDistributedContext, _prefix_group
+from ..distributed.context import (
+    TorchDistributedContext,
+    _prefix_group,
+    _track_collective_cache,
+)
 from ..distributed.scope_state import _new_group_admissible, active_distributed_context
+from .prepared import direct_storage
 from .tiers import TierSearch, has_live_inputs
+
+if TYPE_CHECKING:
+    from .dqme import DQMEPlan
 
 
 def scope() -> TorchDistributedContext:
@@ -56,17 +65,69 @@ def group_budget(
 
 
 def _traffic(
-    modes: int, tier: int, blocks: int, edges: int, block_bytes: int, ranks: int
+    modes: int,
+    tier: int,
+    blocks: int,
+    edges: int,
+    block_bytes: int,
+    ranks: int,
+    graded: bool = False,
 ) -> tuple[int, int]:
     # Each directed edge can send at most one block. Peer deduplication
     # also limits every source block to one copy per other rank.
     # In prefix order the largest child offset for a mode with k modes
     # left is C(k+tier-1,tier). Sum over k by the hockey-stick identity.
     # At each rank boundary at most that many edges per mode can cross.
-    offsets = blocks * modes // (tier + 1)
+    offsets = edges if graded else blocks * modes // (tier + 1)
     halo = min(2 * edges, blocks * (ranks - 1), 2 * offsets * (ranks - 1)) * block_bytes
     saved = 2 * edges * block_bytes * (ranks - 1) // ranks
     return halo, saved
+
+
+def select_candidate(
+    plan: DQMEPlan, p: Problem, ctx: TorchDistributedContext
+) -> tuple[bool, str, dict[str, int]]:
+    """Agree on kernel availability before selecting a collective path."""
+    blocks, edges = p.auxiliary_count, p.edge_count
+    scalar = p.initial.element_size()
+    size = p.initial.numel() * scalar
+    dense = direct_storage(blocks, edges, scalar, size, 1, bool(p.fermionic))
+    projected = paired = False
+    if (
+        p.fermionic
+        and ctx.backend == "nccl"
+        and ctx.node_count == 1
+        and plan.tier_search is None
+        and plan.memory_limit_bytes is None
+    ):
+        # Independent capabilities share one collective. Multi-orbital
+        # sectors reduce traffic without using the two-level projection.
+        flags = torch.tensor(
+            [
+                int(p.initial.shape == (2, 2) and plan.local_kernel == "triton_csr"),
+                int(preserves_parity(p)),
+            ],
+            device=ctx.device,
+        )
+        dist.all_reduce(flags, op=dist.ReduceOp.MIN, group=ctx.process_group)
+        projected, paired = map(bool, flags.tolist())
+    use, reason, estimate = select_distribution(
+        modes=sum(p.mode_counts),
+        tier=p.max_tier,
+        blocks=blocks,
+        edges=edges,
+        block_bytes=size,
+        ranks=ctx.world_size,
+        cuda=p.initial.is_cuda,
+        dense_bytes=dense,
+        graded=bool(p.fermionic),
+        budget=plan.memory_limit_bytes,
+        projected=projected,
+        paired=paired,
+        cuda_graph=plan.cuda_graph,
+    )
+    estimate["dense_bytes"] = dense
+    return use, reason, estimate
 
 
 def select_distribution(
@@ -80,13 +141,32 @@ def select_distribution(
     cuda: bool,
     dense_bytes: int,
     budget: int | None,
+    graded: bool = False,
+    projected: bool = False,
+    paired: bool = False,
+    cuda_graph: bool = False,
 ) -> tuple[bool, str, dict[str, int]]:
     """Compare per-stage work and halo bounds without constructing a partition."""
-    halo, saved = _traffic(modes, tier, blocks, edges, block_bytes, ranks)
+    wire = block_bytes // 2 if paired else block_bytes
+    halo, saved = _traffic(modes, tier, blocks, edges, wire, ranks, graded)
     # H800 fixed RK4 crossover was marginal at 27,132 blocks and clear
     # at 77,520. Avoid splitting below one CSR tile per CUDA rank.
     floor = max(32768, 1024 * ranks) if cuda else 1024
+    # A projected two-level block is much cheaper than a generic dense map.
+    # Eager launches have a higher crossover. Two peers save at most half
+    # the local work even with graph replay.
+    if projected:
+        floor = max(floor, 96 * 1024 if cuda_graph and ranks >= 4 else 192 * 1024)
+    if projected and paired:
+        # Compact local stages leave less compute to amortize the exchange.
+        if not cuda_graph or ranks < 4:
+            floor = max(floor, 256 * 1024)
+        elif ranks < 8:
+            floor = max(floor, 128 * 1024)
     info = dict(
+        parity_eligible=int(paired),
+        two_level_projection=int(projected),
+        cuda_graph=int(cuda_graph),
         ranks=ranks,
         modes=modes,
         tier=tier,
@@ -131,16 +211,20 @@ def choose_workers(
     blocks = estimate["blocks"]
     edges = estimate["edges"]
     size = p.initial.numel() * p.initial.element_size()
+    if estimate.get("parity_eligible"):
+        size //= 2
     # Heuristic for narrow CUDA matrices. Reverse halo exchange and the
     # gradient reductions require more work per rank to amortize launch cost.
     training = p.require_gradients or has_live_inputs(p)
     target = 24576 if training else 16384
+    if estimate.get("two_level_projection") and estimate["cuda_graph"]:
+        target = 12288
     work = blocks * min(4, max(1, size // 64))
     estimate.update(target_work_per_worker=target, gradient_exchange=int(training))
     width = ranks
     while True:
         halo, saved = _traffic(
-            estimate["modes"], p.max_tier, blocks, edges, size, width
+            estimate["modes"], p.max_tier, blocks, edges, size, width, bool(p.fermionic)
         )
         # Reserve headroom for the reverse exchange in training. Compare
         # against forward savings only, a conservative communication bound.
@@ -169,16 +253,22 @@ class Shard:
     fused_bytes: int
     policy: TierSearch | None = None
     probing: bool = False
+    parity: ParityLayout | None = None
+
+    @property
+    def storage_bytes(self) -> int:
+        return self.block_bytes if self.parity is None else self.block_bytes // 2
 
     @property
     def local_bytes(self) -> int:
-        return self.part.size * self.block_bytes
+        return self.part.size * self.storage_bytes
 
     @property
     def minimum_bytes(self) -> int:
         return (
-            _storage(self.part, self.block_bytes, self.scalar_bytes)
+            _storage(self.part, self.storage_bytes, self.scalar_bytes)
             + self.fused_bytes
+            + (0 if self.parity is None else self.parity.bits.nbytes)
             + max(0, self.checkpoint_intervals - 1) * self.local_bytes
         )
 
@@ -188,11 +278,14 @@ class Shard:
         stages = 4 * SUBSTEPS_PER_INTERVAL
         warmup = stages if cuda_graph and self.samples > 1 else 0
         saved = int(not cuda_graph and self.samples > 1)
-        calls = (self.samples - 1) * stages + warmup - saved
+        calls = (self.samples - 1) * stages - saved
         replay = max(0, self.checkpoint_intervals * stages - saved)
         if c.rank >= self.workers:
             calls = saved = replay = warmup = 0
+        wire = self.storage_bytes
         info: dict[str, Any] = dict(
+            halo_encoding="dense" if self.parity is None else "fermion_parity",
+            halo_block_bytes=wire,
             world_size=c.world_size,
             active_ranks=self.workers,
             owns_hierarchy=c.rank < self.workers,
@@ -203,7 +296,7 @@ class Shard:
             rank_ownership=[p.start, p.stop],
             block_order="occupation_prefix",
             local_state_bytes=self.local_bytes,
-            halo_bytes=sum(p.incoming) * self.block_bytes,
+            halo_bytes=sum(p.incoming) * wire,
             halo_exchange="async_overlap_local_generator",
             coupling_kernel=(
                 ("triton_csr" if self.fused_bytes else "torch_index_add")
@@ -223,20 +316,17 @@ class Shard:
                 loss_seed_reduction="reduce_to_owner" if self.differentiable else None,
                 backward_exchanges=calls if self.differentiable else 0,
                 backward_send_bytes=(
-                    calls * sum(p.incoming) * self.block_bytes
-                    if self.differentiable
-                    else 0
+                    calls * sum(p.incoming) * wire if self.differentiable else 0
                 ),
                 backward_receive_bytes=(
-                    calls * sum(p.outgoing) * self.block_bytes
-                    if self.differentiable
-                    else 0
+                    calls * sum(p.outgoing) * wire if self.differentiable else 0
                 ),
                 backward_reductions=2 if self.differentiable else 0,
                 exchanges=calls,
                 warmup_exchanges=warmup,
-                send_bytes=calls * sum(p.outgoing) * self.block_bytes,
-                receive_bytes=calls * sum(p.incoming) * self.block_bytes,
+                exchanges_on_graph_reuse=calls if cuda_graph else None,
+                send_bytes=calls * sum(p.outgoing) * wire,
+                receive_bytes=calls * sum(p.incoming) * wire,
                 physical_broadcast_bytes=self.samples * self.block_bytes,
             ),
             distribution_semantics="sharded_across_ranks",
@@ -276,6 +366,7 @@ def prepare(
     policy: TierSearch | None = None,
     *,
     workers: int | None = None,
+    estimate: dict[str, int] | None = None,
 ) -> Shard:
     ctx = scope()
     block_bytes = p.initial.numel() * p.initial.element_size()
@@ -291,10 +382,22 @@ def prepare(
         local = Partition(n, n, (), (), (), Domain(0, 0, []), False)
     elif p.workspace:
         if p.workspace.partition is None:
-            p.workspace.partition = partition(p, ctx.rank, width)
+            p.workspace.partition = shared_partition(p, ctx.rank, width)
         local = p.workspace.partition
     else:
-        local = partition(p, ctx.rank, width)
+        align: bool | Literal["orbital"] = bool(
+            estimate and estimate.get("two_level_projection") and width >= 4
+        )
+        if (
+            estimate
+            and estimate.get("parity_eligible")
+            and estimate.get("cuda_graph")
+            and p.initial.size(-1) in (4, 8, 16)
+            and all(p.fermionic)
+            and 4 <= width <= 8
+        ):
+            align = "orbital"
+        local = shared_partition(p, ctx.rank, width, align=align)
     live = has_live_inputs(p)
     intervals = len(p.times) - 1
     boundary = local.size * block_bytes
@@ -302,12 +405,12 @@ def prepare(
     fused_bytes = 0
     if can_fuse(p.initial, local.domain, live):
         # Each owned endpoint receives a source and two complex weights.
-        for links in local.domain.edges:
+        for i, links in enumerate(local.domain.edges):
             if len(links):
                 directed = int((links[:, :2] < local.size).sum())
-                fused_bytes += 8 * (local.size + 1) + directed * (
-                    16 + 2 * p.initial.element_size()
-                )
+                fused_bytes += 8 * (local.size + 1) * (
+                    2 if p.fermionic and p.fermionic[i] else 1
+                ) + directed * (16 + 2 * p.initial.element_size())
     # Both paths retain stage inputs and left/right products. The fused
     # adjoint reuses its CSR data instead of saving gathered edge matrices.
     stages = 4 * SUBSTEPS_PER_INTERVAL
@@ -317,7 +420,7 @@ def prepare(
         * block_bytes
         * (
             2 * local.size
-            + 3 * len(local.domain.edges) * local.domain.total
+            + 3 * (len(local.domain.edges) + sum(p.fermionic)) * local.domain.total
             + edge_buffers
         )
     )
@@ -335,11 +438,44 @@ def prepare(
     # Reject incompatible modes together before the first variable exchange.
     mode = 2 if checkpointing == "auto" else int(checkpointing)
     mode += 3 * int(policy is not None)
+    pack = budget is None and policy is None and preserves_parity(p)
     request = torch.tensor(
-        [count, mode, -mode, width, -width], device=ctx.device, dtype=torch.int64
+        [
+            int(not pack),
+            count,
+            mode,
+            -mode,
+            width,
+            -width,
+            sum(local.outgoing),
+            sum(local.incoming),
+            local.domain.total,
+            edges,
+        ],
+        device=ctx.device,
+        dtype=torch.int64,
     )
     dist.all_reduce(request, op=dist.ReduceOp.MAX, group=ctx.process_group)
-    count, high, negative_low, largest, negative_smallest = request.tolist()
+    (
+        dense,
+        count,
+        high,
+        negative_low,
+        largest,
+        negative_smallest,
+        sent,
+        received,
+        rows,
+        links,
+    ) = request.tolist()
+    wire = block_bytes if dense else block_bytes // 2
+    if estimate is not None:
+        estimate.update(
+            peak_send_bytes_per_stage=sent * wire,
+            peak_receive_bytes_per_stage=received * wire,
+            peak_rows_with_halo=rows,
+            peak_local_links=links,
+        )
     if largest != -negative_smallest:
         raise ValueError("all ranks must use identical DQME worker counts")
     if high != -negative_low:
@@ -358,12 +494,13 @@ def prepare(
         p.initial.element_size(),
         fused_bytes,
         policy,
+        parity=None if dense else ParityLayout.build(p, local),
     )
 
 
 def _storage(part: Partition, block: int, scalar: int) -> int:
     return part.domain.total * (block + scalar) + sum(map(len, part.domain.edges)) * (
-        16 + 3 * scalar
+        (32 + 4 * scalar) if part.graded else (16 + 3 * scalar)
     )
 
 
@@ -386,7 +523,9 @@ def _verify(
     training: bool,
     probing: bool,
     workers: int | None = None,
-) -> None:
+    replay: bool = False,
+    packed: bool = False,
+) -> bool:
     """Check identical physical inputs before variable-size collectives."""
     digest = hashlib.sha256(
         str(
@@ -395,8 +534,10 @@ def _verify(
                 training,
                 probing,
                 workers,
+                packed,
                 p.rk_tolerance,
                 p.mode_counts,
+                p.fermionic,
                 p.max_tier,
                 len(p.collapse),
                 cuda_graph,
@@ -429,11 +570,16 @@ def _verify(
                 digest.update(bytes(raw[offset : offset + 65536].tolist()))
         else:
             digest.update(repr(value.terms).encode())
-    token = torch.tensor(list(digest.digest()), device=c.device, dtype=torch.uint8)
+    token = torch.tensor(
+        [*digest.digest(), int(replay)], device=c.device, dtype=torch.uint8
+    )
     tokens = [torch.empty_like(token) for _ in range(c.world_size)]
     dist.all_gather(tokens, token, group=c.process_group)
-    if any(not torch.equal(token, other) for other in tokens):
+    if any(not torch.equal(token[:-1], other[:-1]) for other in tokens):
         raise ValueError("all ranks must supply identical DQME inputs")
+    # NCCL warmup and capture issue collectives too. A cache miss on one
+    # rank must invalidate graph replay on every participant.
+    return cuda_graph and all(bool(other[-1]) for other in tokens)
 
 
 def verify_search(p: Problem, ctx: TorchDistributedContext, policy: TierSearch) -> None:
@@ -450,6 +596,7 @@ def run_shard(
     shard: Shard,
     *,
     cuda_graph: bool,
+    prepared: PreparedRK4 | None = None,
     rk_steps: list[RK4Interval] | None = None,
 ) -> torch.Tensor:
     ctx = scope()
@@ -459,7 +606,7 @@ def run_shard(
         )
     from .graph import capture_interval
 
-    _verify(
+    reuse = _verify(
         p,
         ctx,
         cuda_graph,
@@ -468,7 +615,13 @@ def run_shard(
         shard.differentiable,
         shard.probing,
         shard.workers,
+        prepared is not None and prepared.replay is not None,
+        shard.parity is not None,
     )
+    if shard.parity is not None and not preserves_parity(p):
+        raise ValueError("DQME parity changed, rebuild the sharded plan")
+    if prepared is not None and not reuse:
+        prepared.replay = None
     differentiable = has_live_inputs(p)
     if differentiable:
         if cuda_graph:
@@ -513,11 +666,15 @@ def run_shard(
         return global_max(delta.abs().amax(), ctx)
 
     if ctx.rank < shard.workers:
+        if cuda_graph and prepared is not None and prepared.replay is None:
+            _track_collective_cache(prepared)
         result, finite = evolve_local(
             p,
             part,
             exchange,
             capture=capture_interval if cuda_graph else None,
+            prepared=prepared,
+            parity=shard.parity,
             checkpoint_intervals=shard.checkpoint_intervals if differentiable else 0,
             error_norm=global_error,
             rk_steps=rk_steps,

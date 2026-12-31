@@ -1,4 +1,4 @@
-"""Matrix-free action of the total-tier projected bosonic DQME-SQ generator."""
+"""Matrix-free action of the total-tier projected DQME-SQ generator."""
 
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ import torch
 from flagquantum.simulation.numerics.matrix_free.hamiltonian import PauliSum
 
 if TYPE_CHECKING:
+    from .graded import Transfer
     from .shard import Partition
 
 Operator: TypeAlias = torch.Tensor | PauliSum
@@ -184,6 +185,7 @@ class Generator:
         collapse: tuple[torch.Tensor, ...] = (),
         domain: Domain | None = None,
         workspace: SearchWorkspace | None = None,
+        fermionic: tuple[bool, ...] = (),
     ) -> None:
         self.h = h
         self.collapse = collapse
@@ -195,18 +197,39 @@ class Generator:
                 h, collapse, hilbert_dimension=collapse[0].size(-1)
             )
         eta, right, gamma = coefficients
+        magnitude = (eta.abs() + right.abs()) / 2
+        scale = torch.where(magnitude > 0, magnitude, torch.ones_like(magnitude)).sqrt()
+        self.graded: list[Transfer] = []
+        self.groups: list[Edges] = []
+        self.eager_shard = False
+        self.projection: tuple[torch.Tensor, torch.Tensor] | None = None
+        self.physical_matrix: torch.Tensor | None = None
+        self.fused: list[tuple[torch.Tensor, ...]] | None = None
+
+        self.local: list[LocalEdges] = []
+        self.domain = domain
+        if fermionic:
+            from .graded import transfers
+
+            self.decay, self.graded = transfers(
+                couplings,
+                mode_counts,
+                fermionic,
+                max_tier,
+                eta,
+                right,
+                gamma,
+                scale,
+                domain,
+            )
+            return
         if domain is None:
             count_nodes = math.comb(len(gamma) + max_tier, max_tier)
             edges = _dense_links(mode_counts, max_tier, gamma.device, workspace)
         else:
             count_nodes, edges = domain.total, iter(domain.edges)
 
-        magnitude = (eta.abs() + right.abs()) / 2
-        scale = torch.where(magnitude > 0, magnitude, torch.ones_like(magnitude)).sqrt()
         self.decay = gamma.new_zeros(count_nodes)
-        self.groups: list[Edges] = []
-        self.local: list[LocalEdges] = []
-        self.domain = domain
         for operator, group in zip(couplings, edges, strict=True):
             if not len(group):
                 continue
@@ -242,11 +265,6 @@ class Generator:
                         e.right[start:],
                     )
                 )
-
-        self.eager_shard = False
-        self.projection: tuple[torch.Tensor, torch.Tensor] | None = None
-        self.physical_matrix: torch.Tensor | None = None
-        self.fused: list[tuple[torch.Tensor, ...]] | None = None
 
     def prepare_local(
         self,
@@ -285,6 +303,9 @@ class Generator:
                 initial, self.domain, torch.is_grad_enabled() and initial.requires_grad
             )
         ):
+            if self.graded:
+                self.graded = [x.fuse(self.domain.owned, initial) for x in self.graded]
+                return
             self.fused = []
             # Only probes need to hand a permutation to a subsequent replay.
             # Consume it here so backward never keeps this extra index array.
@@ -366,6 +387,15 @@ class Generator:
             )
         return free
 
+    def _physical_action(self, flat: torch.Tensor) -> torch.Tensor:
+        if self.physical_matrix is None:
+            return self._free(flat)
+        if self.graded and self.graded[0].csr is not None:
+            from ...kernels.triton.numerics.dqme import project
+
+            return project(flat.flatten(1), self.physical_matrix)
+        return flat.flatten(1) @ self.physical_matrix
+
     def local_derivative(
         self, owned: torch.Tensor, finish: Callable[[], torch.Tensor] | None = None
     ) -> torch.Tensor:
@@ -378,13 +408,26 @@ class Generator:
             return accumulate(out, left, right, *self.fused[0]).reshape_as(owned)
         d = owned.size(-1)
         local = owned.reshape(len(owned), -1, d * d)
-        if self.physical_matrix is not None:
-            free = (owned.reshape(-1, d * d) @ self.physical_matrix).reshape_as(local)
-        else:
-            free = self._free(owned.reshape(-1, d, d)).reshape_as(local)
+        free = self._physical_action(owned.reshape(-1, d, d)).reshape_as(local)
         out = torch.addcmul(free, self.decay[: len(owned), None, None], local, value=-1)
-        inputs = owned if finish is None else torch.cat((owned, finish()))
+        if self.graded and finish is not None and self.graded[0].projection is not None:
+            # Start the first coupling before the halo wait. Retain just one
+            # extra pair of local products regardless of the reservoir count.
+            interior = self.graded[0].project(owned.reshape(-1, d * d))
+            halo = finish()
+            out = self.graded[0].add(
+                out, halo.reshape(-1, d, d), rows=len(self.decay), interior=interior
+            )
+            inputs = torch.cat((owned, halo))
+            remaining = self.graded[1:]
+        else:
+            inputs = owned if finish is None else torch.cat((owned, finish()))
+            remaining = self.graded
         flat = inputs.reshape(-1, d, d)
+        if self.graded:
+            for transfer in remaining:
+                out = transfer.add(out, flat, rows=len(self.decay))
+            return out.reshape_as(owned)
         blocks = flat.reshape(len(self.decay), -1, d * d)
         for i, (group, edge) in enumerate(zip(self.groups, self.local, strict=True)):
             left = (group.operator @ flat).reshape_as(blocks)
@@ -420,8 +463,10 @@ class Generator:
             if n == self.domain.total:
                 return self.local_derivative(state)
             return self.local_derivative(state[:n], lambda: state[n:])
-        free = self._free(flat)
+        free = self._physical_action(flat)
         out = free.reshape_as(blocks) - self.decay[:, None, None] * blocks
+        for transfer in self.graded:
+            out = transfer.add(out, flat)
         for group in self.groups:
             left = (group.operator @ flat).reshape_as(blocks)
             right = (flat @ group.operator).reshape_as(blocks)

@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+import math
+from collections.abc import Mapping, Sequence
+from typing import Any
 
 import torch
 
@@ -22,26 +24,49 @@ def deterministic_mps_qr(matrix: torch.Tensor) -> tuple[torch.Tensor, torch.Tens
     return q * phase.unsqueeze(-2), phase.conj().unsqueeze(-1) * r
 
 
+def square_site_gauge(
+    tensor: torch.Tensor, *, left: bool
+) -> tuple[torch.Tensor, torch.Tensor] | None:
+    """Transfer the complete square matrix and leave a site identity."""
+    batch, ldim, physical, rdim = tensor.shape
+    rows, cols = (ldim * physical, rdim) if left else (ldim, physical * rdim)
+    if batch != 1 or rows != cols:
+        return None
+    eye = torch.eye(rows, dtype=tensor.dtype, device=tensor.device)
+    return eye.reshape_as(tensor), tensor.reshape(1, rows, cols)
+
+
 def factor_left_canonical_site(
     tensor: torch.Tensor,
+    *,
+    normalize_phase: bool = True,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """Return a left-canonical site and its right-going transfer matrix."""
 
     bsz, left_dim, physical_dim, right_dim = tensor.shape
-    q, transfer = deterministic_mps_qr(
-        tensor.reshape(bsz, left_dim * physical_dim, right_dim)
+    matrix = tensor.reshape(bsz, left_dim * physical_dim, right_dim)
+    q, transfer = (
+        deterministic_mps_qr(matrix)
+        if normalize_phase
+        else torch.linalg.qr(matrix, mode="reduced")
     )
     return q.reshape(bsz, left_dim, physical_dim, q.shape[-1]), transfer
 
 
 def factor_right_canonical_site(
     tensor: torch.Tensor,
+    *,
+    normalize_phase: bool = True,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """Return a left-going transfer matrix and a right-canonical site."""
 
     bsz, left_dim, physical_dim, right_dim = tensor.shape
     matrix_t = tensor.reshape(bsz, left_dim, physical_dim * right_dim).transpose(-2, -1)
-    q, r = deterministic_mps_qr(matrix_t)
+    q, r = (
+        deterministic_mps_qr(matrix_t)
+        if normalize_phase
+        else torch.linalg.qr(matrix_t, mode="reduced")
+    )
     right = q.transpose(-2, -1)
     transfer = r.transpose(-2, -1)
     return transfer, right.reshape(bsz, right.shape[1], physical_dim, right_dim)
@@ -91,7 +116,32 @@ def mps_center_norms(tensor: torch.Tensor) -> torch.Tensor:
     return torch.sum(torch.abs(tensor.reshape(tensor.shape[0], -1)) ** 2, dim=1)
 
 
+def scale_independent_records(
+    records: Sequence[Sequence[dict[str, Any]]], order: Sequence[tuple[int, int]]
+) -> None:
+    """Restore global Schmidt diagnostics in the original gate order.
+
+    Each independent group starts with unit squared norm and loses its local
+    discarded weight at every projection. Its singular values in the full
+    state carry the product of the other groups' norms.
+    """
+    norms: dict[int, float] = {}
+    cursors = [iter(group) for group in records]
+    for start, reporter in order:
+        record = next(cursors[reporter])
+        if record["method"] != "svd":
+            continue
+        scale = math.prod(norm for i, norm in norms.items() if i != start)
+        weight = float(record["discarded_weight"])
+        norms[start] = max(norms.get(start, 1.0) - weight, 0.0)
+        record["discarded_weight"] = scale * weight
+        if "singular_value_gap" in record:
+            record["singular_value_gap"] *= math.sqrt(scale)
+
+
 __all__ = (
+    "square_site_gauge",
+    "scale_independent_records",
     "absorb_left_canonical_transfer",
     "absorb_right_canonical_transfer",
     "deterministic_mps_qr",

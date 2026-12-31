@@ -646,6 +646,22 @@ class ReverseMPSInitialization:
     dtype: torch.dtype
 
 
+def _zero_product_sites(
+    owned: tuple[int, ...], batch: int, dtype: torch.dtype, device: torch.device
+) -> dict[int, torch.Tensor]:
+    """Initialize writable, disjoint sites in blocks of at most 1 MiB or one site."""
+    site_bytes = 2 * batch * dtype.itemsize
+    block_size = max(1, min(1024, (1 << 20) // max(1, site_bytes)))
+    local: dict[int, torch.Tensor] = {}
+    for start in range(0, len(owned), block_size):
+        sites = owned[start : start + block_size]
+        block = torch.zeros((len(sites), batch, 1, 2, 1), dtype=dtype, device=device)
+        # A scalar fill avoids lifting a CPU tensor for each accelerator site.
+        block[:, :, 0, 0, 0].fill_(1)
+        local.update(zip(sites, block.unbind(), strict=True))
+    return local
+
+
 def initialize_reverse_mps_state(
     ir: CircuitIR,
     *,
@@ -705,18 +721,9 @@ def initialize_reverse_mps_state(
             seed[:, 0, 0, 0] = 1
             local_tensors = dict.fromkeys(owned, seed)
         else:
-            local_tensors = {}
-            # One write per block prepares disjoint, contiguous site views.
-            # Bound retained storage when only a few original sites survive.
-            site_bytes = 2 * batch_size * resolved_dtype.itemsize
-            block_size = max(1, min(1024, (1 << 20) // max(1, site_bytes)))
-            for start in range(0, len(owned), block_size):
-                sites = owned[start : start + block_size]
-                block = torch.zeros(
-                    (len(sites), *shape), dtype=resolved_dtype, device=resolved_device
-                )
-                block[:, :, 0, 0, 0] = 1
-                local_tensors.update(zip(sites, block.unbind(), strict=True))
+            local_tensors = _zero_product_sites(
+                owned, batch_size, resolved_dtype, resolved_device
+            )
     else:
         batch_size = int(ir.metadata.get("batch_size", 1))
         global_shapes = {}

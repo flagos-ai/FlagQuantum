@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, ClassVar, Literal
 import torch
 
 from flagquantum.errors import PlanningError
+from flagquantum.simulation.dynamics.dqme.graded import block_count
 
 if TYPE_CHECKING:
     from flagquantum.simulation.dynamics.dqme.evolution import Problem
@@ -35,10 +36,14 @@ class TierSearch:
     thermal_policy: tuple[int | None, tuple[int, ...]] | None = None
     step: ClassVar[int] = 2
 
-    def for_shards(self, modes: int, world_size: int) -> TierSearch:
+    def for_shards(self, modes: int, world_size: int, fermions: int = 0) -> TierSearch:
         """Reserve at least one block per rank and one higher comparison tier."""
+        if not modes and fermions < (world_size - 1).bit_length():
+            raise PlanningError(
+                f"binary hierarchy capacity is {1 << fermions} blocks for {world_size} ranks. Use fewer ranks"
+            )
         start = self.start
-        while math.comb(modes + start, start) < world_size:
+        while block_count(modes, fermions, start) < world_size:
             start += 1
             if start >= self.limit:
                 raise PlanningError(
@@ -108,7 +113,9 @@ class TierConvergence:
         return "\n".join(lines)
 
 
-def _next_tier(policy: TierSearch, history: list[TierTrial], modes: int) -> int:
+def _next_tier(
+    policy: TierSearch, history: list[TierTrial], modes: int, fermions: int = 0
+) -> int:
     """Skip one intermediate tier only for slow, far-from-target decay."""
     tier = history[-1].tier
     step = policy.step
@@ -118,8 +125,8 @@ def _next_tier(policy: TierSearch, history: list[TierTrial], modes: int) -> int:
         if (
             last > 1e4 * policy.tolerance
             and prior >= last >= prior / 10
-            and math.comb(modes + tier + 4, modes)
-            <= 2 * math.comb(modes + tier + 2, modes)
+            and block_count(modes - fermions, fermions, tier + 4)
+            <= 2 * block_count(modes - fermions, fermions, tier + 2)
         ):
             step = 4
     return min(tier + step, policy.limit)
@@ -232,7 +239,13 @@ def search(plan: DQMEPlan, policy: TierSearch) -> DQMEResult:
                 trial.shard.workers if trial.shard else 1,
             )
         )
-        converged = change is not None and change <= policy.tolerance
+        # Pauli exclusion closes a purely fermionic hierarchy exactly.
+        complete = (
+            bool(trial.problem.fermionic)
+            and all(trial.problem.fermionic)
+            and tier >= trial.problem.fermion_modes
+        )
+        converged = complete or (change is not None and change <= policy.tolerance)
         if converged or tier == policy.limit:
             replay_seconds = None
             if probe:
@@ -254,7 +267,12 @@ def search(plan: DQMEPlan, policy: TierSearch) -> DQMEResult:
         del current, values, result
         problem = replace(
             plan.problem,
-            max_tier=_next_tier(policy, history, len(plan.problem.coefficients[0])),
+            max_tier=_next_tier(
+                policy,
+                history,
+                len(plan.problem.coefficients[0]),
+                plan.problem.fermion_modes,
+            ),
         )
         if plan.adaptive_group:
             from .dqme import place_candidate
