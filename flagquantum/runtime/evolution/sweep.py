@@ -125,6 +125,7 @@ def sweep(
             plan.layout.dimensions,
             plan.layout.labels,
             p.mode_counts,
+            p.fermionic,
             len(p.collapse),
             p.initial.shape,
         )

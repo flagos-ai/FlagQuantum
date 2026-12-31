@@ -114,6 +114,24 @@ if __name__ == "__main__":
                 info = result.plan.to_dict()
                 assert info["active_ranks"] == 2 and info["world_size"] == 4
                 assert info["owns_hierarchy"] == (ctx.rank < 2)
+                shard = result.plan.shard
+                part = shard.part
+                peaks = torch.tensor(
+                    [
+                        sum(part.outgoing) * shard.block_bytes,
+                        sum(part.incoming) * shard.block_bytes,
+                        part.domain.total,
+                        sum(map(len, part.domain.edges)),
+                    ]
+                )
+                torch.distributed.all_reduce(peaks, op=torch.distributed.ReduceOp.MAX)
+                estimate = info["distribution_estimate"]
+                assert peaks.tolist() == [
+                    estimate["peak_send_bytes_per_stage"],
+                    estimate["peak_receive_bytes_per_stage"],
+                    estimate["peak_rows_with_halo"],
+                    estimate["peak_local_links"],
+                ]
                 assert [trial.active_ranks for trial in result.convergence.history] == [
                     1,
                     1,
