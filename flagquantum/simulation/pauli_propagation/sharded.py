@@ -64,28 +64,21 @@ def _image(key: int, r: Rule) -> int:
     return key ^ ((d & 3) << r.a) ^ ((d >> 2) << r.b)
 
 
-def _coordinates(key: int, basis: list[int]) -> int | None:
-    """Express a rotation generator in the current binary Pauli basis."""
-    pivots: dict[int, tuple[int, int]] = {}
-    for i, vector in enumerate(basis):
-        mask = 1 << i
-        while vector:
-            pivot = vector.bit_length() - 1
-            if pivot not in pivots:
-                pivots[pivot] = vector, mask
-                break
-            old, coeff = pivots[pivot]
-            vector ^= old
-            mask ^= coeff
-    result = 0
+def _index_generator(
+    key: int, pivots: dict[int, tuple[int, int]], new_bit: int
+) -> int | None:
+    """Return existing coordinates, or insert an independent generator."""
+    mask = 0
     while key:
         pivot = key.bit_length() - 1
-        if pivot not in pivots:
+        row = pivots.get(pivot)
+        if row is None:
+            pivots[pivot] = key, mask ^ new_bit
             return None
-        vector, coeff = pivots[pivot]
-        result ^= coeff
+        vector, coeff = row
+        mask ^= coeff
         key ^= vector
-    return result
+    return mask
 
 
 def _compile(
@@ -93,6 +86,7 @@ def _compile(
 ) -> tuple[list[Rule], list[int], list[int], int]:
     """Track the affine support through Clifford maps and local rotations."""
     basis: list[int] = []
+    pivots: dict[int, tuple[int, int]] = {}
     gates: list[Rule] = []
     splits: list[int] = []
     peers: list[int] = []
@@ -105,7 +99,16 @@ def _compile(
                 r.branch[_index(key ^ v, r)] for v in basis
             ):
                 continue
-            mask = _coordinates(r.generator, basis)
+            # A Clifford invalidates the index. Rebuild only when an active
+            # rotation needs the transformed basis.
+            if basis and not pivots:
+                for i, vector in enumerate(basis):
+                    pivot = vector.bit_length() - 1
+                    if pivot in pivots:
+                        _index_generator(vector, pivots, 1 << i)
+                    else:
+                        pivots[pivot] = vector, 1 << i
+            mask = _index_generator(r.generator, pivots, 1 << len(basis))
             if mask is None:
                 if not sparse and len(basis) >= 31:
                     raise CapabilityError(
@@ -117,7 +120,10 @@ def _compile(
                 peer = mask
         else:
             key = _image(key, r)
-            basis = [_image(v, r) for v in basis]
+            transformed = [_image(v, r) for v in basis]
+            if transformed != basis:
+                pivots.clear()
+                basis = transformed
         gates.append(r)
         splits.append(split)
         peers.append(peer)
