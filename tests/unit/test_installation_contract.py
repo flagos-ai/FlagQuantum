@@ -272,6 +272,19 @@ def test_release_validation_lanes_are_parallel_and_dependency_complete() -> None
     assert validate["strategy"]["fail-fast"] is False
     assert validate["timeout-minutes"] >= 45
 
+    commands = "\n".join(_run_commands(validate))
+    assert "-e tools/validation" in commands
+    assert "-e benchmarks" in commands
+    validation = next(
+        step
+        for step in validate["steps"]
+        if step.get("name") == "Run ${{ matrix.tier }} release validation"
+    )
+    assert validation["env"]["PYTEST_ADDOPTS"] == "-n 4 --dist=worksteal"
+    assert validation["env"]["OMP_NUM_THREADS"] == "1"
+    assert validation["env"]["MKL_NUM_THREADS"] == "1"
+    assert validation["env"]["OPENBLAS_NUM_THREADS"] == "1"
+
     for job_name in ("validate", "build-sdist", "build-wheels", "publish"):
         checkout = next(
             step
