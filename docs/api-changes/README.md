@@ -42,6 +42,7 @@ process.
 - [The batch parameter-shift profile reads the opcode declaration](FQ-GRADIENT-BATCHED-SHIFT-PROFILE-20261020.md)
 - [The gradient method and execution mode matrix is measured, not declared](FQ-GRADIENT-METHODS-MATRIX-20261027.md)
 - [`fq.gradient` and the reported gradient method](FQ-GRADIENT-API-20261002.md)
+- [Package version release identity for 0.4.0](FQ-PACKAGE-VERSION-0.4.0-20261231.md)
 - [`fq.jacobian`, `fq.jvp`, and `fq.vjp` for a program with several outputs](FQ-VECTOR-DERIVATIVES-20261026.md)
 - [`fq.jvp` returns `(value, product)` like `torch.func.jvp` and `jax.jvp`](FQ-JVP-RETURN-PAIR-20261226.md)
 - [Every differentiable opcode in every execution mode](FQ-GRADIENT-OPCODE-EXACTNESS-20261028.md)

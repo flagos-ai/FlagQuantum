@@ -517,8 +517,9 @@ running workspace name when it is invoked from outside that workspace; inside
 the workspace the name is discovered automatically. See
 [repeated low-latency workspace execution](docs/guides/JIUDING.md#repeated-low-latency-workspace-execution).
 
-Direct Quafu submission is available in the 0.3 release line. Install
-`flagquantum==0.3.0` for this path. With the older 0.2.0 release, use the
+Direct Quafu submission remains part of the 0.4.0 release line. Once `0.4.0`
+is published, install `flagquantum==0.4.0` for this path. Until then, install
+the latest published 0.3.x distribution. With the older 0.2.0 release, use the
 documented local QSteed compilation path instead: pass `compiler="qsteed"` after installing the
 separate
 [FlagQuantum Compiler QSteed](https://github.com/FlagQuantum/FlagQuantum-Compiler-QSteed)
@@ -568,11 +569,13 @@ full learning path. Find a guide by topic:
 | Explore QEC, cloud execution, and device models | [Quantum Error Correction Experiments](https://github.com/flagos-ai/FlagQuantum/wiki/Quantum-Error-Correction-Experiments) · [Cloud and Quantum Hardware Execution](https://github.com/flagos-ai/FlagQuantum/wiki/Cloud-and-Quantum-Hardware-Execution) · [QPU Digital Twins](https://github.com/flagos-ai/FlagQuantum/wiki/QPU-Digital-Twins) |
 | Reproduce results, troubleshoot, and contribute | [Reproducibility and Benchmarks](https://github.com/flagos-ai/FlagQuantum/wiki/Reproducibility-and-Benchmarks) · [Troubleshooting and FAQ](https://github.com/flagos-ai/FlagQuantum/wiki/Troubleshooting-and-FAQ) · [Development and Contribution Guide](https://github.com/flagos-ai/FlagQuantum/wiki/Development-and-Contribution-Guide) · [Documentation Guide](https://github.com/flagos-ai/FlagQuantum/wiki/Documentation-Guide) |
 
-The Wiki guides currently target **FlagQuantum 0.3.1** and state their verification
-scope. For versioned API contracts, executable examples, and support boundaries,
-use the [repository documentation](docs/README.md), [examples](examples/README.md),
-and [capability catalog](docs/generated/CAPABILITIES.md) matching your installed
-release; `main` can describe newer development.
+The external Wiki guides were last verified against **FlagQuantum 0.3.1** and
+state their verification scope. The repository documentation on `main`
+describes the pending **0.4.0** release line, including its migration notes.
+For versioned API contracts, executable examples and support boundaries, use
+the [repository documentation](docs/README.md), [examples](examples/README.md)
+and [capability catalog](docs/generated/CAPABILITIES.md) matching your
+installed release.
 
 ## Citing FlagQuantum
 
@@ -582,8 +585,9 @@ repository** in APA and BibTeX, and `cffconvert` produces other formats from
 the same file, so a citation does not have to be assembled by hand.
 
 Cite the version you ran rather than `main`: a result is reproducible against
-the release it was measured on. The file records 0.3.1; adjust the version and
-date if you ran an earlier release.
+the release it was measured on. The file is pinned to 0.3.1, the last published
+release, and will move to 0.4.0 only after that artifact is published. Adjust
+the version and date if you ran an earlier release.
 
 When using adapted algorithm components, also cite the relevant
 [upstream software and papers](docs/reference/UPSTREAM_SOFTWARE.md).

@@ -1,463 +1,251 @@
 # FlagQuantum Release Notes
 
-## Analytic expectation gradients
+These notes describe user-visible behavior, compatibility and support boundaries.
+Implemented APIs, recorded development evidence and research goals are distinct.
+See the [capability catalog](../generated/CAPABILITIES.md),
+[publication validation scope](PUBLICATION_VALIDATION.md) and
+[known limitations](KNOWN_LIMITATIONS.md) for the current evidence behind a
+claim.
 
-`fq.gradient` accepts a named static CPU circuit and
-observable for analytic expectations. Use `method="adjoint"` to require a
-reversible sweep. Automatic selection reports any fallback. Gradient results
-gain optional `fallback_reason` and `evidence` fields. Callable adjoint
-requests still raise CapabilityError with revised guidance.
+> [!IMPORTANT]
+> **0.4.0 is release pending.** The source tree identifies itself as `0.4.0`,
+> but this note does not claim that a tag or registry artifact exists. Replace
+> the status with the publication date only when the release gate is complete.
 
-## RuntimePolicy options rename
+## 0.4.0 (release pending)
 
-Use `fq.RuntimePolicy(options=options)` and `policy.options`. The previous
-`execution_options` constructor parameter, attribute and serialized policy key
-are removed without aliases. Recreate policies/checkpoints using that key.
-See [the authorized change](../api-changes/FQ-RUNTIME-POLICY-OPTIONS-20261210.md).
+FlagQuantum 0.4.0 is a breaking minor release. It adds analytic expectation
+gradients, forward-mode differentiation and quantum natural-gradient workflows;
+widens simulation route selection and Triton CUDA coverage; and introduces
+dynamic, mixed-dimensional and explicitly scoped distributed programs. It also
+completes namespace and QEC package migrations that affect saved Python objects.
 
+### Compatibility
 
-## Simulation selector rename
+- Supported runtimes are CPython 3.10 through 3.12 and PyTorch `>=2.10,<2.15`.
+  New CPU and CUDA environments should use the recommended PyTorch 2.13.x or
+  2.14.x runtime documented in the README.
+- Release wheels use the Python and PyTorch Stable ABI for Linux x86_64, macOS
+  Apple Silicon and Windows amd64. Optional integrations, including JAX, Triton,
+  Stim, PyMatching, provider SDKs and Torch-FL, are qualified separately for
+  their supported routes.
+- The `0.4.0` source version and its release gate are recorded in the
+  [package version identity](../api-changes/FQ-PACKAGE-VERSION-0.4.0-20261231.md).
+  Tagging and publication remain release-owner actions after the final revision
+  passes every required check.
 
-ExecutionOptions.method replaces mode; ExecutionPlan.method and
-RuntimePolicy.method use the same name. The old keyword/property and serialized
-selector are removed without aliases. Recreate old saved plans from source.
-Backend, device, defaults and numerical behavior remain unchanged. See
-[the authorized change](../api-changes/FQ-SIMULATION-METHOD-20261210.md).
+### Highlights
 
-Release notes describe user-visible behavior and support-boundary changes.
-Benchmark claims require audited artifacts and are not inferred from this file.
+#### Gradients and optimization
 
-## 0.2.0
+- `fq.gradient` can now accept a static CPU `Circuit` and an `Observable`.
+  `method="adjoint"` requires a completed reversible sweep. Automatic selection
+  may fall back to autograd only for an unsupported profile and reports the
+  cause; `GradientResult` gains optional `fallback_reason` and `evidence`
+  fields. Callable adjoint requests remain explicitly unsupported.
+- `fq.jvp` now uses forward-mode automatic differentiation across PyTorch
+  statevector, MPS and tensor-network routes and the selected JAX route. CPU
+  and CUDA coverage includes reverse graphs attached to primal operands or
+  tangent directions, and selected Triton CUDA routes implement the same
+  forward-mode contract. See the breaking return-value change below.
+- Added `QNG`, `QNGOptimizer`, `QNGOptimizerResult` and
+  `quantum_natural_gradient` under `flagquantum.algorithms.optimization`. The
+  general function builds pure-state statevector natural gradients from JVPs.
+  `QNG` is an explicit CUDA-and-Triton plan with automatic gate-plan derivation,
+  damping, optional block-diagonal metrics and optional CUDA graph replay.
+  Hybrid optimization accepts a prepared QNG plan for a matching single
+  parameter group. These are algorithm namespace APIs, not root exports.
 
-- Established FlagQuantum IR, `fq.Circuit`, `fq.Module`, `fq.run`, runtime
-  planning, explicit sharded statevector/MPS execution, distributed training,
-  deployment packaging, and versioned result contracts as the maintained
-  product architecture.
-- Removed the pre-release v0.1 `DistributedQuantumDevice`, `GeneralEncoder`,
-  `InvertibleUnitary`, DTensor interchange helpers, device-oriented gates, and
-  device-oriented measurement path without a compatibility layer. They are not
-  part of the v0.2 product or its capability evidence.
-- Fixed the package release identity at `0.2.0`.
+#### Simulation and execution
 
-## Unreleased
+- Existing `ExecutionOptions.backend`, `device` and `method` fields now drive a
+  common route-selection model. Torch remains the PyTorch CPU/CUDA/FlagOS path.
+  The unified JAX route covers noiseless single-device unbatched statevectors;
+  the `triton`/`cuda` and `triton`/`flagos` routes serve their separately
+  declared profiles. An explicit unsupported request fails closed unless policy
+  permits a recorded fallback.
+- Triton CUDA coverage now includes statevector, MPS, density-matrix and
+  tensor-network workflows where the native catalog admits them, in complex64
+  and complex128 according to route. Forward-mode derivatives, observable
+  evaluation, plan replay and empty circuits are covered against PyTorch
+  references. `backend="auto"` uses recorded CPU and A800 CUDA evidence and
+  selects a candidate only where its recorded model beats the baseline.
+- `fq.Module` accepts `"torch"` as an alias for `"pytorch"`. Its
+  `density_matrix` method covers PyTorch and JAX noiseless unitary circuits for
+  supported Pauli-sum outputs; noise, shots and external states remain outside
+  that JAX slice. CUDA complex64 density-matrix evolution and
+  `copy.deepcopy` of executed or JAX-backed modules were also corrected.
+- Explicit `with fq.distributed(...)` scopes bind the process group, world size,
+  rank and device policy used by `fq.run`, `fq.train` and planning. A
+  single-rank scope suppresses unrelated collectives; a multi-rank scope uses
+  its bound group for execution. Caller-owned groups are never destroyed, owned
+  groups are cleaned up, nested scopes are refused and unsupported statevector
+  resident or subgroup operations fail closed.
 
-- Single-device statevector execution now accepts first-order PyTorch forward
-  AD through explicit dual tensors and otherwise non-nested
-  `torch.func.jvp` calls. CPU execution covers `complex64`/`float32` and
-  `complex128`/`float64`. CUDA uses a native Triton forward tangent for
-  `complex64` CX sequences of at least eight gates. CUDA single-qubit gate
-  matrices, short CX sequences, `complex128`, and nested transforms retain
-  functional PyTorch execution. The native Triton single-qubit forward tangent
-  remains available through an internal validation switch and is not the
-  default. Distributed sharded statevector expectations additionally accept
-  first-order forward AD for real parameter tangents and weighted `Z`/`ZZ`
-  observables. The default native forward sweep lifts only gates with active
-  tangents onto an auxiliary dual-number qubit and runs the existing
-  distributed forward executor. Exact local adjoint-factor contraction remains
-  available through `FQ_STATEVECTOR_FORWARD_TANGENT_ENGINE=adjoint`. Local
-  two-rank CPU/Gloo coverage exercises the native default with both default and
-  owner-sharded reductions. A two-node, eight-rank A800/NCCL validation at
-  `complex128` covers the adjoint-factor route with the same reduction modes.
-  Complex parameter tangents and distributed full-state tangents are
-  unsupported. These routes are unreleased and make no performance claim
-  against an external statevector implementation.
+#### Dynamic circuits and experiment files
 
-- Forward-mode statevector tangents retain reverse differentiation when either
-  primal operands or tangent directions require a reverse graph. CPU coverage
-  checks both cases with `complex64` and `complex128`; A800 CUDA coverage also
-  checks tangent directions that require a reverse graph.
-- Added `flagquantum.algorithms.optimization.QNG`: an opt-in,
-  stateful CUDA-graph cached, fused Triton pure-state QNG plan with automatic
-  gate-plan derivation. Its `direction(parameters, gradient)` returns the
-  metric and damped natural-gradient direction. See
-  `docs/api-changes/FQ-QNG-TRITON-PLAN-20261226.md`.
-- Added `flagquantum.algorithms.optimization.QNGOptimizer` and
-  `QNGOptimizerResult`: an objective-driven optimizer wrapper around `QNG`
-  with `step`, `step_and_cost`, and `minimize`. It differentiates the
-  objective, calls `qng.direction`, and returns `parameters - lr * direction`.
-  Both are re-exported from `flagquantum.algorithms` and are not root `fq.*`
-  exports.
-- `optimize_hybrid` and `run_hybrid_vqe` accept an optional `qng_plan=QNG`
-  (single parameter group, matching stage `block_size`) so `OptimizationStage(method="qng")`
-  reuses `QNG.metric`; the existing `state_function` fallback is unchanged.
-- Added `flagquantum.algorithms.optimization.quantum_natural_gradient` and
-  `QuantumNaturalGradientResult`: a pure-state, statevector-only QNG step that
-  builds the Fubini-Study metric from one `fq.jvp` per parameter, supports
-  damping and block-diagonal metrics, and returns the solved natural-gradient
-  direction. The API is re-exported from `flagquantum.algorithms` and is not
-  a root `fq.*` export.
-- `fq.jvp` now uses forward-mode automatic differentiation: PyTorch dual
-  tensors on the PyTorch statevector, MPS and tensor-network routes, and
-  `jax.jvp` when the program selects the JAX backend, so it no longer requires
-  a graph of a graph. PyTorch routes were verified on CPU and CUDA through both
-  `fq.Module` and direct Circuit calls. The input arguments, detached results
-  and derivative-dtype rule are unchanged.
-- Breaking: `fq.jvp` now returns `(value, Jv)` like `torch.func.jvp` and
-  `jax.jvp`, instead of the product alone. `value` is the detached program
-  output in its own dtype/device; the product is the detached JVP in the
-  parameter dtype/device. Callers that used the old product-only return must
-  unpack the pair. See the
-  [API change](../api-changes/FQ-JVP-RETURN-PAIR-20261226.md).
-- `fq.jvp` now also serves the Triton CUDA backend for statevector and
-  tensor-network routes (complex64; tensor-network also accepts complex128).
-  The Triton statevector `_ApplyMatrix`, the fused complex BMM kernels used by
-  tensor-network contraction, and the shared Triton CX-sequence and
-  single-qubit-matrix kernels gained forward-mode `jvp` methods. `fq.Module`
-  now accepts `backend="triton"` for the same statevector and tensor-network
-  routes; it is selected by `backend="auto"` only through matching CUDA
-  complex64 development evidence.
-- `fq.Module` accepts `backend="torch"` as an alias of `"pytorch"` and serves
-  `method="density_matrix"` for PyTorch, `auto` and (for noiseless unitary
-  circuits) JAX backend policies on `z`, `z_sum` and `hamiltonian` observables.
-  The JAX density route builds the pure-state density matrix from the
-  JAX-evolved state; noise, shots and external states remain refusal boundaries.
-- Fixed CUDA complex64 density-matrix evolution: conjugate and negative views
-  are resolved before the fused complex batched matrix product, so unitary
-  density-matrix execution no longer raises "fused complex BMM expects
-  physical, non-conjugate inputs". CPU and CUDA complex128 paths were already
-  unaffected.
-- `torch.func.jvp` now works for PyTorch CUDA statevector circuits that would
-  otherwise dispatch to Triton single-qubit/CX-sequence kernels: when a
-  functorch transform is active, those fast paths use the generic Torch
-  operation instead of a wrapped tensor's unavailable storage. Verified for
-  PyTorch statevector, MPS and tensor-network Modules.
-- `fq.jvp` now propagates forward tangents through the CUDA Triton fused
-  repeated-RX/RZ loop kernel. CUDA PyTorch statevector forward-mode now also
-  covers alternating `rx`/`rz` regions; under `torch.func.jvp` those regions
-  bypass the Triton loop and use the generic torch path.
-- Triton CUDA statevector now accepts complex128 in addition to complex64.
-  The generic Triton matrix kernel uses float64 accumulators for complex128,
-  the state is initialized at the requested precision, and complex128 selects
-  the generic matrix path rather than the complex64-only fused fast paths.
-  Module value, backward, `fq.jvp`, observable expectations, plan replay and
-  empty circuits were checked against the PyTorch complex128 reference.
-- Triton CUDA now serves MPS and density_matrix in addition to statevector and
-  tensor_network, in both complex64 and complex128. MPS reuses the native MPS
-  executor (with Triton MPS kernels where its catalog dispatch admits them);
-  density_matrix reuses the native density executor with Triton BMM kernels
-  where cataloged. Module value, backward, `fq.jvp`, probabilities and
-  expectations were checked against the PyTorch routes.
-- `backend="auto"` now uses recorded CUDA A800 development evidence for
-  statevector, MPS, density_matrix and tensor_network Modules in complex64 and
-  complex128, in addition to the CPU table. CUDA complex64 evidence includes
-  Triton Module costs; the new method artifacts include Triton costs in both
-  precisions. JAX was the steady-state fastest module route in all 50 measured
-  statevector c64 and c128 rows, while the smallest density_matrix evidence
-  case reaches the Triton break-even; the selector selects each candidate only
-  where the recorded first-call plus steady-state model beats PyTorch.
-  `benchmarks/module_execution_matrix.py` gained
-  `--device {cpu,cuda}`, `--precision {complex128,complex64}` and
-  `--include-triton` (CUDA only).
-- `fq.Module` with `backend="triton"` now honors the explicit
-  `allow_backend_fallback=True` policy in the same way as the JAX branch: a
-  Triton failure records `fallback_used=True`, `requested_backend="triton"`,
-  `selected_backend="pytorch"` and a `triton_module_unavailable:` reason. The
-  default remains fail closed.
-- `copy.deepcopy` of an `fq.Module` now works (including after execution and
-  JAX use): the state protocol resets transient compiler caches while copying
-  parameters, policy and builder state independently.
+- `fq.Circuit` now provides `measure()`, `reset()` and `conditional()` for local
+  dynamic circuits. Supported noiseless `DynamicCircuit` programs execute on
+  local CPU through the stable `fq.plan(...)` and `fq.run(...)` interfaces and
+  return `fq.ExecutionResult`. Noise, custom initial states, remote execution
+  and native dynamic result fields remain outside the stable local slice.
+- `fq.save` and `fq.load` read and write version 1.0 `.fqx` experiment archives.
+  An archive contains a static `CircuitIR` and optional recorded numeric results
+  in a bounded, digest-checked ZIP container. Loading never runs a program or
+  contacts a service. Dynamic, opaque native, Ising, dynamics and planless results
+  are excluded; `.fqx` is not an optimizer or process checkpoint.
 
-- `fq.Circuit` supports `measure()`, `reset()`, and `conditional()` for local
-  dynamic circuits executed through `fq.run`. The existing
-  `flagquantum.dynamic.DynamicCircuit` remains compatible.
-  See the [API change](../api-changes/FQ-CIRCUIT-DYNAMIC-CONSTRUCTION-20261207.md).
+#### Circuits, compilation and synthesis
 
-- Unified simulation route selection uses existing `ExecutionOptions.backend`
-  and `device` fields. Torch routes retain existing CPU/CUDA/FlagOS integration
-  and internal C++ CPU optimizations. `jax` with `cpu` or `cuda` now executes
-  noiseless single-device unbatched statevectors through `fq.run`; scalar CPU
-  runtime inputs support first-order training and plan replay. JAX MPS/TN retain
-  their existing expert entry points. Triton FlagOS executes complex64 matrix
-  state evolution and its adjoint with FlagTree TLE loads; matrix construction
-  and matrix VJPs use Torch. It checks the concrete compiler target behind
-  FlagOS without assuming CUDA. Dedicated hardware tests cover all four
-  accelerator routes and fail on missing prerequisites when selected explicitly.
-  Hardware certification remains pending; this change makes no performance claims.
+- Added typed `ch`, `csx`, `csxdg`, `dcx`, `ecr`, `iswap` and `iswapdg` methods
+  to `Circuit` and `DynamicCircuit`. Their adjoints, matrices, fixed-basis
+  lowering, export behavior and compiler participation are defined; provider
+  support is not implied. Fluent gate chains now preserve concrete builder
+  types in the installed typing stub.
+- Native `fq.compile` defaults to `routing_strategy="auto"` when given a
+  topology. It selects among deployable routing strategies, retains calibration
+  restrictions and restores the logical final layout. Qualifying target
+  compilation can also resynthesize static numeric CZ blocks when the rewrite
+  strictly reduces full CZ count and passes complete operator verification.
+  Accepted collective rewrites emit compiler evidence version 4.
+- The maintained `flagquantum.synth` implementation candidate, reached through
+  factory-created programs and `fq.run(program)`, remains experimental. Its
+  bounded local-CPU Python/Qmod profile covers reviewed arithmetic, predicates,
+  conditionals, static loops and phase construction. It is not a stable root
+  API, general Qmod implementation or hardware capability.
 
-- The package layout now uses the domain-owned modules directly. Imports from
-  the old top-level deployment, Lindblad, noise, observables, operators,
-  realtime, remote, services, and testing packages must be updated. Python
-  pickles that name removed modules require the previous release to read.
-  See the [namespace cutover and replacement table](../development/migration/post-1084-structure-qualification.md#direct-namespace-cutover).
+#### Mixed-dimensional circuits and observables
 
-- Approved experimental native synthesis admits fresh real preparation vectors
-  and aggregate root classical bindings up to 16384 elements, and ordinary native
-  composition up to 16384 effects with a separate structural guard. Helper,
-  in-place, Qmod and QPE limits retain their reviewed boundaries. Full original
-  image preparation and both 102/256-phase nozzle inverses now execute native
-  qfunc programs with explicit resource ceilings and independent full-state
-  checks. See the [preparation](../api-changes/FQ-SYNTH-NATIVE-PREPARATION-CAPACITY-20261121.md)
-  and [composition](../api-changes/FQ-SYNTH-NATIVE-EFFECT-CAPACITY-20261121.md)
-  proposals. This is local CPU development evidence, not release or hardware
-  performance certification.
+- Added `fq.Register`, dimension-aware `Circuit` construction and addressing,
+  mixed-dimensional gates, and the root spin observables `fq.Sx`, `fq.Sy` and
+  `fq.Sz`. Existing integer qubit construction and qubit behavior are preserved.
+  Layouts that need register or dimension metadata use CircuitIR 2.0 while
+  existing qubit CircuitIR 1.0 payloads remain readable.
+- Exact simulation profiles use the requested local dimensions and validate
+  memory before allocation. Approximate qudit MPS truncation remains under the
+  experimental simulation namespace, requires explicit opt-in and refuses live
+  gradients. Mixed-dimensional labels do not by themselves establish a physical
+  sector or hardware support.
 
-- Native `flagquantum.compiler.compile` now defaults to `routing_strategy="auto"`
-  when a topology is supplied. It chooses among deployable routing strategies
-  and records the selection, while preserving calibration restrictions and final
-  layout restoration. Specify `routing_strategy="restore_after_each_gate"` to
-  retain the earlier implicit policy. Calls without a topology skip route
-  search. This can change compilation cost, instruction order, hashes, and
-  routing metadata; it does not change root native target admission or establish
-  a workload-level performance improvement. See the
-  [approved proposal](../api-changes/FQ-COMPILER-AUTO-ROUTING-20261118.md).
+#### Quantum error correction, remote execution and device models
 
-- Qualifying target compilation now automatically collects static numeric
-  two-qubit blocks and accepts re-synthesis only when it strictly reduces full
-  CZ count and passes complete block-operator verification up to global phase.
-  The initial profile requires parameterized RX/RZ and full CZ as the sole
-  native two-qubit entangler, absent or undirected unallocated topology, and
-  identity input/output placement. Symbolic and trainable instructions remain
-  collection boundaries. The appended `native_block_optimization` result retains
-  the per-instruction native baseline, accepted rewrites and rejection counts.
-  Qualifying rewrites can change instructions, schedules, hashes, compilation
-  time and memory; fewer CZ gates do not establish improvement in other metrics.
+- The QEC package now uses canonical responsibility modules. All 108 ordered
+  `flagquantum.qec` exports and the original registered `RotatedSurfaceCode`
+  remain available. The 23 historical flat modules and their pickle lookup
+  paths are retired; see the migration section below.
+- Static Quafu and Jiuding execution paths remain available. A
+  full-register terminal-measurement subset of `DynamicCircuit` is normalized
+  for the existing static Quafu route, preserving declared qubit-to-classical
+  bit permutations. General remote dynamic execution fails closed until a
+  detailed device-scoped capability snapshot satisfies the provider-neutral
+  matcher. Assessment and offline QPU Twin evidence-freshness tools do not
+  activate a provider route.
+- Training checkpoints written by qualified paths now use version 3, including
+  parameter freeze flags and ordered optimizer parameter names. Qualified
+  restore preserves parameter identities, clears stale gradients and rolls back
+  supported failures. Version 1 and 2 readers retain their historical behavior.
 
-  Accepted collective rewrites emit physical-plan and compilation-evidence
-  version `4.0` with many-to-many ancestry. Consumers accepting these artifacts
-  must add the strict v4 reader while retaining v1-v3 readers and their existing
-  identity semantics; older readers reject v4. Programs without an accepted
-  rewrite retain the existing evidence format and identities. Artifact envelopes
-  retain their current versions. The equivalence phase is an evidence witness,
-  not a phase written to IR. Release qualification and assignment of the first
-  release emitting v4 remain pending release-owner review. See the
-  [approved profile and migration](../api-changes/FQ-COMPILER-CZ-BLOCK-LINEAGE-20261118.md).
+#### Open-system and scientific workflows
 
-- Add an approved candidate `write_shot_data_file` entry for caller-owned CPU
-  bool and packed uint8 shot tables in six Stim 1.16.0 formats. It reuses the
-  existing SDK or embedded source closure, validates a bounded owned copy, and
-  publishes without replacing a destination. Native and installed acceptance
-  are pending; no complete Stim parity claim is made.
+- Static CPU Lindblad workflows now accept explicit ordered finite dimensions,
+  dense numeric expectation tensors, basis labels for non-factorized
+  coordinates and boson operators with explicit product dimensions. Static
+  Hamiltonian terms retain live scalar tensor coefficients and gradients where
+  supported. Colliding explicit and generated output names now fail with
+  `duplicate_output_name` instead of overwriting a result.
+- Contracted Gaussian overlaps use compensated summation so small contributions
+  survive cancellation. This numerical correction applies on supported Python
+  3.10 through 3.12 without expanding the public API.
+- Bounded `fq.run` inputs add named symbolic scalar angles and explicit
+  `initial_state` execution for exact unbatched CPU PyTorch statevector
+  profiles. Replays require compatible bindings; JSON and `.fqx` records retain
+  the input requirement without storing live graphs. Other engines, noise,
+  shots, dynamic programs and provider binding remain outside these slices.
 
-- Qualified training checkpoints now write v3 with parameter freeze flags and
-  ordered optimizer parameter names. Restore preserves Parameter identities,
-  clears stale gradients and refuses reordered bindings before mutation.
-  Supported failures roll back model, optimizer, flags, gradients, precision and
-  RNG. V1/v2 retain their historical reader behavior; unqualified frozen sources
-  refuse save. See [Training parameters](../guides/TRAINING_PARAMETERS.md) for
-  eligibility, step-boundary use and migration. Local CPU coverage does not
-  expand accelerator/distributed support or promote capability maturity.
+### Incompatible changes and migrations
 
-- Add experimental `fq.run(circuit, inputs={"theta": value})` for named
-  symbolic scalar angles on exact unbatched CPU PyTorch statevectors. Compatible
-  input changes reuse the accepted symbolic plan, preserving first-order
-  gradients and optimizer updates. JSON/FQX records retain the input requirement
-  without storing supplied angles or graphs; every replay must bind all names.
-  `fq.plan` is unchanged. External initial states cannot be combined with this
-  bounded route, and other engines, dynamic programs and remote binding remain
-  unsupported.
-- Add `fq.run(circuit, initial_state=...)` for exact unbatched CPU PyTorch
-  statevectors and probability outputs, preserving first-order input and gate
-  gradients. Effective plans require compatible input again on replay without
-  recompilation. JSON and FQX result records preserve the requirement rather
-  than a separate initial tensor; a marked plan-only FQX save fails before
-  writing. Existing zero-input plans and Circuit(inputs=...).state remain
-  unchanged. Other engines, dynamic/QEC external inputs, remote loading, shots
-  and noise are outside this slice.
+1. **`fq.jvp` now returns `(value, Jv)`.** The previous product-only return is
+   removed. Both elements are detached. Unpack the pair at every existing call
+   site:
 
-- Add a private ordered predicate-phase action to the fresh-register Compiler
-  profile. It borrows initialized basis values without consuming references,
-  reuses existing exact prefix/adjoint cleanup and shares workspace with later
-  compute/phase actions. Existing target evidence remains fail closed. This is
-  an internal role/cleanup dependency for composition; public syntax, roles,
-  native Qmod grammar and signatures are unchanged.
+   ```python
+   value, tangent = fq.jvp(program, parameters, tangents)
+   ```
 
-- Complete all six unsigned comparisons and chained interval predicates in
-  bounded Python synthesis. Middle expressions capture once; every operand
-  validates even after a false pair. Normalize to existing less/equal, negate
-  and conjunction without new types or opcodes. Existing value/phase cleanup,
-  Program/run/read, source budgets and native Qmod restrictions remain.
+   See the [API change](../api-changes/FQ-JVP-RETURN-PAIR-20261226.md).
 
-- Admit pure conditional values (`a if predicate else b`) in unsigned Python
-  synthesis. One-bit guards remain coherent; branch widths use their maximum
-  range, and one-bit selections compose with existing phase mode. The existing
-  arithmetic schedules lower private SSA selection with X/CX/CCX and restore
-  workspace. Both branches validate before planning; statement if/else, general
-  unitary control and measurement feedback remain refused. Public signatures,
-  native Qmod grammar, execution and release gates are unchanged.
+2. **Nine historical top-level packages are removed without aliases:**
+   `flagquantum.deployment`, `flagquantum.lindblad`, `flagquantum.noise`,
+   `flagquantum.observables`, `flagquantum.operators`,
+   `flagquantum.realtime`, `flagquantum.remote`, `flagquantum.services` and
+   `flagquantum.testing`. Replace imports using the
+   [direct namespace cutover table](../development/migration/post-1084-structure-qualification.md#direct-namespace-cutover).
 
-- Admit static for/range loops in the bounded Python synthesis profile. Classical
-  bounds unroll into existing SSA, with fresh carried values, read-only inputs,
-  scoped indices/temporaries and a 256-total-iteration safety cap. Empty loops
-  validate and discard provisional body IR; unused classical constants are
-  omitted without deleting quantum operations. Nested/data-dependent loops and
-  effects remain refused. Existing kernels, schedules, Program/run/read,
-  signatures and native Qmod grammar are unchanged.
+3. **Twenty-three historical QEC flat modules are retired.** Use the canonical
+   responsibility package listed in the
+   [QEC package and migration guide](../guides/QEC_PACKAGE_LAYOUT.md). The 108
+   ordered root exports remain unchanged. Pickles that name a retired module,
+   including the old independent surface class, fail lookup; there is no
+   compatibility unpickler. Load trusted pre-retirement objects with the earlier
+   release and reconstruct or export their domain data before upgrading.
 
-- Lower terminal one-bit quantum products in predicate phase mode directly to
-  CZ, or Z for aliases, retaining both operands through the same selected prefix
-  and its exact inverse. Product result/scratch allocation is omitted; a two-bit
-  mask now fits zero workspace. Existing value XOR, source grammar, public API,
-  target admission and release gates are unchanged. This is controlled-predicate
-  phase construction, with no generic unitary-control or within-apply API.
+4. **Runtime policy and simulation selector names have no compatibility
+   aliases.** Replace `RuntimePolicy(execution_options=...)` and
+   `policy.execution_options` with `RuntimePolicy(options=...)` and
+   `policy.options`. Replace `ExecutionOptions(mode=...)` and the corresponding
+   plan/runtime-policy `mode` fields with `method`. See the
+   [RuntimePolicy change](../api-changes/FQ-RUNTIME-POLICY-OPTIONS-20261210.md)
+   and [simulation selector change](../api-changes/FQ-SIMULATION-METHOD-20261210.md).
+   Recreate checkpoints, policies or plans that serialize the removed keys.
 
-- Compose one-bit Python synthesis predicates with and/or/not. Reuse existing
-  multiplication/equality kernels, both workspace schedules and value/phase
-  Program execution. Multi-bit truthiness and unsupported source hidden behind
-  a constant are refused. No Boolean type, opcode, executor, signature or native
-  Qmod grammar is added; existing target and release boundaries remain in force.
+5. **Target-routed compilation may choose a different route.** When a topology
+   is supplied, `fq.compile` now uses `routing_strategy="auto"` by default.
+   This can change compiled instructions, hashes, metadata, compile time and
+   memory. Pass `routing_strategy="restore_after_each_gate"` to retain the
+   former implicit policy. Accepted CZ-block rewrites emit compiler evidence
+   version 4 with many-to-many ancestry; readers that accept those artifacts
+   must add the strict v4 reader. Programs without an accepted rewrite retain
+   their earlier evidence format and identities.
 
-- Add output_mode="phase" to the unreleased synthesize candidate. Python one-bit
-  predicates mark amplitudes by (-1)**predicate and clean workspace through the
-  existing Compiler schedules and Program/run flow; value remains the default.
-  Phase exports input registers only, records its mode/scope and omits the
-  value-only arithmetic_resources diagnostic. Native Qmod phase and explicit
-  basis/topology requests fail before source work. The first admission is exact
-  logical CPU only; independent trials and release review remain pending.
+### Experimental and limited scope
 
-- Extend the unreleased Python synthesis profile with single unsigned == and <
-  predicates and optional one-bit bool return annotations. The same Program,
-  exact CPU execution and named reader now expose coherent 0/1 flags. Both
-  workspace schedules restore inputs and clean temporary qubits. The shared
-  pure kernel also serves the existing Algorithms comparator. Boolean control
-  flow, effectful blocks and Qmod grammar are outside this extension.
+- `flagquantum.synth`, Qmod/Python constrained synthesis and approximate qudit
+  execution remain implementation candidates or experimental profiles with
+  local CPU evidence. They do not promise full Qmod compatibility, optimal
+  synthesis, performance or accelerator support.
+- Remote dynamic execution and provider discovery remain disabled. The static
+  Quafu terminal-measurement normalization does not add mid-circuit feedback,
+  reset, conditional execution, partial measurements, expectation outputs or
+  other provider paths. New gates do not imply native provider or QPU lowering.
+- Shot-table I/O under `flagquantum.qec.execution.shot_data` is a bounded
+  Stim 1.16 candidate for six formats. Installed acceptance and complete Stim
+  parity are still pending; the format is not a general detector or observable
+  stream API.
+- Hardware support is recorded per route and workload. CPU tests, A800
+  development evidence, explicit hardware tests and production certification
+  are separate claims. The new unified routes do not by themselves promote an
+  accelerator backend to release-certified performance or capacity.
 
-- Extend the unreleased synthesize candidate with bounded local .qmod files
-  (PathLike) and explicit source text (source_format="qmod"). Both use the
-  existing checked Program, runtime and named reader. Source diagnostics and
-  whole-source/actual resource reports are retained; native inputs default to
-  a 512 MiB planned-state buffer ceiling. Three unchanged originals are verified
-  through both forms. This is a pinned subset, with independent trials and
-  release review still pending; it does not admit the full Qmod standard library.
+### Known limitations
 
-- Add the maintained `flagquantum.synth` implementation candidate and
-  `fq.run(program)` for its factory-created Program. The normal high-level path
-  uses named preparation and `program.probabilities(result)`; the root facade
-  validates and executes the existing bound plan without replanning. Execution
-  overrides are rejected. The initial exact CPU arithmetic/line-profile scope
-  is unchanged; independent user trials and final release review remain pending.
-  No Program/.fq serialization, general Qmod or hardware capability is implied.
+- Analytic adjoint expectations are limited to the reviewed static,
+  single-process, batch-one CPU profile. Unsupported profiles either refuse or
+  report an automatic fallback. Callables do not gain adjoint support.
+- The general quantum-natural-gradient function accepts one pure statevector
+  and does not define mixed-state Fisher information, higher-order derivatives
+  or distributed/MPS reinterpretation. `QNG` adds a separate explicit
+  CUDA/Triton plan with structural, precision and device restrictions.
+- `.fqx` archives are portable experiment records, not training, optimizer,
+  process-recovery, provider-session or autograd checkpoints. They preserve
+  static CircuitIR 1.0 results only.
+- Mixed-dimensional execution retains exponential state costs for exact methods.
+  Approximate truncation has explicit bounds and remains non-differentiable.
+- The full support and performance boundary is maintained in
+  [publication validation](PUBLICATION_VALIDATION.md) and
+  [known limitations](KNOWN_LIMITATIONS.md). Benchmark figures require the
+  corresponding audited artifact and recorded environment.
 
-- Add `fq.save` and `fq.load` for portable `.fqx` experiment archives containing
-  CircuitIR and optional recorded numeric results. I/O never executes the
-  program; loading restores detached CPU data and historical execution metadata.
-  Version 1.0 supports retained static execution plans, bounded data-only ZIP
-  archives, corruption checks, and atomic writes with explicit overwrite. See
-  [experiment files](EXPERIMENT_FILES.md) for limits and excluded workflows.
-
-- Complete API Change 098 with typed `ch`, `csx`, `csxdg`, `dcx`, and
-  `ecr` methods on both `Circuit` and `DynamicCircuit`. Each gate has a
-  canonical matrix, closed adjoint behavior, exact basis lowering, static
-  exporter behavior, IR round-trip coverage, and an explicit ecosystem support
-  boundary. This does not claim native provider or QPU support.
-
-- Add typed `iswap` and `iswapdg` methods to both `Circuit` and
-  `DynamicCircuit`. The pair has exact dense semantics, closes under
-  `adjoint()`, lowers through the existing fixed basis for OpenQASM, QIR, and
-  QCIS, participates in compilation and optimization, and fails closed in
-  ecosystem adapters that do not yet declare a mapping. This does not claim
-  native provider or QPU support.
-
-- Make every schema-installed fluent gate visible to static type checkers on both
-  `Circuit` and `DynamicCircuit`. Gate chains now retain the concrete builder
-  type, including aliases and uppercase compatibility spellings, without
-  changing runtime installation, signatures, validation, or execution support.
-  Distributions include the declaration stub and PEP 561 marker.
-
-- Admit a full-register terminal-measurement subset of `DynamicCircuit` through
-  the existing static Quafu `fq.run(...)` route. Preserve declared
-  qubit-to-classical-bit permutations in returned counts, retain inspectable
-  normalization identity, and keep partial, repeated, mid-circuit, reset,
-  conditional, samples, expectation, and Qsteed physical paths fail closed.
-  Add a local CPU benchmark for normalization and counts projection; it performs
-  no provider, credential, network, task, quota, or QPU work.
-
-- Add caller-configured, offline QPU Twin evidence-freshness assessment. Age,
-  calibration drift, and verified TV-error thresholds return explicit current,
-  refresh-due, insufficient-evidence, or incompatible-history outcomes without
-  provider I/O, model mutation, promotion, or routing authority.
-
-- Make experimental dynamic backend assessment consume the same fail-closed
-  requirement/snapshot matcher as stable remote `fq.run(...)`. A coarse
-  `supports_dynamic_circuits=True` profile can still describe experimental
-  packaging constraints but cannot report execution admission without detailed
-  device-scoped facts and evidence.
-- Guard stable remote `DynamicCircuit` calls at the `fq.run(...)` facade before
-  compiler or provider dispatch. Remote targets now fail closed with the exact
-  target and ordered capability blockers until a detailed device-scoped
-  snapshot satisfies the existing provider-neutral matcher. This does not
-  activate any remote dynamic provider or perform discovery, credential,
-  network, package, or task work; local dynamic execution and static remote
-  dispatch remain unchanged.
-- Target QEC retirement for **0.4.0**: remove the 23 approved historical flat
-  module imports and their pickle lookup paths. Keep all 108 ordered
-  `flagquantum.qec` exports, signatures, numerical results and registration
-  behavior. Use root imports or the canonical responsibility packages listed in
-  the [migration guide](../guides/QEC_PACKAGE_LAYOUT.md).
-- Keep only the original registered `RotatedSurfaceCode`; root, `qec.codes`,
-  `codes.surface` and the factory use that same class. Its existing
-  `flagquantum.qec.codes` pickle identifier survives. The historical
-  `qec.surface` class and private duplicate are removed without a replacement
-  frame class. Artifacts referencing retired paths must be loaded/exported
-  using the pre-retirement version before upgrading; no compatibility
-  unpickler is provided. Original frozen restructuring fixtures remain unchanged.
-
-- Promote the completed local DynamicCircuit execution contract to stable.
-  `fq.plan(...)` and `fq.run(...)` remain the single planning and execution
-  entries, return `fq.ExecutionResult`, and preserve plan identity. This is a
-  contract-status change only: no signature, root export, schema, or runtime
-  behavior changes, and `run_dynamic` remains experimental.
-- Add a reproducible local performance runner for the stable DynamicCircuit
-  `fq.plan` / `fq.run` path. It measures planning, explicit-plan execution,
-  automatic planning and execution, the native numerical oracle, memory-bound
-  trajectory selection, and an unchanged static sampling sentinel. Its budgets
-  and recorded results are single-process CPU evidence only.
-- Execute supported noiseless `DynamicCircuit` programs through the stable
-  `fq.plan(...)` and `fq.run(...)` workflow on local CPU. Direct `shots=` and
-  restored `ExecutionPlan` execution now return the stable `ExecutionResult`
-  while preserving plan identity, batch size, precision, and seeded sampling.
-  Noise, custom initial states, remote execution, and native dynamic result
-  fields remain outside this stable slice and fail closed.
-- Refuse collisions between explicit and generated Lindblad expectation output
-  names with `duplicate_output_name`, instead of silently overwriting a result.
-  Supply distinct names to keep both outputs. The existing planner now captures
-  numeric output matrices without detaching gradients, preparing the approved
-  matrix request contract. Existing plan formats remain unchanged.
-- Accept full-space dense numeric tensors in the existing `expectation` factory
-  and `OutputRequest.observable` on CPU Lindblad workflows. Reuse existing
-  result accessors, live gradients, numeric validation and plan 1.3/1.4/1.5/1.6.
-  Tensor requests compare/hash by object identity and metadata; Pauli request
-  behavior remains unchanged. Invalid matrix representations, non-expectation
-  tensor requests and local selectors are refused at construction; unsupported
-  circuit/remote paths raise `CapabilityError` before execution or submission.
-  No new root export, output kind, solver or native hardware capability is added.
-
-- Add ordered basis_labels to the existing CPU Lindblad plan/run and
-  initial-density adjoint entries for non-factorized matrix coordinates.
-  Static and piecewise labelled requests use plan 1.6 with retained literal
-  labels and no qubit count; 1.3/1.4/1.5 payloads and identities remain unchanged.
-  Existing Core parameters, Liouvillian, integrators, results and PyTorch paths
-  are reused. Direct boson conversion still requires product dimensions, and
-  labels alone do not certify a physical sector or implement native braiding.
-
-- Preserve live scalar tensor coefficients in static full-space Hamiltonian
-  term mappings. Numeric matrices and existing boson operators share the same
-  normalization and dynamics path; named values bind with the existing
-  `Parameter.bind` / `ParameterExpression.bind`. Include a PyTorch Adam example.
-  Existing numeric Pauli descriptors remain matrix-free; plan schemas, canonical
-  boson coefficients, and Stable Core are unchanged.
-- Accept existing boson operators directly in static Lindblad Hamiltonians,
-  collapse pairs, and the low-level observable mapping with explicit finite
-  `dimensions=`. Reuse dense conversion, its memory ceiling, existing plans,
-  solvers, batches, and initial-state gradients. The two-mode interference/loss
-  example is a bounded CPU reference; algebra coefficients remain numeric and
-  `fq.expectation` remains qubit-only.
-- Extend the existing static CPU Lindblad workflow with explicit ordered
-  `dimensions=` for finite product spaces. Three-level and spin-mode models
-  reuse the existing numerical core, sealed plans, result type, and gradients.
-  Non-qubit plans use schema 1.4; existing qubit plans retain their 1.3 content
-  and identities. CircuitIR 1.0 and Stable Core exports are unchanged. Pauli
-  descriptors remain qubit-only; this is not a photonic or hardware backend.
-- Use compensated summation for contracted Gaussian overlaps and their
-  independent closed-form test references. Small contributions survive
-  cancellation and the existing integral accuracy and rotation checks pass on
-  Python 3.10 through 3.12 without relaxed assertions or a public API change.
-- Correct the Lindblad capability description to include discretized autograd,
-  initial-state batching under a shared generator, and the adjoint gradient
-  with respect to the normalized initial density matrix. CPU and static-generator
-  restrictions remain; this is a description correction, not
-  a maturity promotion or general pulse-gradient claim.
-
-## 0.3.1 (release pending)
+## 0.3.1 (2026-10-16)
 
 - Includes the approved local research-capability services added after the
   0.3.0 distribution was built. The public `flagquantum.services` surface
@@ -945,15 +733,14 @@ numbers and carry an ordered physical `target_qubits` mapping through
 No release build or distributed scalability release artifact is declared by
 these unreleased changes.
 
-## Captured shot-file reading candidate
+## 0.2.0
 
-`flagquantum.qec.execution.shot_data` owns the two record-reading entry points.
-`read_shot_data_file` returns owned CPU Torch tensors in stored M/D/L order;
-`iter_shot_data_file` validates an immutable snapshot before yielding batches and
-requires the embedded profile. Use `contextlib.closing` on partial consumption.
-Six encodings are supported; independently pack separated logical columns.
-Inputs are bounded at 1 GiB and principal payload at 64 MiB, excluding runtime
-RSS and caller-retained batches. Zero stored columns are refused. See
-[the approved proposal](../development/QEC_SHOT_DATA_READING_PROPOSAL.md) for
-exact budgets, API mapping and remaining parity gaps. Native and installed
-acceptance are pending for this candidate.
+- Established FlagQuantum IR, `fq.Circuit`, `fq.Module`, `fq.run`, runtime
+  planning, explicit sharded statevector/MPS execution, distributed training,
+  deployment packaging, and versioned result contracts as the maintained
+  product architecture.
+- Removed the pre-release v0.1 `DistributedQuantumDevice`, `GeneralEncoder`,
+  `InvertibleUnitary`, DTensor interchange helpers, device-oriented gates, and
+  device-oriented measurement path without a compatibility layer. They are not
+  part of the v0.2 product or its capability evidence.
+- Fixed the package release identity at `0.2.0`.
