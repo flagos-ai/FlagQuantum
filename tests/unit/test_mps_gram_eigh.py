@@ -4,6 +4,7 @@ import pytest
 import torch
 
 import flagquantum as fq
+import flagquantum.runtime.executors.mps.factorization as runtime_factorization
 import flagquantum.runtime.executors.mps.forward as forward
 from flagquantum.runtime.executors.mps.factorization import (
     FactorizationWorkspacePolicy,
@@ -527,7 +528,7 @@ def test_rank_owned_forward_uses_environment_driver_without_policy(
         forward, "canonicalize_rank_owned_mps", capture_canonicalization
     )
     monkeypatch.setattr(forward, "_global_mps_layout", lambda _: ((), (0,)))
-    monkeypatch.setattr(forward, "mps_svd_driver", lambda _device: "auto")
+    monkeypatch.setattr(runtime_factorization, "mps_svd_driver", lambda _device: "auto")
 
     forward.execute_torch_distributed_mps_forward(
         fq.Circuit(1),
@@ -590,7 +591,9 @@ def test_large_gram_requires_explicit_singleton_fp64(
 def test_capped_forward_driver_guards(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("FQ_MPS_SVD_DRIVER", raising=False)
     monkeypatch.delenv("FQ_MPS_AUTO", raising=False)
-    monkeypatch.setattr(forward, "cuda_stream_is_capturing", lambda _: False)
+    monkeypatch.setattr(
+        runtime_factorization, "cuda_stream_is_capturing", lambda _: False
+    )
     monkeypatch.setattr(
         torch.cuda, "get_device_name", lambda _: "NVIDIA A800-SXM4-80GB"
     )
@@ -603,8 +606,12 @@ def test_capped_forward_driver_guards(monkeypatch: pytest.MonkeyPatch) -> None:
         cutoff: float = 0.0,
         budget: float | None = None,
         policy: str = "unsupported",
+        sweeps: bool = False,
+        sectors: bool = False,
+        dense: bool = False,
+        layout: tuple[str, int, int] | None = None,
     ) -> str:
-        return forward._forward_svd_driver(
+        return runtime_factorization._forward_svd_policy(
             device,
             dtype=dtype,
             batch_size=batch,
@@ -612,7 +619,11 @@ def test_capped_forward_driver_guards(monkeypatch: pytest.MonkeyPatch) -> None:
             cutoff=cutoff,
             global_error_budget=budget,
             truncation_gradient_policy=policy,
-        )
+            canonical_sweeps=sweeps,
+            parity_sectors=sectors,
+            dense_center=dense,
+            sweep_layout=layout,
+        )[0]
 
     with torch.enable_grad():
         assert resolve() == "gesvd"
@@ -634,12 +645,96 @@ def test_capped_forward_driver_guards(monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv("FQ_MPS_SVD_DRIVER", "gesvdj")
         assert resolve() == "gesvdj"
         monkeypatch.delenv("FQ_MPS_SVD_DRIVER")
+        assert resolve(cap=128, sweeps=True) == "gesvd"
+        monkeypatch.setattr(
+            torch.cuda, "get_device_name", lambda _: "NVIDIA A100-SXM4-40GB"
+        )
+        _enable_simulated_cuda(monkeypatch)
+        for cap in (8, 16, 32, 64, 128, 256, 512):
+            driver = resolve(cap=cap, sweeps=True)
+            # The general auto driver rejects matrices smaller than 64.
+            assert driver == ("gram_eigh_fp64" if cap < 32 else "auto")
+            pair = torch.empty(
+                (1, 2 * cap, 2 * cap), dtype=torch.complex64, device="meta"
+            )
+            assert _resolve_mps_factorization_driver(
+                pair, driver=driver, balanced=False
+            ) == ("gram_eigh_fp64", True)
+            assert resolve(cap=cap) == "gesvd"
+            assert resolve(cap=cap, sweeps=True, budget=1e-5) == "gesvd"
+            assert resolve(cap=cap, sweeps=True, dtype=torch.complex128) == "gesvd"
+            for batch in (2, 4):
+                expected = "auto" if cap in (128, 256, 512) else "gesvd"
+                assert resolve(cap=cap, sweeps=True, batch=batch) == expected
+                assert resolve(cap=cap, batch=batch) == "gesvd"
+                assert resolve(cap=cap, sweeps=True, batch=batch, budget=0.0) == "gesvd"
+            assert resolve(cap=cap, sweeps=True, batch=3) == "gesvd"
+            assert resolve(cap=cap, sweeps=True, cutoff=1e-6) == "gesvd"
+        for ranks in (2, 4, 8):
+            for sites in (24, 26, 32, 48, 64):
+                layout = ("nccl", ranks, sites)
+                assert resolve(cap=1024, sweeps=True, layout=layout) == "gram_eigh_fp64"
+                assert resolve(cap=1024, layout=layout) == "gesvd"
+                assert resolve(cap=1024, sweeps=True, layout=layout, batch=2) == "gesvd"
+        for layout in (("gloo", 4, 24), ("nccl", 3, 24), ("nccl", 8, 23)):
+            assert resolve(cap=1024, sweeps=True, layout=layout) == "gesvd"
+        for cap, sites in ((96, 15), (320, 19), (640, 21), (768, 21), (1024, 23)):
+            layout = ("nccl", 2, sites)
+            expected = "auto" if cap <= 512 else "gram_eigh_fp64"
+            assert resolve(cap=cap, sweeps=True, layout=layout) == expected
+            assert (
+                resolve(cap=cap, sweeps=True, layout=("nccl", 2, sites - 1)) == "gesvd"
+            )
+            assert resolve(cap=cap, sweeps=True, layout=("gloo", 2, sites)) == "gesvd"
+            assert resolve(cap=cap, sweeps=True, layout=layout, budget=0.0) == "gesvd"
+        for cap in (96, 160, 192):
+            layout = ("nccl", 1, 48)
+            assert resolve(cap=cap, sweeps=True, layout=layout) == "auto"
+            assert resolve(cap=cap, sweeps=True, layout=("nccl", 1, 23)) == "gesvd"
+            assert resolve(cap=cap, sweeps=True, layout=layout, budget=0.0) == "gesvd"
+        assert resolve(cap=320, sweeps=True, layout=("nccl", 1, 48)) == "gesvd"
+        layout = ("nccl", 2, 32)
+        for cap in (96, 160, 192, 320, 384, 640, 768, 992):
+            expected = "auto" if cap <= 512 else "gram_eigh_fp64"
+            assert resolve(cap=cap, sweeps=True, layout=layout) == expected
+            assert resolve(cap=cap, sweeps=True, layout=layout, batch=2) == "gesvd"
+            assert resolve(cap=cap, sweeps=True, layout=layout, budget=0.0) == "gesvd"
+            assert resolve(cap=cap, sweeps=True, layout=("gloo", 2, 32)) == "gesvd"
+        for cap in (48, 97, 1056):
+            assert resolve(cap=cap, sweeps=True, layout=layout) == "gesvd"
+        dense = resolve(cap=1024, sweeps=True, dense=True)
+        assert dense == "gram_eigh_fp64"
+        center = torch.empty((1, 2048, 2048), dtype=torch.complex64, device="meta")
+        assert _resolve_mps_factorization_driver(
+            center, driver=dense, balanced=False
+        ) == (dense, True)
+        assert _resolve_mps_factorization_driver(
+            center, driver="auto", balanced=False
+        ) == ("gesvd", False)
+        assert resolve(cap=1024, dense=True) == "gesvd"
+        assert resolve(cap=1024, sweeps=True, dense=True, batch=2) == "gesvd"
+        assert resolve(cap=1024, sweeps=True, dense=True, budget=0.0) == "gesvd"
+        assert resolve(cap=1024, sweeps=True, dense=True, cutoff=1e-7) == "gesvd"
+        assert resolve(cap=1024, sweeps=True, sectors=True) == "auto"
+        assert resolve(cap=1024, sweeps=False, sectors=True) == "gesvd"
+        assert resolve(cap=1024, sweeps=True, sectors=True, batch=2) == "gesvd"
+        for cap in (4, 12, 24, 48, 96, 192, 1024):
+            assert resolve(cap=cap, sweeps=True) == "gesvd"
+        monkeypatch.setenv("FQ_MPS_SVD_DRIVER", "gesvd")
+        assert resolve(cap=128, sweeps=True) == "gesvd"
+        assert resolve(cap=16, sweeps=True) == "gesvd"
+        monkeypatch.delenv("FQ_MPS_SVD_DRIVER")
+        monkeypatch.setenv("FQ_MPS_AUTO", "0")
+        assert resolve(cap=16, sweeps=True) == "gesvd"
+        monkeypatch.delenv("FQ_MPS_AUTO")
         monkeypatch.setattr(torch.cuda, "get_device_name", lambda _: "NVIDIA A100")
         assert resolve() == "gesvd"
         monkeypatch.setattr(
             torch.cuda, "get_device_name", lambda _: "NVIDIA A800-SXM4-80GB"
         )
-        monkeypatch.setattr(forward, "cuda_stream_is_capturing", lambda _: True)
+        monkeypatch.setattr(
+            runtime_factorization, "cuda_stream_is_capturing", lambda _: True
+        )
         assert resolve() == "gesvd"
 
 
@@ -726,3 +821,90 @@ def test_nonfinite_fixed_gram_recomputes_statistics_after_retry(
     assert info["singular_value_gap"] == 1.0
     assert info["discarded_weight"] == 30.0
     assert mps_factorization.mps_gram_eigh_stats()["nonfinite_outputs"] == 1
+
+
+@pytest.mark.parametrize("cap", [8, 16, 32, 64])
+@torch.no_grad()
+def test_small_sweep_projection_matches_direct_svd(
+    monkeypatch: pytest.MonkeyPatch, cap: int
+) -> None:
+    _enable_simulated_cuda(monkeypatch)
+    monkeypatch.delenv("FQ_MPS_AUTO", raising=False)
+    monkeypatch.delenv("FQ_MPS_SVD_DRIVER", raising=False)
+    monkeypatch.setattr(
+        runtime_factorization, "cuda_stream_is_capturing", lambda _: False
+    )
+    monkeypatch.setattr(
+        torch.cuda, "get_device_name", lambda _: "NVIDIA A100-SXM4-40GB"
+    )
+    monkeypatch.setattr(torch, "__version__", "2.13.0+cu126")
+    driver, paired = runtime_factorization._forward_svd_policy(
+        torch.device("cuda:0"),
+        dtype=torch.complex64,
+        batch_size=1,
+        max_bond=cap,
+        cutoff=0.0,
+        global_error_budget=None,
+        truncation_gradient_policy="unsupported",
+        canonical_sweeps=True,
+    )
+    assert paired == (cap in (32, 64))
+    calls = []
+    eigh = torch.linalg.eigh
+
+    def observe(gram: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        calls.append(tuple(gram.shape))
+        return eigh(gram)
+
+    monkeypatch.setattr(torch.linalg, "eigh", observe)
+    generator = torch.Generator().manual_seed(54)
+    matrix = torch.randn(
+        1, 2 * cap, 2 * cap, generator=generator, dtype=torch.complex64
+    )
+    matrix /= matrix.norm()
+    left, right, info = _split_pair_matrix(
+        matrix,
+        left_dim=cap,
+        right_dim=cap,
+        config=MPSConfig(max_bond=cap, svd_driver=driver, paired_eigh=paired),
+    )
+    assert info["svd_driver"] == "gram_eigh_fp64"
+    assert calls == [(2 if paired else 1, 2 * cap, 2 * cap)]
+    u, s, vh = torch.linalg.svd(matrix[0].to(torch.complex128), full_matrices=False)
+    expected = (u[:, :cap] * s[:cap]) @ vh[:cap]
+    actual = left.flatten(1, 2)[0] @ right.flatten(2)[0]
+    torch.testing.assert_close(actual, expected.to(actual.dtype), atol=1e-6, rtol=1e-5)
+    assert info["discarded_weight"] == pytest.approx(
+        s[cap:].square().sum().item(), abs=1e-6
+    )
+
+
+@torch.no_grad()
+def test_wide_complex_gram_isolates_samples_and_keeps_bucket_shape(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _enable_simulated_cuda(monkeypatch)
+    original = torch.linalg.eigh
+    calls = []
+
+    def check_single(gram: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        calls.append(tuple(gram.shape))
+        assert gram.shape == (1, 256, 256)
+        return original(gram)
+
+    monkeypatch.setattr(torch.linalg, "eigh", check_single)
+    generator = torch.Generator().manual_seed(407)
+    matrix = torch.randn(2, 2, 256, 256, generator=generator, dtype=torch.complex64)
+    matrix /= matrix.norm(dim=(-1, -2), keepdim=True)
+    statistics = []
+    left, singular, right = _gram_eigh_projected_svd(
+        matrix, use_fp64=True, rank_limit=128, statistics=statistics
+    )
+    assert len(calls) == 4 and not statistics
+    assert left.shape == (2, 2, 256, 128)
+    assert singular.shape == (2, 2, 256)
+    assert right.shape == (2, 2, 128, 256)
+    error = (matrix - left @ right).abs().square().sum((-1, -2))
+    torch.testing.assert_close(
+        error, singular[..., 128:].square().sum(-1), atol=1e-6, rtol=1e-5
+    )

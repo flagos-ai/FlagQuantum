@@ -17,6 +17,72 @@ else:
 
 
 @jit
+def _project(
+    data: tl.tensor,
+    matrix: tl.tensor,
+    out: tl.tensor,
+    rows: tl.tensor,
+    width: tl.constexpr,
+    batch: tl.constexpr,
+) -> None:
+    row = tl.program_id(0) * batch + tl.arange(0, batch)
+    col = tl.arange(0, width)
+    valid = row < rows
+    # Unroll the four density entries and broadcast each over all outputs.
+    real = tl.full((batch, width), 0.0, data.dtype.element_ty)
+    imag = tl.full((batch, width), 0.0, data.dtype.element_ty)
+    for i in tl.static_range(4):
+        pos = 2 * (row * 4 + i)
+        x = tl.load(data + pos, valid, 0.0)[:, None]
+        y = tl.load(data + pos + 1, valid, 0.0)[:, None]
+        k = 2 * (i * width + col)
+        a = tl.load(matrix + k)[None, :]
+        b = tl.load(matrix + k + 1)[None, :]
+        real += x * a - y * b
+        imag += x * b + y * a
+    dest = 2 * (row[:, None] * width + col[None, :])
+    tl.store(out + dest, real, valid[:, None])
+    tl.store(out + dest + 1, imag, valid[:, None])
+
+
+def project(data: torch.Tensor, matrix: torch.Tensor) -> torch.Tensor:
+    """Apply a small complex map to independent two-level density blocks."""
+    rows, inner = data.shape
+    width = matrix.size(1)
+    if (
+        inner != 4
+        or matrix.size(0) != inner
+        or matrix.device != data.device
+        or matrix.dtype != data.dtype
+        or data.dtype not in (torch.complex64, torch.complex128)
+        or width not in (4, 8)
+        or rows < 1024
+        or rows * width >= 2**30
+        or not data.is_cuda
+        or not data.is_contiguous()
+        or not matrix.is_contiguous()
+        or data.is_conj()
+        or matrix.is_conj()
+        or data.is_neg()
+        or matrix.is_neg()
+        or (torch.is_grad_enabled() and (data.requires_grad or matrix.requires_grad))
+    ):
+        return data @ matrix
+    result = data.new_empty(rows, width)
+    batch = 64
+    _project[(triton.cdiv(rows, batch),)](
+        torch.view_as_real(data),
+        torch.view_as_real(matrix),
+        torch.view_as_real(result),
+        rows,
+        width,
+        batch,
+        num_warps=4,
+    )
+    return result
+
+
+@jit
 def _accumulate(
     out: tl.tensor,
     left: tl.tensor,
@@ -259,3 +325,144 @@ def accumulate(
         apply: Callable[..., torch.Tensor] = _Coupling.apply
         return apply(out, left, right, offsets, sources, weights, rows)
     return _launch(out, left, right, offsets, sources, weights, eager_shard=eager_shard)
+
+
+@jit
+def _sector_products(
+    x: tl.tensor,
+    op: tl.tensor,
+    bits: tl.tensor,
+    left: tl.tensor,
+    right: tl.tensor,
+    size: tl.tensor,
+    k: tl.constexpr,
+    odd: tl.constexpr,
+    indices: tl.tensor,
+    tile: tl.constexpr,
+) -> None:
+    idx = tl.program_id(0) * tile + tl.arange(0, tile)
+    valid = idx < size
+    block = idx // (2 * k * k)
+    if indices is not None:
+        block = tl.load(indices + block, valid, 0).to(tl.int32)
+    row_sector = (idx // (k * k)) % 2
+    col_sector = row_sector ^ tl.load(bits + block, valid, 0).to(tl.int32)
+    i, j = (idx // k) % k, idx % k
+    lr = tl.full((tile,), 0.0, x.dtype.element_ty)
+    li = tl.full((tile,), 0.0, x.dtype.element_ty)
+    rr = tl.full((tile,), 0.0, x.dtype.element_ty)
+    ri = tl.full((tile,), 0.0, x.dtype.element_ty)
+    for t in tl.static_range(k):
+        a = 2 * ((row_sector * k + i) * k + t)
+        b = 2 * (((2 * block + (row_sector ^ odd)) * k + t) * k + j)
+        c = 2 * (((2 * block + row_sector) * k + i) * k + t)
+        d = 2 * ((col_sector * k + t) * k + j)
+        ar = tl.load(op + a)
+        ai = tl.load(op + a + 1)
+        br = tl.load(x + b, valid, 0.0)
+        bi = tl.load(x + b + 1, valid, 0.0)
+        cr = tl.load(x + c, valid, 0.0)
+        ci = tl.load(x + c + 1, valid, 0.0)
+        dr = tl.load(op + d)
+        di = tl.load(op + d + 1)
+        lr += ar * br - ai * bi
+        li += ar * bi + ai * br
+        rr += cr * dr - ci * di
+        ri += cr * di + ci * dr
+    tl.store(left + 2 * idx, lr, valid)
+    tl.store(left + 2 * idx + 1, li, valid)
+    tl.store(right + 2 * idx, rr, valid)
+    tl.store(right + 2 * idx + 1, ri, valid)
+
+
+def sector_products(
+    state: torch.Tensor, bits: torch.Tensor, op: torch.Tensor, k: int, odd: bool
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Apply both operator products directly to packed parity sectors."""
+    state = state.contiguous()
+    left, right = torch.empty_like(state), torch.empty_like(state)
+    write_sector_products(state, bits, op, k, odd, left, right)
+    return left, right
+
+
+def write_sector_products(
+    state: torch.Tensor,
+    bits: torch.Tensor,
+    op: torch.Tensor,
+    k: int,
+    odd: bool,
+    left: torch.Tensor,
+    right: torch.Tensor,
+    indices: torch.Tensor | None = None,
+) -> None:
+    """Write a contiguous product slice, optionally gathering only used rows."""
+    if not left.numel():
+        return
+    data = state.contiguous()
+    tile = 256
+    _sector_products[(triton.cdiv(left.numel(), tile),)](
+        torch.view_as_real(data),
+        torch.view_as_real(op),
+        bits,
+        torch.view_as_real(left),
+        torch.view_as_real(right),
+        left.numel(),
+        k,
+        int(odd),
+        indices,
+        tile,
+    )
+
+
+@jit
+def _rk_update(
+    state: tl.tensor,
+    slope: tl.tensor,
+    dt: tl.tensor,
+    partial: tl.tensor,
+    result: tl.tensor,
+    size: tl.tensor,
+    stage: tl.constexpr,
+    tile: tl.constexpr,
+) -> None:
+    i = tl.program_id(0) * tile + tl.arange(0, tile)
+    valid = i < size
+    x = tl.load(state + i, valid, 0.0)
+    k = tl.load(slope + i, valid, 0.0)
+    h = tl.load(dt)
+    if stage == 4:
+        total = tl.load(partial + i, valid, 0.0) + k
+        value = x + h * total / 6.0
+    else:
+        if stage != 1:
+            total = tl.load(partial + i, valid, 0.0) + 2.0 * k
+            tl.store(partial + i, total, valid)
+        if stage == 3:
+            value = x + h * k
+        else:
+            value = x + h * k * 0.5
+    tl.store(result + i, value, valid)
+
+
+def rk_update(
+    state: torch.Tensor,
+    slope: torch.Tensor,
+    dt: torch.Tensor,
+    partial: torch.Tensor,
+    stage: int,
+) -> torch.Tensor:
+    """Advance packed real and imaginary lanes and update the private RK sum."""
+    result = torch.empty_like(state)
+    size = 2 * state.numel()
+    tile = 512
+    _rk_update[(triton.cdiv(size, tile),)](
+        torch.view_as_real(state),
+        torch.view_as_real(slope),
+        dt,
+        torch.view_as_real(partial),
+        torch.view_as_real(result),
+        size,
+        stage,
+        tile,
+    )
+    return result

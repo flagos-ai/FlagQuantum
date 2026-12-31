@@ -9,6 +9,7 @@ import torch
 import flagquantum as fq
 import flagquantum.runtime.executors.mps.forward as forward
 from flagquantum.runtime.executors.mps import compiled_layers
+from flagquantum.runtime.executors.mps.distribution import _balance_sweep_storage
 
 pytestmark = pytest.mark.unit
 
@@ -448,3 +449,75 @@ def test_capped_planning_reuses_only_matching_shape_decisions(
     assert len(cache) == 4
     forward._ordered_plan(other * 2049, **opts)
     assert len(cache) == 4
+
+
+@torch.no_grad()
+def test_stationary_canonical_sweeps_respect_overrides(monkeypatch):
+    _configure_single_rank_forward(monkeypatch)
+    circuit = fq.Circuit(8)
+    for layer in range(5):
+        for q in range(8):
+            circuit.rx(q, 0.21 * (q + 1))
+        for q in range(7):
+            circuit.rzz(q, q + 1, 0.17 + layer * 0.1)
+    opts = dict(
+        device="cpu", dtype=torch.complex128, max_bond=4, canonical_truncation=True
+    )
+    result = forward.execute_torch_distributed_mps_forward(circuit, **opts)
+    assert result.instruction_schedule_policy == "stationary_canonical_sweeps"
+    assert result.gate_matrix_materialization == "bounded_pair_rotations"
+    assert not any(
+        record["method"].startswith("identity") for record in result.truncation_records
+    )
+    assert result.rebalance_count == 0
+    override = forward.execute_torch_distributed_mps_forward(
+        circuit, rebalance_threshold=1.01, **opts
+    )
+    assert override.instruction_schedule_policy == "rebalance_ordered"
+    default = forward.execute_torch_distributed_mps_forward(
+        circuit, device="cpu", max_bond=4
+    )
+    assert default.instruction_schedule_policy == "rebalance_ordered"
+
+
+@pytest.mark.parametrize("cap", [1, 3, 4, 13, 16, 32, 128])
+@pytest.mark.parametrize("world", [2, 3, 4, 8])
+def test_sweep_storage_preserves_cut_shapes(cap: int, world: int) -> None:
+    sites = 32
+    initial = forward.initial_mps_ownership(sites, world)
+    balanced = _balance_sweep_storage(initial, cap)
+    assert len(balanced) == world and all(balanced)
+    assert [i for part in balanced for i in part] == list(range(sites))
+
+    # Replay alternating sweeps independently of the closed-form site weights.
+    bonds = [1] * (sites + 1)
+    for layer in range(10):
+        cuts = range(1, sites)
+        for i in cuts if layer % 2 == 0 else reversed(cuts):
+            bonds[i] = min(cap, 2 * min(bonds[i - 1], bonds[i + 1]))
+        for old, new in zip(initial[1:], balanced[1:], strict=True):
+            a, b = old[0], new[0]
+            assert bonds[a - 1 : a + 2] == bonds[b - 1 : b + 2]
+
+    def maximum(parts: tuple[tuple[int, ...], ...]) -> int:
+        return max(sum(bonds[i] * bonds[i + 1] for i in part) for part in parts)
+
+    if world == 4 and cap == 16:
+        assert maximum(balanced) < maximum(initial)
+    assert balanced is initial or maximum(balanced) < maximum(initial)
+
+
+@pytest.mark.parametrize("cap", [128, 256])
+@pytest.mark.parametrize("world, width", [(4, 2), (8, 1)])
+def test_taper_shards_bound_saturated_storage(cap: int, world: int, width: int) -> None:
+    edge = cap.bit_length() - 1
+    sizes = (edge, *([width] * (world - 2)), edge)
+    sites = sum(sizes)
+    initial = forward.initial_mps_ownership(sites, world)
+    result = _balance_sweep_storage(initial, cap)
+    assert tuple(map(len, result)) == sizes
+    assert [wire for part in result for wire in part] == list(range(sites))
+    assert _balance_sweep_storage(result, cap) is result
+    bonds = [min(cap, 2 ** min(i, sites - i)) for i in range(sites + 1)]
+    storage = [sum(bonds[i] * bonds[i + 1] for i in part) for part in result]
+    assert max(storage) == width * cap**2

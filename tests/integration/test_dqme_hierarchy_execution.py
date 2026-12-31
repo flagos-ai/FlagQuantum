@@ -205,7 +205,7 @@ def test_overlapped_stages_capture_variable_intervals(monkeypatch):
             durations.append(dt)
             return step(x, dt)
 
-        return replay
+        return replay, replay(initial, duration)
 
     monkeypatch.setattr(Generator, "_free", record)
     states, valid = evolve_local(problem, part, exchange, capture=capture)
@@ -548,3 +548,68 @@ def test_csr_selective_adjoint(active):
         torch.autograd.grad(actual, args, seed),
         torch.autograd.grad(expected, args, seed),
     )
+
+
+@pytest.mark.gpu
+@pytest.mark.triton
+@pytest.mark.skipif(
+    not torch.cuda.is_available() or torch.version.cuda is None,
+    reason="requires NVIDIA CUDA",
+)
+@pytest.mark.parametrize("width", [4, 8])
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+def test_two_level_projection(width, dtype):
+    pytest.importorskip("triton")
+    from flagquantum.simulation.kernels.triton.numerics.dqme import project
+
+    rng = torch.Generator(device="cuda").manual_seed(27)
+    data = torch.randn(1031, 4, device="cuda", dtype=dtype, generator=rng)
+    matrix = torch.randn(4, width, device="cuda", dtype=dtype, generator=rng)
+    torch.testing.assert_close(project(data, matrix), data @ matrix)
+    torch.testing.assert_close(project(data.conj(), matrix), data.conj() @ matrix)
+    matrix.requires_grad_()
+    loss = project(data, matrix).real.sum()
+    grad = torch.autograd.grad(loss, matrix)[0]
+    torch.testing.assert_close(grad, data.sum(0).conj()[:, None].expand_as(matrix))
+
+
+@pytest.mark.gpu
+@pytest.mark.triton
+@pytest.mark.skipif(
+    not torch.cuda.is_available() or torch.version.cuda is None,
+    reason="requires NVIDIA CUDA",
+)
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+def test_parity_csr_projection(dtype):
+    pytest.importorskip("triton")
+    from flagquantum.simulation.dynamics.dqme.parity import ParityAction, ParityLayout
+
+    dot = fq.Register(1, name="dot")
+    n = fq.fermion.number(dot)
+    d = fq.dynamics
+    bath = d.FermionicBath(
+        eta_plus=[0.03] * 6,
+        eta_minus=[0.02] * 6,
+        gamma_plus=list(range(1, 7)),
+        gamma_minus=list(range(1, 7)),
+    )
+    model = d.OpenQuantumSystem(
+        registers=[dot],
+        hamiltonian=0.2 * n,
+        coupling=fq.fermion.annihilate(dot),
+        bath=bath,
+    )
+    p = fq.plan(
+        model,
+        solver=d.DQME(max_tier=5),
+        initial_state={dot: 1},
+        times=[0.0, 0.01],
+        options=fq.ExecutionOptions(device="cuda", precision=str(dtype).split(".")[-1]),
+    ).problem
+    layout = ParityLayout.tiers(p)
+    rng = torch.Generator(device="cuda").manual_seed(31)
+    pairs = torch.randn(p.auxiliary_count, 2, device="cuda", dtype=dtype, generator=rng)
+    gen = p.generator(local_kernel="triton_csr")
+    assert gen.graded[0].csr is not None
+    actual = ParityAction(gen, layout)(pairs)
+    torch.testing.assert_close(layout.unpack(actual), gen(layout.unpack(pairs)))

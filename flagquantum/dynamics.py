@@ -19,6 +19,10 @@ from .simulation.dynamics.baths import (
     SampledSpectrum,
     decompose,
 )
+from .simulation.dynamics.baths.fermionic import (
+    LorentzianBath,
+    SampledFermionicSpectrum,
+)
 from .simulation.dynamics.dqme.checkpoint import HierarchyState
 from .simulation.dynamics.dqme.correlation import CorrelationResult, Spectrum
 
@@ -40,6 +44,8 @@ __all__ = (
     "DQME",
     "BosonicBath",
     "FermionicBath",
+    "LorentzianBath",
+    "SampledFermionicSpectrum",
     "decompose",
     "ExponentialBath",
     "SampledCorrelation",

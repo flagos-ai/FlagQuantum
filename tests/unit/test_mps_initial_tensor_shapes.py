@@ -221,17 +221,25 @@ def test_shape_frames_reject_missing_tail() -> None:
         state._expand_shape_frames(frames, 256)
 
 
-@pytest.mark.parametrize("device_name", ["cpu", "cuda"])
 @pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
-def test_block_snapshots_are_private_and_ordered(
-    device_name: str, dtype: torch.dtype
-) -> None:
+def test_block_snapshots_are_private_and_ordered(dtype: torch.dtype) -> None:
+    _check_block_snapshots("cpu", dtype)
+
+
+@pytest.mark.gpu
+@pytest.mark.distributed_accel
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+def test_cuda_block_snapshots_are_private_and_ordered(dtype: torch.dtype) -> None:
+    if not torch.cuda.is_available():
+        pytest.skip("CUDA is required")
+    _check_block_snapshots("cuda", dtype)
+
+
+def _check_block_snapshots(device_name: str, dtype: torch.dtype) -> None:
     from flagquantum.runtime.executors.mps.state import (
         _clone_rank_owned_initial_tensors,
     )
 
-    if device_name == "cuda" and not torch.cuda.is_available():
-        pytest.skip("CUDA is required")
     data = torch.randn(
         48, 2, 4, 2, 4, dtype=dtype, device=device_name, requires_grad=True
     )

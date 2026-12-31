@@ -93,6 +93,38 @@ def _scalar_angles(
     return None
 
 
+def pack_owned_pair_rotations(
+    instructions: Sequence[Instruction], indices: list[int], reference: torch.Tensor
+) -> dict[int, torch.Tensor]:
+    """Prepare at most 256 scalar rotations for a fixed owner in one forward."""
+    if not 2 <= len(indices) <= 256:
+        return {}
+    groups: dict[str, list[int]] = {}
+    for index in indices:
+        gate = instructions[index]
+        if (
+            gate.name not in ("rxx", "ryy", "rzz")
+            or gate.matrix is not None
+            or gate.metadata
+        ):
+            return {}
+        groups.setdefault(gate.name, []).append(index)
+    packed: dict[int, torch.Tensor] = {}
+    for name, members in groups.items():
+        builder = _ROTATIONS[name]
+        if len(members) < 2 or gate_matrices.gate_entry(name) is not builder:
+            continue
+        angles = _scalar_angles([instructions[i] for i in members], reference)
+        if angles is not None:
+            matrices = builder(angles).to(dtype=reference.dtype).unsqueeze(1)
+            if name == "rzz":
+                # A ZZ rotation is diagonal and symmetric in its two sites.
+                # Store the physical phases broadcastable over both outer bonds.
+                matrices = matrices.diagonal(dim1=-2, dim2=-1).unsqueeze(-1)
+            packed.update(zip(members, matrices.unbind(), strict=True))
+    return packed
+
+
 def apply_local_product_run(
     instructions: Sequence[Instruction],
     local_tensors: dict[int, torch.Tensor],
@@ -162,11 +194,70 @@ def _rotation_column(
     )
 
 
+def _apply_mixed_rotation_shapes(
+    groups: dict[tuple[tuple[int, ...], tuple[str, ...]], list[int]],
+    sequences: dict[int, list[Instruction]],
+    sites: dict[int, torch.Tensor],
+    max_bytes: int,
+    packed_singles: set[int],
+) -> bool:
+    """Build one column across equal gate sequences with unequal bonds."""
+    sample = sites[next(iter(sequences))]
+    signature = next(iter(groups))[1]
+    size = 0
+    for (_, names), indices in groups.items():
+        first = sites[indices[0]]
+        if (
+            names != signature
+            or first.shape[0] != sample.shape[0]
+            or first.dtype != sample.dtype
+            or first.device != sample.device
+        ):
+            return False
+        size += (
+            len(indices) * (first.numel() + 4 * first.shape[0]) * first.element_size()
+        )
+        if size > max_bytes:
+            return False
+    ordered = [q for indices in groups.values() for q in indices]
+    # A singleton uses the same (batch, physical, left * right) contraction
+    # as the one-site einsum. Keep that layout between successive columns.
+    blocks = [
+        (
+            torch.stack([sites[q] for q in indices])
+            if len(indices) > 1 or indices[0] in packed_singles
+            else sites[indices[0]].transpose(1, 2).flatten(2)
+        )
+        for indices in groups.values()
+    ]
+    for column in zip(*(sequences[q] for q in ordered), strict=True):
+        matrices = _rotation_column(column, sample)
+        offset = 0
+        for i, block in enumerate(blocks):
+            if block.ndim == 3:
+                blocks[i] = torch.bmm(matrices[offset], block)
+                offset += 1
+            else:
+                end = offset + block.shape[0]
+                blocks[i] = torch.matmul(matrices[offset:end].unsqueeze(2), block)
+                offset = end
+        del matrices, block
+    for indices, result in zip(groups.values(), blocks, strict=True):
+        if result.ndim == 3:
+            q = indices[0]
+            batch, left, physical, right = sites[q].shape
+            sites[q] = result.reshape(batch, physical, left, right).transpose(1, 2)
+        else:
+            sites.update(zip(indices, result.unbind(0), strict=True))
+    return True
+
+
 def apply_local_rotation_run(
     instructions: Sequence[Instruction],
     local_tensors: dict[int, torch.Tensor],
     *,
     max_bytes: int,
+    dimensions: Sequence[int] | None = None,
 ) -> tuple[int, bool]:
     """Execute independent local rotation sequences in bounded shape buckets."""
     by_wire: dict[int, list[Instruction]] = {}
@@ -180,6 +271,24 @@ def apply_local_rotation_run(
     for wire, gates in by_wire.items():
         signature = (tuple(local_tensors[wire].shape), tuple(g.name for g in gates))
         groups.setdefault(signature, []).append(wire)
+    # A group split across ranks can leave a single local site. Match the
+    # unsharded contraction layout to avoid amplifying roundoff at later SVDs.
+    packed_singles: set[int] = set()
+    if dimensions is not None and any(len(g) == 1 for g in groups.values()):
+        remote: dict[int, list[str]] = {}
+        for gate in instructions:
+            q = gate.wires[0]
+            if q not in local_tensors:
+                remote.setdefault(q, []).append(gate.name)
+        for q, names in remote.items():
+            shape = (1, dimensions[q], 2, dimensions[q + 1])
+            peers = groups.get((shape, tuple(names)))
+            if peers and len(peers) == 1:
+                packed_singles.add(peers[0])
+    if len(groups) > 1 and _apply_mixed_rotation_shapes(
+        groups, by_wire, local_tensors, max_bytes, packed_singles
+    ):
+        return count, True
     batched = False
     for wires in groups.values():
         sample = local_tensors[wires[0]]
@@ -190,7 +299,7 @@ def apply_local_rotation_run(
         )
         for start in range(0, len(wires), capacity):
             chunk = wires[start : start + capacity]
-            if len(chunk) == 1:
+            if len(chunk) == 1 and (chunk[0] not in packed_singles or capacity == 1):
                 wire = chunk[0]
                 tensor = local_tensors[wire]
                 for gate in by_wire[wire]:

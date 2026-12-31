@@ -3,8 +3,10 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import random
 import sys
 from dataclasses import replace
+from unittest.mock import patch
 
 import torch
 import torch.distributed as dist
@@ -20,6 +22,7 @@ from flagquantum.runtime.executors.mps.distributed_state import (
 from flagquantum.runtime.executors.mps.forward import (
     MPSFullMaterializationError,
     NonlocalMPSCompilationError,
+    TorchDistributedMPSForwardResult,
     execute_torch_distributed_mps_forward,
     gather_mps_for_validation,
 )
@@ -29,6 +32,19 @@ from flagquantum.simulation.mps.site_kernels import (
     reset_site_kernel_stats,
     site_kernel_cache_policy,
 )
+
+
+def _compare_states(
+    actual: TorchDistributedMPSForwardResult,
+    reference: TorchDistributedMPSForwardResult,
+) -> None:
+    state = gather_mps_for_validation(actual)
+    expected = gather_mps_for_validation(reference)
+    if dist.get_rank() == 0:
+        assert state is not None and expected is not None
+        torch.testing.assert_close(
+            state.to_statevector(), expected.to_statevector(), atol=1e-9, rtol=1e-9
+        )
 
 
 def circuit_for_world(world: int, *, device: torch.device) -> Circuit:
@@ -78,6 +94,22 @@ def check_pauli_product_boundaries(device: torch.device) -> None:
         sum(r["method"] == "pauli_product" for r in result.truncation_records) >= n - 1
     )
     assert all(r["discarded_weight"] == 0 for r in result.truncation_records)
+    # The cap fits the entire thin sweep, so the exact route is available.
+    capped = execute_torch_distributed_mps_forward(
+        circuit, device=device, dtype=torch.complex64, max_bond=8
+    )
+    assert capped.shard_state.config.max_bond == 8
+    assert max(capped.bond_dimensions) <= 8
+    assert capped.truncation_records == result.truncation_records
+    assert capped.boundary_messages == capped.boundary_bytes == 0
+    for site, value in result.shard_state.local_tensors.items():
+        torch.testing.assert_close(capped.shard_state.local_tensors[site], value)
+    # A late truncation must keep even the first split on the original path.
+    limited = execute_torch_distributed_mps_forward(
+        circuit, device=device, dtype=torch.complex64, max_bond=2 if world == 2 else 4
+    )
+    assert max(limited.bond_dimensions) <= (2 if world == 2 else 4)
+    assert all(r["method"] != "pauli_product" for r in limited.truncation_records)
     gathered = gather_mps_for_validation(result)
     if dist.get_rank() == 0:
         torch.testing.assert_close(
@@ -87,7 +119,6 @@ def check_pauli_product_boundaries(device: torch.device) -> None:
 
 def check_forward_report_fallback(device: torch.device) -> None:
     """One unsupported rank must force all peers to exchange full records."""
-    from unittest.mock import patch
 
     from flagquantum.runtime.executors.mps.distribution import _ForwardReport
 
@@ -123,6 +154,812 @@ def check_forward_report_fallback(device: torch.device) -> None:
     assert packed.truncation_records == fallback.truncation_records
 
 
+def check_scalar_report(device: torch.device) -> None:
+    """Exercise the collective on small test groups with non-unit shard norms."""
+    from flagquantum.runtime.executors.mps.canonicalization import (
+        canonicalize_rank_owned_mps,
+    )
+    from flagquantum.runtime.executors.mps.state import RankOwnedMPSState
+    from flagquantum.simulation.mps.models import MPSConfig
+
+    rank, world = dist.get_rank(), dist.get_world_size()
+    ownership = tuple((i,) for i in range(world))
+    for dtype in (torch.complex64, torch.complex128):
+        # Each site contributes a different scale for each of three samples.
+        values = torch.tensor([0.75, 1.0, 1.25], dtype=dtype, device=device)
+        local = values * (1 + rank / 8)
+        site = torch.stack((1j * local, local), dim=1).reshape(3, 1, 2, 1)
+        site.requires_grad_()
+        state = RankOwnedMPSState(
+            world, 3, rank, world, MPSConfig(), {rank: site}, ownership
+        )
+        metrics = canonicalize_rank_owned_mps(state, scale_row_elements=6)
+        assert metrics.messages_by_rank == (1,) * world
+        assert metrics.bytes_by_rank == (32 + 6 * dtype.itemsize,) * world
+        expected = torch.ones_like(values.real)
+        for i in range(world):
+            expected = expected * (2 * (values.real * (1 + i / 8)).square())
+        actual = torch.tensor(metrics.state_norms, dtype=expected.dtype, device=device)
+        torch.testing.assert_close(actual, expected)
+        if rank == world - 1:
+            center = state.local_tensors[rank]
+            torch.testing.assert_close(
+                actual, center.detach().abs().square().sum((1, 2, 3)), rtol=0, atol=0
+            )
+            grad = torch.autograd.grad(center.real.sum(), site)[0]
+            scale = (expected / (2 * local.real.square())).sqrt()
+            torch.testing.assert_close(
+                grad, scale.to(dtype).view(3, 1, 1, 1).expand_as(site)
+            )
+
+
+def check_ordered_prefetch(device: torch.device) -> None:
+    """The local split may overlap the next receive without extra traffic."""
+    from contextlib import nullcontext
+
+    from flagquantum.runtime.executors.mps.transport import (
+        mps_p2p_stats,
+        reset_mps_p2p_stats,
+    )
+
+    world = dist.get_world_size()
+    rank = dist.get_rank()
+    circuit = Circuit(3 * world, device=device)
+    for right in range(3, 3 * world, 3):
+        circuit.cx(right - 2, right - 1)
+        circuit.ryy(right - 1, right, -0.39)
+        # Disjoint local pair, then a reversed boundary instruction.
+        circuit.rxx(right - 3, right - 2, 0.18)
+        circuit.rzz(right, right - 1, 0.27)
+    for dtype in (torch.complex64, torch.complex128):
+        reset_mps_p2p_stats()
+        with patch.object(
+            mps_forward._CappedGateTransport, "prefetch", return_value=nullcontext()
+        ) as skipped:
+            reference = execute_torch_distributed_mps_forward(
+                circuit,
+                device=device,
+                dtype=dtype,
+                max_bond=4,
+                rebalance_threshold=100.0,
+            )
+        expected = 2 * int(rank < world - 1)
+        assert skipped.call_count == expected
+        control = mps_p2p_stats()
+        reset_mps_p2p_stats()
+        with patch.object(
+            mps_forward,
+            "instruction_matrix_for_mps",
+            wraps=mps_forward.instruction_matrix_for_mps,
+        ) as build:
+            candidate = execute_torch_distributed_mps_forward(
+                circuit,
+                device=device,
+                dtype=dtype,
+                max_bond=4,
+                rebalance_threshold=100.0,
+            )
+        assert build.call_count == expected
+        measured = mps_p2p_stats()
+        assert (measured["overlap_work_seconds"] > 0) == bool(expected)
+        for field in (
+            "physical_message_count",
+            "static_payload_message_count",
+            "logical_payload_bytes",
+        ):
+            assert control[field] == measured[field]
+        assert candidate.partition_history == reference.partition_history
+        assert candidate.truncation_records == reference.truncation_records
+        for site, value in reference.shard_state.local_tensors.items():
+            torch.testing.assert_close(candidate.shard_state.local_tensors[site], value)
+
+
+def check_tiled_boundary_statistics(device: torch.device) -> None:
+    """Exercise the opted-in large factor check on an actual NCCL split."""
+    from importlib.util import find_spec
+
+    if (
+        device.type != "cuda"
+        or dist.get_world_size() != 2
+        or find_spec("triton") is None
+    ):
+        return
+    from flagquantum.simulation.mps import svd_dispatch
+
+    circuit = Circuit(16, device=device, dtype=torch.complex64)
+    for layer in range(7):
+        for q in range(16):
+            circuit.ry(q, 0.11 * (q + 1))
+        for q in range(15):
+            circuit.rxx(q, q + 1, 0.29 + layer * 0.071)
+    launch = svd_dispatch._stats_launcher()
+    widths: list[int] = []
+
+    def checked(
+        u: torch.Tensor, s: torch.Tensor, vh: torch.Tensor, limit: int, cutoff: float
+    ) -> list[list[float]]:
+        values = launch(u, s, vh, limit, cutoff)
+        if s.shape[-1] > 64:
+            widths.append(s.shape[-1])
+            assert len(values) == 1
+            rank, gap, weight = values[0]
+            assert rank == limit
+            torch.testing.assert_close(
+                s.new_tensor(gap), (s[0, limit - 1] - s[0, limit]).abs()
+            )
+            torch.testing.assert_close(
+                s.new_tensor(weight), s[0, limit:].square().sum(), rtol=3e-6, atol=1e-12
+            )
+        return values
+
+    with (
+        torch.no_grad(),
+        patch.dict(os.environ, {"FQ_MPS_SVD_STATS": "1", "FQ_MPS_SVD_DRIVER": "gesvd"}),
+        patch.object(svd_dispatch, "_stats_launcher", return_value=checked),
+    ):
+        result = execute_torch_distributed_mps_forward(
+            circuit,
+            device=device,
+            dtype=torch.complex64,
+            max_bond=48,
+            rebalance_threshold=100.0,
+        )
+    assert max(result.bond_dimensions) == 48
+    if dist.get_rank() == 0:
+        assert widths and any(
+            record["bond"] == 7
+            and record["original_rank"] > 64
+            and record["rank"] == 48
+            for record in result.truncation_records
+        )
+        print(
+            f"Tiled boundary SVD statistics checked at widths {sorted(set(widths))}",
+            flush=True,
+        )
+
+
+def check_canonical_truncation(device: torch.device) -> None:
+    """Compare irregular sweeps with direct dense Schmidt truncation."""
+    import math
+
+    rng = random.Random(92)
+    n = 8
+    cap = 3
+    circuit = Circuit(n, device=device, dtype=torch.complex128)
+    reference = torch.zeros((2,) * n, dtype=torch.complex128)
+    reference.flatten()[0] = 1
+    for layer in range(5):
+        for wire in range(n):
+            theta = rng.uniform(-2, 2)
+            circuit.rx(wire, torch.tensor(theta, dtype=torch.float64, device=device))
+            reference = math.cos(theta / 2) * reference - 1j * math.sin(
+                theta / 2
+            ) * reference.flip((wire,))
+        cuts = list(range(n - 1))
+        if layer:
+            rng.shuffle(cuts)
+        for left in cuts:
+            theta = rng.uniform(-2, 2)
+            pair = (left, left + 1)
+            circuit.rzz(
+                *(pair[::-1] if layer % 2 else pair),
+                torch.tensor(theta, dtype=torch.float64, device=device),
+            )
+            zz = torch.tensor([[1.0, -1.0], [-1.0, 1.0]], dtype=torch.float64)
+            phase = torch.exp(-0.5j * theta * zz)
+            reference = reference * phase.reshape(
+                (1,) * left + (2, 2) + (1,) * (n - left - 2)
+            )
+            matrix = reference.reshape(2 ** (left + 1), -1)
+            u, s, vh = torch.linalg.svd(matrix, full_matrices=False)
+            reference = ((u[:, :cap] * s[:cap]) @ vh[:cap]).reshape((2,) * n)
+
+    with torch.enable_grad():
+        try:
+            execute_torch_distributed_mps_forward(
+                circuit, device=device, max_bond=cap, canonical_truncation=True
+            )
+        except ValueError as error:
+            assert "no-grad" in str(error)
+        else:
+            raise AssertionError("canonical inference accepted gradient recording")
+    with torch.no_grad():
+        for center in (None, 2):
+            result = execute_torch_distributed_mps_forward(
+                circuit,
+                device=device,
+                dtype=torch.complex128,
+                max_bond=cap,
+                canonical_center=center,
+                canonical_truncation=True,
+            )
+            # All seven first-layer cuts double a unit bond. None of
+            # the later cuts can expand exactly at this odd cap.
+            products = [
+                r for r in result.truncation_records if r["method"] == "pauli_product"
+            ]
+            assert sorted(r["bond"] for r in products) == list(range(n - 1))
+            assert len(result.truncation_records) == 5 * (n - 1)
+            # Migration may change cuts during the first layer. Count actual
+            # crossings and check that only ordinary splits exchanged sites.
+            avoided = sum(r["source"] == "rank_boundary_gate" for r in products)
+            assert avoided > 0
+            messages = torch.tensor(result.boundary_messages, device=device)
+            dist.all_reduce(messages)
+            assert messages.item() == 4 * (result.boundary_gate_count - avoided)
+            assert result.alignment_steps > 0
+            assert sum(r["discarded_weight"] for r in result.truncation_records) > 1e-6
+            assert result.canonicalization.residual < 1e-9
+            summary = result.summary()
+            assert summary["communication_messages"] == (
+                result.boundary_messages
+                + result.rebalance_messages
+                + result.alignment_messages
+                + result.canonicalization.messages_by_rank[dist.get_rank()]
+            )
+            gathered = gather_mps_for_validation(result)
+            if dist.get_rank() == 0:
+                assert gathered is not None
+                torch.testing.assert_close(
+                    gathered.to_statevector().flatten().cpu(),
+                    reference.flatten(),
+                    atol=1e-9,
+                    rtol=1e-9,
+                )
+
+
+@torch.no_grad()
+def check_initial_sweep_placement(device: torch.device) -> None:
+    """Compare direct placement with an explicit migration on the same circuit."""
+
+    if dist.get_world_size() not in (3, 4):
+        return
+    rng = random.Random(407)
+    circuit = Circuit(16, device=device, dtype=torch.complex128)
+    for _ in range(8):
+        for q in range(16):
+            circuit.rx(q, rng.uniform(-1.5, 1.5))
+        for q in range(15):
+            circuit.rzz(q, q + 1, rng.uniform(-1.5, 1.5))
+    opts = dict(
+        device=device, dtype=torch.complex128, max_bond=64, canonical_truncation=True
+    )
+    placed = execute_torch_distributed_mps_forward(circuit, **opts)
+    migrated = execute_torch_distributed_mps_forward(
+        circuit, rebalance_threshold=1.500001, **opts
+    )
+    assert migrated.rebalance_count == 1
+    assert placed.instruction_schedule_policy == "stationary_canonical_sweeps"
+    # The explicit threshold keeps the migration plan. Default placement
+    # also balances the saturated interior before allocating local sites.
+    if dist.get_world_size() == 3:
+        old_sizes, new_sizes = (6, 1, 9), (6, 3, 7)
+    else:
+        old_sizes, new_sizes = (5, 2, 1, 8), (5, 3, 1, 7)
+    assert tuple(map(len, migrated.partition_history[-1])) == old_sizes
+    assert len(placed.partition_history) == 1
+    assert tuple(map(len, placed.partition_history[0])) == new_sizes
+    assert max(placed.rank_tensor_bytes) < max(migrated.rank_tensor_bytes)
+    assert sum(placed.rank_tensor_bytes) == sum(migrated.rank_tensor_bytes)
+    assert placed.rebalance_count == placed.rebalance_bytes == 0
+    assert placed.canonicalization.residual < 1e-9
+    _compare_states(placed, migrated)
+
+    if dist.get_world_size() == 4:
+        opts["max_bond"] = 4
+        balanced = execute_torch_distributed_mps_forward(circuit, **opts)
+        uniform = execute_torch_distributed_mps_forward(
+            circuit, rebalance_threshold=1e9, **opts
+        )
+        assert balanced.rebalance_count == uniform.rebalance_count == 0
+        assert max(balanced.rank_tensor_bytes) < max(uniform.rank_tensor_bytes)
+        assert sum(balanced.rank_tensor_bytes) == sum(uniform.rank_tensor_bytes)
+        assert balanced.boundary_bytes == uniform.boundary_bytes
+        _compare_states(balanced, uniform)
+
+
+@torch.no_grad()
+def check_exact_tail_gauges(
+    device: torch.device, sites: int = 16, cap: int = 64
+) -> None:
+    """Compare both sweep directions with QR under identical ownership."""
+
+    if dist.get_world_size() != 2:
+        return
+    rng = random.Random(53)
+    circuit = Circuit(sites, device=device, dtype=torch.complex128)
+    for layer in range(cap.bit_length() + 2):
+        for q in range(sites):
+            circuit.rx(q, rng.uniform(-2, 2))
+        for i in range(sites - 1):
+            left = sites - 2 - i if layer == cap.bit_length() else i
+            gate = circuit.ryy if layer % 2 else circuit.rzz
+            gate(left + 1, left, rng.uniform(-2, 2))
+    for center in (None, 3):
+        opts = dict(
+            device=device,
+            dtype=torch.complex128,
+            max_bond=cap,
+            canonical_center=center,
+            canonical_truncation=True,
+        )
+        actual = execute_torch_distributed_mps_forward(circuit, **opts)
+        baseline = execute_torch_distributed_mps_forward(
+            circuit, rebalance_threshold=1e9, **opts
+        )
+        assert actual.partition_history == baseline.partition_history
+        assert actual.canonicalization.residual < 1e-9
+        assert actual.alignment_steps < baseline.alignment_steps
+        methods = {r["method"] for r in actual.truncation_records}
+        assert {"identity_left_gauge", "identity_right_gauge", "svd"} <= methods
+        assert not any(
+            r["method"].startswith("identity") for r in baseline.truncation_records
+        )
+        if cap >= 128:
+            if sites == 19:
+                assert actual.alignment_steps == 2
+            for a, b in zip(
+                actual.truncation_records, baseline.truncation_records, strict=True
+            ):
+                assert (a["bond"], a["rank"]) == (b["bond"], b["rank"])
+                assert abs(a["discarded_weight"] - b["discarded_weight"]) < 1e-9
+                if b["method"] == "svd":
+                    assert abs(a["singular_value_gap"] - b["singular_value_gap"]) < 1e-9
+        _compare_states(actual, baseline)
+
+
+def _check_sweep_equivalence(
+    actual: mps_forward.TorchDistributedMPSForwardResult,
+    baseline: mps_forward.TorchDistributedMPSForwardResult,
+) -> None:
+    for a, b in zip(
+        actual.truncation_records, baseline.truncation_records, strict=True
+    ):
+        assert a["method"] == b["method"]
+        for key in ("discarded_weight", "singular_value_gap"):
+            if key in b:
+                assert abs(a[key] - b[key]) < 1e-9
+    _compare_states(actual, baseline)
+
+
+@torch.no_grad()
+def check_disjoint_layers(
+    device: torch.device, *, canonical: bool = False, compact: bool = True
+) -> None:
+    """Reversed wires, both layer directions and a repeated overlapping cut."""
+
+    from flagquantum.runtime.executors.mps import forward, lookahead
+
+    if dist.get_world_size() not in (2, 4):
+        return
+    rng = random.Random(407)
+    circuit = Circuit(32, device=device, dtype=torch.complex128)
+    for layer in range(16 if canonical else 10):
+        for site in range(32):
+            if canonical:
+                circuit.rx(site, rng.uniform(-1.5, 1.5))
+            circuit.ry(site, rng.uniform(-2, 2))
+        cuts = range(layer % 2, 31, 2)
+        for left in (cuts if layer % 4 < 2 else reversed(cuts)):
+            circuit.rzz(left + 1, left, rng.uniform(1.1, 2))
+            if not canonical and left in (5, 9):
+                circuit.rxx(left, left + 1, 0.71)
+
+    advance = forward._advance_disjoint_layer
+    hits = torch.zeros(4, device=device)
+
+    def observe(state, instructions, index, completed, *args, projected=0):
+        count = len(completed)
+        advance(state, instructions, index, completed, *args, projected=projected)
+        if projected:
+            direction = 2 + int(projected < 0)
+            side = "right" if projected > 0 else "left"
+            for info in list(completed.values())[count:]:
+                assert info["method"] == f"identity_{side}_gauge"
+        else:
+            direction = int(min(instructions[index].wires) in state.local_tensors)
+        hits[direction] += len(completed) - count
+
+    opts = dict(
+        device=device,
+        dtype=torch.complex128,
+        max_bond=64 if canonical else 4,
+        canonical_truncation=canonical,
+    )
+    with (
+        patch.object(forward, "_advance_disjoint_layer", observe),
+        patch.object(lookahead, "_advance_disjoint_layer", observe),
+    ):
+        actual = execute_torch_distributed_mps_forward(circuit, **opts)
+    dist.all_reduce(hits)
+    if canonical and compact:
+        assert (
+            sum(r["method"] == "pauli_product" for r in actual.truncation_records) > 32
+        )
+    else:
+        assert hits[:2].min().item() > 0
+    if canonical and dist.get_backend() == "nccl":
+        assert hits[2:].min().item() > 0
+    else:
+        assert hits[2:].sum().item() == 0
+    with (
+        patch.object(forward, "_advance_disjoint_layer", lambda *args: None),
+        patch.object(forward, "_projected_layer_work", lambda *args, **kwargs: None),
+    ):
+        baseline = execute_torch_distributed_mps_forward(circuit, **opts)
+    assert actual.truncation_records == baseline.truncation_records
+    assert any(r["discarded_weight"] > 1e-6 for r in actual.truncation_records)
+    for key in ("communication_messages", "communication_bytes"):
+        assert actual.summary()[key] == baseline.summary()[key]
+    for site, value in baseline.shard_state.local_tensors.items():
+        assert torch.equal(actual.shard_state.local_tensors[site], value)
+
+
+@torch.no_grad()
+def check_canonical_layers(
+    device: torch.device, *, sites: int = 13, cap: int = 8
+) -> None:
+    """Check the whole plan against ordered QR with an explicit error budget."""
+
+    if dist.get_world_size() not in (2, 4):
+        return
+    rng = random.Random(407)
+    circuit = Circuit(sites, device=device, dtype=torch.complex128)
+    for layer in range(16 if cap >= 64 else 10):
+        for site in range(sites):
+            circuit.rx(site, rng.uniform(-2, 2))
+            circuit.ry(site, rng.uniform(-2, 2))
+        cuts = range((layer + 1) % 2, sites - 1, 2)
+        for left in (cuts if layer % 3 == 0 else reversed(cuts)):
+            circuit.rzz(left + 1, left, rng.uniform(1.1, 2))
+    opts = dict(
+        device=device,
+        dtype=torch.complex128,
+        max_bond=cap,
+        canonical_truncation=True,
+        canonical_center=3 if cap >= 64 else None,
+    )
+    actual = execute_torch_distributed_mps_forward(circuit, **opts)
+    baseline = execute_torch_distributed_mps_forward(
+        circuit, global_error_budget=100.0, **opts
+    )
+    assert actual.instruction_schedule_policy == "stationary_canonical_sweeps"
+    assert actual.rebalance_count == 0
+    assert actual.alignment_steps < baseline.alignment_steps
+    assert actual.canonicalization.residual < 1e-9
+    # Stationary placement can change the rank-major reporting order.
+    for result in (actual, baseline):
+        assert any(r["discarded_weight"] > 1e-6 for r in result.truncation_records)
+
+    def losses(result):
+        return sorted(
+            (r["bond"], r["discarded_weight"]) for r in result.truncation_records
+        )
+
+    for a, b in zip(losses(actual), losses(baseline), strict=True):
+        assert a[0] == b[0] and abs(a[1] - b[1]) < 1e-9
+    _compare_states(actual, baseline)
+
+
+@torch.no_grad()
+def check_canonical_norm_accounting(device: torch.device) -> None:
+    """Exercise a complex64 bond that produced a finite but invalid CPU SVD."""
+
+    if device.type != "cpu" or dist.get_world_size() != 4:
+        return
+    rng = random.Random(407)
+    circuit = Circuit(32, device=device, dtype=torch.complex64)
+    for layer in range(18):
+        for site in range(32):
+            circuit.rx(site, torch.tensor(rng.uniform(-1.5, 1.5)))
+            circuit.ry(site, torch.tensor(rng.uniform(-3, 3)))
+        for left in range(layer % 2, 31, 2):
+            circuit.rzz(left, left + 1, torch.tensor(rng.uniform(1.1, 2.0)))
+    result = execute_torch_distributed_mps_forward(
+        circuit.to_ir(),
+        device=device,
+        dtype=torch.complex64,
+        max_bond=128,
+        canonical_truncation=True,
+    )
+    lost = sum(r["discarded_weight"] for r in result.truncation_records)
+    assert lost > 1e-4
+    assert abs(result.canonicalization.state_norms[0] + lost - 1) < 1e-4
+
+
+@torch.no_grad()
+def check_descending_centers(device: torch.device) -> None:
+    """Check a change of direction and consecutive descending layers."""
+
+    if dist.get_world_size() not in (2, 4):
+        return
+    rng = random.Random(407)
+    circuit = Circuit(12, device=device, dtype=torch.complex128)
+    for layer in range(7):
+        for site in range(12):
+            circuit.rx(site, rng.uniform(-2, 2))
+            circuit.ry(site, rng.uniform(-2, 2))
+        for left in (range(11) if layer in (0, 4) else reversed(range(11))):
+            circuit.rzz(left + 1, left, rng.uniform(1.1, 2))
+    opts = dict(
+        device=device, dtype=torch.complex128, max_bond=8, canonical_truncation=True
+    )
+    actual = execute_torch_distributed_mps_forward(circuit, **opts)
+    baseline = execute_torch_distributed_mps_forward(
+        circuit, global_error_budget=100.0, **opts
+    )
+    assert actual.alignment_steps < baseline.alignment_steps
+    assert actual.canonicalization.residual < 1e-9
+    assert any(r["discarded_weight"] > 1e-6 for r in actual.truncation_records)
+    _check_sweep_equivalence(actual, baseline)
+
+
+@torch.no_grad()
+def check_independent_sweeps(
+    device: torch.device, *, join: bool = False, blocks: int = 2
+) -> None:
+    """Interleave projections on disjoint shards and check global diagnostics."""
+
+    if dist.get_world_size() not in (2, 4):
+        return
+    rng = random.Random(407)
+    width = 6 if blocks == 2 else 4
+    sites = blocks * width
+    circuit = Circuit(sites, device=device, dtype=torch.complex128)
+    for _ in range(5):
+        for site in range(sites):
+            circuit.rx(site, rng.uniform(-2, 2))
+            circuit.ry(site, rng.uniform(-2, 2))
+        for cut in range(width - 1):
+            for left in range(cut, sites, width):
+                circuit.rzz(left, left + 1, rng.uniform(1.1, 2))
+    if join:
+        # The first crossing can itself truncate. Follow with a full
+        # reverse sweep to exercise both sides of the restored center.
+        circuit.rxx(width, width - 1, 1.1)
+        for left in reversed(range(sites - 1)):
+            circuit.ryy(left, left + 1, rng.uniform(1.1, 2))
+    opts = dict(
+        device=device,
+        dtype=torch.complex128,
+        max_bond=3 if blocks == 2 else 2,
+        canonical_center=2,
+        canonical_truncation=True,
+    )
+    actual = execute_torch_distributed_mps_forward(circuit, **opts)
+    baseline = execute_torch_distributed_mps_forward(
+        circuit, rebalance_threshold=1e9, **opts
+    )
+    assert actual.instruction_schedule_policy == "independent_canonical_sweeps"
+    assert actual.rebalance_count == 0
+    if not join and dist.get_world_size() == 2:
+        assert actual.alignment_messages == 0
+    assert actual.alignment_messages < baseline.alignment_messages
+    assert actual.canonicalization.residual < 1e-9
+    assert sum(r["discarded_weight"] for r in actual.truncation_records) > 1e-4
+    _check_sweep_equivalence(actual, baseline)
+
+
+@torch.no_grad()
+def check_boundary_gauges(
+    device: torch.device, *, sites: int = 14, reverse: bool = False
+) -> None:
+    """Exercise both transfer directions and overlap on a connected chain."""
+
+    world = dist.get_world_size()
+    if world not in (2, 3) or (sites != 14 and world != 2):
+        return
+    rng = random.Random(407)
+    circuit = Circuit(sites, device=device, dtype=torch.complex128)
+    depth = 10 if reverse else 9
+    for layer in range(depth):
+        for site in range(sites):
+            circuit.rx(site, rng.uniform(-2, 2))
+            circuit.ry(site, rng.uniform(-2, 2))
+        for cut in range(sites - 1):
+            # A change of axis inside the tail must stop early execution.
+            switch = layer == depth - 2 and cut >= sites - 4
+            gate = circuit.ryy if switch else circuit.rzz
+            cut = sites - 2 - cut if reverse else cut
+            gate(cut + 1, cut, rng.uniform(1.1, 2))
+    opts = dict(
+        device=device,
+        dtype=torch.complex128,
+        max_bond=96 if reverse else 64,
+        canonical_center=3,
+        canonical_truncation=True,
+    )
+    advances = []
+    advance = mps_forward._advance_sweep_tail
+
+    def observe(*args):
+        advance(*args)
+        early = args[-1]
+        for pos in early:
+            cut = min(args[1][pos].wires)
+            assert cut < 5 if reverse else cut >= sites - 6
+        advances.append(len(early))
+
+    ownership = mps_forward.initial_mps_ownership(sites, world)
+    with (
+        patch.object(mps_forward, "_balance_sweep_storage", return_value=ownership),
+        patch.object(mps_forward, "_advance_sweep_tail", observe),
+    ):
+        actual = execute_torch_distributed_mps_forward(circuit, **opts)
+    reference = execute_torch_distributed_mps_forward(
+        circuit, rebalance_threshold=1e9, **opts
+    )
+    assert actual.partition_history == reference.partition_history
+    assert actual.canonicalization.residual < 1e-9
+    if world == 2 and dist.get_rank() == int(not reverse):
+        assert 2 in advances and max(advances) == 5, advances
+    if world == 3:
+        methods = {
+            r["method"]
+            for r in actual.truncation_records
+            if r["source"] == "rank_boundary_gate"
+        }
+        assert {"identity_left_gauge", "identity_right_gauge"} <= methods
+        for key in ("communication_messages", "communication_bytes"):
+            assert actual.summary()[key] < reference.summary()[key]
+    for a, b in zip(
+        actual.truncation_records, reference.truncation_records, strict=True
+    ):
+        assert (a["bond"], a["rank"]) == (b["bond"], b["rank"])
+        assert abs(a["discarded_weight"] - b["discarded_weight"]) < 1e-9
+    _compare_states(actual, reference)
+
+
+@torch.no_grad()
+def check_shared_projection(device: torch.device) -> None:
+    """Check distinct angles, sample order, communication and batch extrema."""
+
+    if dist.get_world_size() != 2:
+        return
+    for batch, layers in ((2, False), (4, False), (2, True), (4, True)):
+        rng = random.Random(407)
+        circuit = Circuit(16, bsz=batch, device=device, dtype=torch.complex128)
+        for layer in range(18 if layers else 9):
+            for q in range(16):
+                circuit.rx(
+                    q,
+                    torch.tensor(
+                        [rng.uniform(-2, 2) for _ in range(batch)], device=device
+                    ),
+                )
+                circuit.ry(q, rng.uniform(-2, 2))
+            cuts = range(layer % 2, 15, 2) if layers else range(15)
+            for cut in (reversed(cuts) if layers and layer % 4 >= 2 else cuts):
+                gate = circuit.ryy if layer == 7 else circuit.rzz
+                if layer == 8:
+                    gate(cut, cut + 1, 1.3)
+                else:
+                    angles = torch.tensor(
+                        [rng.uniform(1.1, 2) for _ in range(batch)], device=device
+                    )
+                    gate(cut + 1, cut, angles)
+        opts = dict(
+            device=device,
+            dtype=torch.complex128,
+            max_bond=128,
+            canonical_center=6,
+            canonical_truncation=True,
+        )
+        actual = execute_torch_distributed_mps_forward(circuit, **opts)
+        reference = execute_torch_distributed_mps_forward(
+            circuit,
+            factorization_workspace_policy=mps_forward.FactorizationWorkspacePolicy(),
+            **opts,
+        )
+        assert reference.shared_boundary_splits == 0
+        assert actual.summary()["shared_boundary_splits"] == 2
+        if layers:
+            assert actual.instruction_schedule_policy == "stationary_canonical_sweeps"
+            assert actual.boundary_messages < reference.boundary_messages
+            assert actual.canonicalization.residual < 1e-9
+            assert sum(r["method"] == "svd" for r in actual.truncation_records) == 2
+            _compare_states(actual, reference)
+            continue
+        assert actual.boundary_messages == reference.boundary_messages + 6
+        assert actual.boundary_bytes == reference.boundary_bytes + 48
+        assert actual.partition_history == reference.partition_history
+        assert actual.canonicalization.residual < 1e-9
+        for a, b in zip(
+            actual.truncation_records, reference.truncation_records, strict=True
+        ):
+            for key in ("method", "source", "rank", "bond"):
+                assert a[key] == b[key]
+            for key in ("discarded_weight", "singular_value_gap"):
+                if key in b:
+                    assert abs(a[key] - b[key]) < 1e-9
+        _compare_states(actual, reference)
+
+
+@torch.no_grad()
+def check_parity_projection(
+    device: torch.device, order: str = "ascending", sites: int = 18
+) -> None:
+    """Compare global truncation, an exact two-sector split and a declined split."""
+
+    from flagquantum.runtime.executors.mps import distribution
+
+    rng = random.Random(407)
+    circuit = Circuit(sites, device=device, dtype=torch.complex128)
+    for layer in range(17):
+        for site in range(sites):
+            circuit.rz(site, rng.uniform(-3, 3))
+        descending = order == "descending" or (order == "alternate" and layer % 2)
+        cuts = range(sites - 1)
+        for cut in (reversed(cuts) if descending else cuts):
+            gate = circuit.rxx if layer % 2 == 0 else circuit.ryy
+            if layer > 1 and (layer + cut) % 5 == 0:
+                gate = circuit.rzz
+            gate(cut + 1, cut, rng.uniform(1.1, 2))
+    opts = dict(
+        device=device,
+        dtype=torch.complex128,
+        max_bond=256,
+        canonical_center=5,
+        canonical_truncation=True,
+    )
+    run = execute_torch_distributed_mps_forward
+    actual = run(circuit, **opts)
+    assert actual.summary()["parity_boundary_splits"] == 9
+    assert actual.canonicalization.residual < 1e-9
+    assert sum(r["discarded_weight"] for r in actual.truncation_records) > 1e-9
+    if order == "ascending" and sites == 18:
+        policy = mps_forward.FactorizationWorkspacePolicy()
+        reference = run(circuit, factorization_workspace_policy=policy, **opts)
+    else:
+        with patch.object(mps_forward, "parity_order", return_value=None):
+            reference = run(circuit, **opts)
+    with patch.object(distribution, "parity_blocks", return_value=None):
+        fallback = run(circuit, **opts)
+    assert reference.parity_boundary_splits == fallback.parity_boundary_splits == 0
+    extra = 9 if sites == 19 else 0
+    assert actual.boundary_messages == reference.boundary_messages + 36 + 3 * extra
+    assert fallback.boundary_messages == reference.boundary_messages + 9 + extra
+    expected = gather_mps_for_validation(reference)
+    for result in (actual, fallback):
+        assert result.partition_history == reference.partition_history
+        state = gather_mps_for_validation(result)
+        for a, b in zip(
+            result.truncation_records, reference.truncation_records, strict=True
+        ):
+            assert (a["bond"], a["rank"]) == (b["bond"], b["rank"])
+            for key in ("discarded_weight", "singular_value_gap"):
+                if key in b:
+                    assert abs(a[key] - b[key]) < 1e-9
+        if dist.get_rank() == 0:
+            assert state is not None and expected is not None
+            torch.testing.assert_close(
+                state.to_statevector(), expected.to_statevector(), atol=1e-9, rtol=1e-9
+            )
+
+
+@torch.no_grad()
+def check_cuda_multisample_gram(device: torch.device, batch: int) -> None:
+    """Check every projected basis on the device assigned to this rank."""
+    from flagquantum.simulation.mps.factorization import _gram_eigh_projected_svd
+
+    generator = torch.Generator(device=device).manual_seed(407)
+    matrix = torch.randn(
+        batch, 256, 256, device=device, generator=generator, dtype=torch.complex64
+    )
+    matrix /= matrix.norm(dim=(-1, -2), keepdim=True)
+    basis, spectrum, projected = _gram_eigh_projected_svd(
+        matrix, use_fp64=True, rank_limit=128
+    )
+    eye = torch.eye(128, device=device, dtype=matrix.dtype)
+    torch.testing.assert_close(
+        basis.mH @ basis, eye.expand(batch, -1, -1), atol=3e-6, rtol=3e-6
+    )
+    error = (matrix - basis @ projected).abs().square().sum((-1, -2))
+    torch.testing.assert_close(
+        error, spectrum[:, 128:].square().sum(-1), atol=1e-6, rtol=1e-5
+    )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--backend", choices=("gloo", "nccl"), default="gloo")
@@ -145,6 +982,40 @@ def main() -> None:
     dist.all_gather_object = forbidden_object_collective
     dist.gather_object = forbidden_object_collective
     try:
+        check_canonical_truncation(device)
+        check_initial_sweep_placement(device)
+        check_exact_tail_gauges(device)
+        check_exact_tail_gauges(device, 19, 256)
+        check_exact_tail_gauges(device, 20, 256)
+        check_boundary_gauges(device)
+        check_boundary_gauges(device, sites=16)
+        check_boundary_gauges(device, sites=16, reverse=True)
+        if device.type == "cuda":
+            for batch in (2, 4):
+                check_cuda_multisample_gram(device, batch)
+        check_shared_projection(device)
+        if dist.get_world_size() == 2:
+            for order in ("ascending", "descending", "alternate"):
+                check_parity_projection(device, order)
+            check_parity_projection(device, sites=19)
+        check_descending_centers(device)
+        check_disjoint_layers(device)
+        check_disjoint_layers(device, canonical=True)
+        sweep = mps_forward._TruncationSweep
+        prefix = sweep.product_prefix
+        with patch.object(
+            sweep, "product_prefix", lambda self, cuts, **kw: prefix(self, cuts)
+        ):
+            check_disjoint_layers(device, canonical=True, compact=False)
+        check_canonical_layers(device)
+        check_canonical_layers(device, sites=16, cap=64)
+        check_canonical_norm_accounting(device)
+        check_independent_sweeps(device)
+        check_independent_sweeps(device, join=True)
+        check_independent_sweeps(device, join=True, blocks=4)
+        check_tiled_boundary_statistics(device)
+        check_ordered_prefetch(device)
+        check_scalar_report(device)
         check_pauli_product_boundaries(device)
         check_forward_report_fallback(device)
         circuit = circuit_for_world(world, device=device)

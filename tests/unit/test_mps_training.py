@@ -42,6 +42,12 @@ from flagquantum.simulation.mps.state import MPSState
 pytestmark = pytest.mark.unit
 
 
+def _reference_bytes(tensor: torch.Tensor) -> bytes:
+    """Read logical values in row-major order in the Torch-only CPU lane."""
+    values = tensor.detach().resolve_conj().resolve_neg().contiguous()
+    return bytes(values.view(torch.uint8).flatten().tolist())
+
+
 @pytest.mark.parametrize("overlap", [False, True])
 def test_descriptor_digest_numeric_order_and_chunk_boundaries(overlap: bool) -> None:
     first = {"shape": [1, 1, 2, 1], "initializer": 'a"β'}

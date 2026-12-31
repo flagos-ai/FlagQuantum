@@ -578,3 +578,285 @@ def test_degenerate_and_unproved_inputs_remain_in_input_order(reason: str) -> No
     schedule = plan_mps_forward_schedule(instructions)
 
     assert schedule.instruction_order == tuple(range(len(instructions)))
+
+
+def test_exact_cap_proof_uses_original_order_and_full_thin_ranks() -> None:
+    # Successive sweeps raise the middle bond from two to four.
+    bonds = [(i, left) for i, left in enumerate((0, 1, 2, 0, 1))]
+    assert forward._fits_exact_sweep(bonds[:-1], 4, 2)
+    assert not forward._fits_exact_sweep(bonds, 4, 3)
+    assert forward._fits_exact_sweep(bonds, 4, 4)
+    assert not forward._fits_exact_sweep([(0, 0)], 2, 1)
+
+
+def test_canonical_product_prefix_preserves_thin_shapes_and_stops_at_cap() -> None:
+    from flagquantum.runtime.executors.mps.canonicalization import _TruncationSweep
+    from flagquantum.runtime.executors.mps.p2p_transport import TORCH_DISTRIBUTED_P2P
+
+    # The middle cut starts at one, but its neighbors already have dimension
+    # two. A two-term expansion there would disagree with the predicted four.
+    cuts = [(2, 0), (5, 2), (8, 1), (11, 4)]
+    sweep = _TruncationSweep(6, 4, TORCH_DISTRIBUTED_P2P)
+    assert sweep.product_prefix(cuts) == {2: 2, 5: 2, 11: 2}
+    assert sweep.bonds == [1] * 7
+    limited = _TruncationSweep(6, 3, TORCH_DISTRIBUTED_P2P)
+    assert limited.product_prefix(cuts) == {2: 2, 5: 2}
+    assert limited.product_prefix(cuts, compact=True) == {2: 2, 5: 2, 8: 2, 11: 2}
+    # A second rotation on the middle cut could need four terms. Do not
+    # resume the product plan on the untouched cut after that projection.
+    assert limited.product_prefix(cuts[:3] + [(9, 1), (11, 4)], compact=True) == {
+        2: 2,
+        5: 2,
+        8: 2,
+    }
+    assert _TruncationSweep(6, 1, TORCH_DISTRIBUTED_P2P).product_prefix(cuts) == {}
+
+
+@pytest.mark.parametrize(
+    "cuts,accepted",
+    [
+        ([0, 1, 2, 0, 1, 2], True),
+        ([2, 1, 0, 0, 1, 2], True),
+        ([0, 1, 2, 1, 2], False),
+        ([0, 1, 2, 0, 2, 1], False),
+        ([0, 1, 2], False),
+        ([], False),
+    ],
+)
+def test_stationary_sweep_requires_complete_passes(cuts, accepted):
+    assert scheduling._full_rotation_sweeps(list(enumerate(cuts)), 4) is accepted
+
+
+def test_independent_sweeps_require_isolated_truncating_shards() -> None:
+    shards = ((0, 1, 2), (3, 4))
+    cuts = [(0, 0), (1, 3), (2, 1)]
+    order = scheduling._independent_sweep_order
+    expected = [(0, 0), (3, 1), (0, 0)]
+    assert order(cuts, shards, 1) == expected
+    assert order(cuts + [(3, 2)], shards, 1) == expected
+    assert order(list(enumerate(range(4))), shards, 1) is None
+    assert order(cuts[:1], shards, 1) is None
+    assert order(cuts, shards, None) is None
+    assert order(cuts, shards, 8) is None
+
+
+@pytest.mark.parametrize("cap", [128, 256, 512, 1024])
+def test_center_projection_requires_saturated_balanced_sweeps(
+    cap: int,
+) -> None:
+    half = cap.bit_length()
+    left = tuple(range(half))
+    right = tuple(range(half, 2 * half))
+    cuts = list(enumerate(list(range(2 * half - 1)) * 2))
+    rotations = {"rz", "rxx", "ryy", "rzz"}
+    policy = scheduling._center_projection_policy
+    assert policy(cuts, (left, right), cap, rotations, "gloo") == (True, True)
+    assert policy(cuts, (left, right), cap, rotations, "nccl") == (True, cap >= 256)
+    for axis in ("rx", "ry"):
+        dense = rotations | {axis}
+        assert policy(cuts, (left, right), cap, dense, "nccl") == (True, False)
+        assert policy(cuts, (left, right), cap, dense, "gloo") == (
+            cap <= 512,
+            False,
+        )
+    uneven = (left[:-1], (left[-1],) + right)
+    assert policy(cuts, uneven, cap, rotations, "nccl") == (False, False)
+    span = 2 * half - 1
+    for sequence in (cuts[::-1], cuts[:span] + cuts[span:][::-1]):
+        assert policy(sequence, (left, right), cap, rotations, "gloo") == (True, True)
+        assert policy(sequence, (left, right), cap, rotations, "nccl") == (
+            cap >= 256,
+            cap >= 256,
+        )
+        assert policy(sequence, (left, right), cap, rotations | {"rx"}, "nccl") == (
+            False,
+            False,
+        )
+        assert policy(sequence[:-1], (left, right), cap, rotations, "gloo") == (
+            False,
+            False,
+        )
+    assert policy(cuts, (left, right), cap, rotations, "other") == (False, False)
+
+
+def test_prefix_tracks_group_norms_across_reporting_ranks() -> None:
+    shards = ((0, 1), (4, 3), (4, 5), (6, 7))
+    cuts = list(enumerate([1, 5, 0, 2, 4, 6, 3, 0]))
+    assert scheduling._independent_sweep_order(cuts, shards, 1) == [
+        (0, 0),
+        (4, 2),
+        (0, 0),
+        (0, 1),
+        (4, 2),
+        (4, 3),
+    ]
+    # Both reporters belong to a single component.
+    assert scheduling._independent_sweep_order([(0, 1), (1, 2)], shards, 1) is None
+
+
+def test_prefix_can_end_at_an_interior_cut() -> None:
+    shards = ((0, 1, 2, 3), (4, 5, 6, 7))
+    cuts = list(enumerate([0, 4, 2, 6, 1, 3, 5]))
+    assert scheduling._independent_sweep_order(cuts, shards, 1) == [
+        (0, 0),
+        (4, 1),
+        (2, 0),
+        (6, 1),
+    ]
+
+
+@pytest.mark.parametrize("sites", [8, 9, 32])
+@pytest.mark.parametrize("start", [0, 1])
+def test_brickwork_requires_complete_alternating_layers(sites, start):
+    layers = [list(range((start + i) % 2, sites - 1, 2)) for i in range(5)]
+    layers[1].reverse()
+    layers[2].reverse()
+    cuts = sum(layers, [])
+    assert scheduling._brickwork_sweeps(list(enumerate(cuts)), sites)
+    for invalid in (
+        cuts[:-1],
+        cuts[1:],
+        cuts[:2] + cuts[1:],
+        layers[0] + layers[0] + cuts,
+        layers[0] + layers[1],
+        [cuts[0], cuts[2], cuts[1], *cuts[3:]],
+    ):
+        assert not scheduling._brickwork_sweeps(list(enumerate(invalid)), sites)
+
+
+@pytest.mark.parametrize("cap", [128, 256, 512])
+@pytest.mark.parametrize("batch", [2, 4])
+def test_batch_plan_only_shares_brickwork_at_a_single_center(cap, batch):
+    def plan(n, ranks=2, size=batch, limit=cap):
+        cuts = [q for layer in range(6) for q in range(layer % 2, n - 1, 2)]
+        return scheduling._shared_sweep_plan(
+            list(enumerate(cuts)), n, ranks, size, limit
+        )
+
+    n = 2 * cap.bit_length()
+    assert plan(n) == (True, True)
+    assert plan(n, ranks=1) == (True, False)
+    assert plan(n + 1) == (True, False)
+    assert plan(n + 8) == (True, False)
+    assert plan(n, ranks=4) == (False, False)
+    assert plan(n, size=3) == (False, False)
+    assert plan(n, limit=64) == (False, False)
+    sweep = list(enumerate(list(range(n - 1)) * 4))
+    assert scheduling._shared_sweep_plan(sweep, n, 2, batch, cap) == (False, True)
+    assert scheduling._shared_sweep_plan(sweep, n, 1, batch, cap) == (False, False)
+
+
+def test_canonical_sweep_keeps_exact_flanks_and_tracks_products() -> None:
+    from unittest.mock import Mock
+
+    from flagquantum.runtime.executors.mps.canonicalization import _TruncationSweep
+    from flagquantum.runtime.executors.mps.p2p_transport import TORCH_DISTRIBUTED_P2P
+
+    state = Mock(spec=forward.RankOwnedMPSState)
+    sweep = _TruncationSweep(16, 64, TORCH_DISTRIBUTED_P2P)
+    sweep.square_gauges = True
+    sweep.bonds = [min(64, 1 << min(i, 16 - i)) for i in range(17)]
+    sweep.first, sweep.last = 6, 14
+    # Exact steps only update the interval and never read state tensors.
+    sweep.prepare(state, 2, local_exact=True)
+    assert sweep.identity and (sweep.first, sweep.last) == (6, 14)
+    sweep.prepare(state, 13, local_exact=True)
+    assert sweep.identity and (sweep.first, sweep.last) == (6, 13)
+    sweep.prepare(state, 11, local_exact=True)
+    assert sweep.identity and (sweep.first, sweep.last) == (6, 13)
+    sweep.prepare(state, 2, product=True, local_exact=True)
+    assert not sweep.identity and (sweep.first, sweep.last) == (2, 13)
+
+
+def test_projected_lookahead_requires_an_aligned_unchanged_exterior() -> None:
+    from unittest.mock import Mock, patch
+
+    from flagquantum.runtime.executors.mps import lookahead
+    from flagquantum.runtime.executors.mps.canonicalization import _TruncationSweep
+    from flagquantum.runtime.executors.mps.p2p_transport import TORCH_DISTRIBUTED_P2P
+
+    circuit = fq.Circuit(24)
+    for left in range(12, 23, 2):
+        circuit.rzz(left, left + 1, 0.3)
+    gates = ensure_circuit_ir(circuit).instructions
+    state = Mock(spec=forward.RankOwnedMPSState)
+    state.rank = 1
+    state.ownership = (tuple(range(12)), tuple(range(12, 24)))
+    state.local_tensors = {i: torch.empty(0) for i in range(12, 24)}
+    sweep = _TruncationSweep(24, 64, TORCH_DISTRIBUTED_P2P)
+    sweep.square_gauges = True
+    sweep.bonds = [min(64, 1 << min(i, 24 - i)) for i in range(25)]
+    sweep.first, sweep.last = 10, 14
+    # Cuts 12, 14 and 16 require projection. Cut 18 is the first exact pair.
+    with patch.object(lookahead, "apply_rank_local_mps_instruction") as apply:
+        assert (
+            lookahead._projected_layer_work(state, gates, 0, {}, sweep, {}, {}) is None
+        )
+        sweep.last = 13
+        lookahead._projected_layer_work(state, gates, 0, {}, sweep, {3: 1}, {})
+        sweep.bonds[19] = 16
+        lookahead._projected_layer_work(state, gates, 0, {}, sweep, {}, {})
+        sweep.bonds[18:21] = [16, 32, 16]
+        lookahead._projected_layer_work(state, gates, 0, {}, sweep, {}, {})
+        apply.assert_not_called()
+
+
+@pytest.mark.parametrize("cap", [128, 256, 512, 1024])
+def test_two_parity_cuts_require_ascending_sweeps_and_aligned_ownership(
+    cap: int,
+) -> None:
+    half = cap.bit_length()
+    sites = tuple(range(2 * half + 1))
+    owners = (sites[:half], sites[half:])
+    cuts = list(enumerate(list(range(2 * half)) * 2))
+    names = {"rz", "rxx", "ryy", "rzz"}
+    plan = scheduling._center_projection_policy
+    for layout in (owners, (sites,)):
+        assert plan(cuts, layout, cap, names, "gloo") == (True, True)
+        assert plan(cuts, layout, cap, names, "nccl") == (cap >= 256, cap >= 256)
+        assert plan(cuts, layout, cap, names | {"rx"}, "gloo") == (False, False)
+        assert plan(cuts[::-1], layout, cap, names, "nccl") == (False, False)
+    shifted = (sites[: half + 1], sites[half + 1 :])
+    assert plan(cuts, shifted, cap, names, "gloo") == (False, False)
+
+
+def test_dense_projection_span_limits() -> None:
+    span = scheduling._dense_projection_span
+    for cap in (128, 256, 512, 1024):
+        edge = cap.bit_length() - 1
+        sites = 2 * edge + 3
+        for ranks in (1, 2):
+            assert span(sites, ranks, cap, {"ry", "rzz"}, "nccl") == (edge, edge + 1)
+        assert span(sites - 1, 2, cap, {"rx"}, "nccl") is None
+        assert span(sites + 6, 2, cap, {"rx"}, "nccl") is None
+    assert span(23, 2, 1024, {"rx"}, "gloo") is None
+    assert span(24, 2, 1024, {"rx"}, "nccl") is None
+    assert span(24, 2, 256, {"rx"}, "gloo") == (8, 14)
+    assert span(19, 3, 256, {"rx"}, "gloo") is None
+    assert span(19, 2, 256, {"rz", "ryy"}, "gloo") is None
+    assert span(19, 2, 256, {"rx"}, "custom") is None
+    for limit in (None, 64, 192):
+        assert span(19, 2, limit, {"rx"}, "gloo") is None
+
+
+def test_dense_sweeps_keep_center_on_shared_site() -> None:
+    from unittest.mock import Mock
+
+    from flagquantum.runtime.executors.mps.canonicalization import _TruncationSweep
+    from flagquantum.runtime.executors.mps.p2p_transport import TORCH_DISTRIBUTED_P2P
+
+    state = Mock(spec=forward.RankOwnedMPSState)
+    state.rank = 0
+    state.ownership = (tuple(range(19)),)
+    sweep = _TruncationSweep(19, 256, TORCH_DISTRIBUTED_P2P)
+    sweep.square_gauges = sweep.bidirectional = True
+    sweep.inward = (8, 9)
+    sweep.bonds = [min(256, 1 << min(i, 19 - i)) for i in range(20)]
+    sweep.first = sweep.last = 9
+    for left in [*range(18), *reversed(range(18))]:
+        sweep.prepare(state, left, local_exact=True)
+        assert sweep.projecting == (left in (8, 9))
+        if sweep.projecting:
+            assert sweep.weights_left == (left == 9)
+        assert sweep.first == sweep.last == 9
+        assert sweep.steps == 0

@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING
 import torch
 
 if TYPE_CHECKING:
-    from .generator import Operator
+    from .generator import Domain, Operator
 
 
 def block_count(bosons: int, fermions: int, tier: int) -> int:
@@ -42,26 +42,96 @@ class Transfer:
     left: torch.Tensor
     right: torch.Tensor
 
-    def add(self, out: torch.Tensor, flat: torch.Tensor) -> torch.Tensor:
-        left = (self.operator @ flat).reshape_as(out)
-        right = (flat @ self.operator).reshape_as(out)
+    csr: tuple[torch.Tensor, ...] | None = None
+
+    projection: torch.Tensor | None = None
+    odd: bool = False
+
+    def fuse(self, blocks: int, initial: torch.Tensor) -> Transfer:
+        """Group all incoming links by destination for FlagQuantum's CSR kernel."""
+        order = self.target.argsort(stable=True)
+        rows = self.target[order]
+        offsets = torch.searchsorted(rows, torch.arange(blocks + 1, device=rows.device))
+        weights = torch.stack((self.left.flatten(), self.right.flatten()), 1)[order]
+        projection = None
+        d = initial.size(-1)
+        if d <= 4:
+            basis = torch.eye(
+                d * d, dtype=initial.dtype, device=initial.device
+            ).reshape(-1, d, d)
+            projection = torch.cat(
+                (
+                    (self.operator @ basis).flatten(1),
+                    (basis @ self.operator).flatten(1),
+                ),
+                1,
+            )
+        return Transfer(
+            self.operator,
+            self.target,
+            self.source,
+            self.left,
+            self.right,
+            (offsets, self.source[order], weights, rows),
+            projection,
+            self.odd,
+        )
+
+    def project(self, flat: torch.Tensor) -> torch.Tensor:
+        """Apply the packed left and right coupling maps."""
+        assert self.projection is not None
+        if self.csr is None:
+            return flat @ self.projection
+        from ...kernels.triton.numerics.dqme import project
+
+        return project(flat, self.projection)
+
+    def add(
+        self,
+        out: torch.Tensor,
+        flat: torch.Tensor,
+        *,
+        rows: int | None = None,
+        interior: torch.Tensor | None = None,
+    ) -> torch.Tensor:
+        shape = (len(out) if rows is None else rows, *out.shape[1:])
+        if self.projection is not None:
+            products = self.project(flat.flatten(1))
+            if interior is None:
+                left, right = (x.reshape(shape) for x in products.chunk(2, dim=-1))
+            else:
+                # Join left and right separately. The two contiguous outputs
+                # feed CSR directly without a second pair of layout copies.
+                left, right = (
+                    torch.cat((a, b)).reshape(shape)
+                    for a, b in zip(
+                        interior.chunk(2, dim=-1),
+                        products.chunk(2, dim=-1),
+                        strict=True,
+                    )
+                )
+        else:
+            left = (self.operator @ flat).reshape(shape)
+            right = (flat @ self.operator).reshape(shape)
+        return self.reduce(out, left, right)
+
+    def reduce(
+        self, out: torch.Tensor, left: torch.Tensor, right: torch.Tensor
+    ) -> torch.Tensor:
+        """Accumulate incoming links for full or parity-restricted products."""
+        if self.csr is not None:
+            from ...kernels.triton.numerics.dqme import accumulate
+
+            return accumulate(out, left, right, *self.csr)
         update = self.left * left.index_select(
             0, self.source
         ) + self.right * right.index_select(0, self.source)
         return out.index_add(0, self.target, update)
 
 
-def transfers(
-    couplings: tuple[Operator, ...],
-    counts: tuple[int, ...],
-    statistics: tuple[bool, ...],
-    tier: int,
-    eta: torch.Tensor,
-    right: torch.Tensor,
-    gamma: torch.Tensor,
-    scale: torch.Tensor,
-) -> tuple[torch.Tensor, list[Transfer]]:
-    """Emit paired transfers in a single global ordering of fermionic modes."""
+def _dense_edges(
+    counts: tuple[int, ...], statistics: tuple[bool, ...], tier: int
+) -> tuple[int, list[torch.Tensor]]:
     bosons: list[int] = []
     fermions: list[int] = []
     channels: list[tuple[int, bool]] = []
@@ -96,14 +166,60 @@ def transfers(
                             (parent, child, mode, count, sign, parity)
                         )
         previous = current
-    decay = gamma.new_zeros(child + 1)
-    groups = []
-    for (owner, plus), edges in links.items():
-        data = torch.tensor(edges, dtype=torch.long, device=gamma.device)
+    return child + 1, [
+        torch.tensor(links.get(key, []), dtype=torch.long, device="cpu").reshape(-1, 6)
+        for key in dict.fromkeys(channels)
+    ]
+
+
+def transfers(
+    couplings: tuple[Operator, ...],
+    counts: tuple[int, ...],
+    statistics: tuple[bool, ...],
+    tier: int,
+    eta: torch.Tensor,
+    right: torch.Tensor,
+    gamma: torch.Tensor,
+    scale: torch.Tensor,
+    domain: Domain | None = None,
+) -> tuple[torch.Tensor, list[Transfer]]:
+    """Lower a tier-ordered hierarchy or an owned prefix interval to identical transfers."""
+    if domain is None:
+        total, edges = _dense_edges(counts, statistics, tier)
+        owned = total
+    else:
+        total, owned = domain.total, domain.owned
+        edges = []
+        offset = 0
+        for links, n, odd in zip(domain.edges, counts, statistics, strict=True):
+            if odd:
+                plus_mask = links[:, 2] < offset + n // 2
+                edges.extend((links[plus_mask], links[~plus_mask]))
+            else:
+                edges.append(links)
+            offset += n
+    decay = gamma.new_zeros(total)
+    groups: dict[tuple[int, bool], list[Transfer]] = {}
+    channels = [
+        (owner, plus)
+        for owner, odd in enumerate(statistics)
+        for plus in ((True, False) if odd else (False,))
+    ]
+    for (owner, plus), links in zip(channels, edges, strict=True):
+        # The partition puts remote children first and remote parents last.
+        end = (
+            len(links) - int((links[:, 0] >= owned).sum())
+            if domain is not None
+            else len(links)
+        )
+        start = int((links[:, 1] >= owned).sum()) if domain is not None else 0
+        data = links.to(gamma.device)
         parent_index, child_index, indices, occupation, signs, parities = (
             data.T.contiguous().unbind()
         )
-        decay = decay.index_add(0, child_index, gamma[indices] * occupation)
+        decay = decay.index_add(
+            0, child_index[start:], (gamma[indices] * occupation)[start:]
+        )
         op = couplings[owner]
         up_op = down_op = op
         if statistics[owner]:
@@ -115,22 +231,33 @@ def transfers(
         factor = -1j * occupation.to(gamma.real.dtype).sqrt() * signs
         up = factor * scale[indices]
         down = factor / scale[indices]
-        groups.append(
+        groups.setdefault((owner, statistics[owner] and not plus), []).append(
             Transfer(
                 up_op,
-                parent_index,
-                child_index,
-                up[:, None, None],
-                (-up * parities)[:, None, None],
+                parent_index[:end],
+                child_index[:end],
+                up[:end, None, None],
+                (-up * parities)[:end, None, None],
             )
         )
-        groups.append(
+        groups.setdefault((owner, plus), []).append(
             Transfer(
                 down_op,
-                child_index,
-                parent_index,
-                (down * eta[indices])[:, None, None],
-                (-down * right[indices] * parities)[:, None, None],
+                child_index[start:],
+                parent_index[start:],
+                (down * eta[indices])[start:, None, None],
+                (-down * right[indices] * parities)[start:, None, None],
             )
         )
-    return decay, groups
+    # Particle and hole transfers can share each physical matrix product.
+    return decay, [
+        Transfer(
+            items[0].operator,
+            torch.cat([x.target for x in items]),
+            torch.cat([x.source for x in items]),
+            torch.cat([x.left for x in items]),
+            torch.cat([x.right for x in items]),
+            odd=statistics[owner],
+        )
+        for (owner, _), items in groups.items()
+    ]

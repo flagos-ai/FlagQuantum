@@ -101,7 +101,7 @@ def _svd_validator(
     width = min(matrix.shape[-2:])
     use_triton = (
         matrix.dtype == torch.complex64
-        and max(matrix.shape[-2:]) <= 64
+        and max(matrix.shape[-2:]) <= 2048
         and _opt_in_environment_flag("FQ_MPS_SVD_STATS")
     )
     if not use_triton and (matrix.ndim != 3 or width > 2**24):

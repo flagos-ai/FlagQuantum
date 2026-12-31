@@ -2,9 +2,8 @@
 
 from __future__ import annotations
 
-import math
 from collections.abc import Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any
 
 import torch
@@ -17,6 +16,7 @@ from flagquantum.core.dynamics import (
     DrudeParameters,
     FermionicBath,
     Lindblad,
+    LorentzianParameters,
     OpenQuantumSystem,
 )
 from flagquantum.core.measurement import OutputRequest
@@ -41,6 +41,7 @@ from flagquantum.simulation.dynamics.dqme.generator import (
     SearchWorkspace,
     supports_csr,
 )
+from flagquantum.simulation.dynamics.dqme.graded import block_count
 from flagquantum.simulation.dynamics.dqme.graded import edge_count as graded_edges
 from flagquantum.simulation.dynamics.dqme.packing import HermitianPacking
 from flagquantum.simulation.dynamics.integrators import (
@@ -58,7 +59,9 @@ from flagquantum.simulation.dynamics.problem import (
 )
 
 from . import _execution_settings, _infer_n_qubits, _observables
-from .accuracy import AccuracyPolicy, refine
+from .accuracy import AccuracyPolicy, mode_limits, refine
+from .graph import capture_interval
+from .prepared import PlanCache, direct_storage, uses_parity
 from .tiers import TierConvergence, TierSearch, search
 
 if TYPE_CHECKING:
@@ -68,13 +71,6 @@ if TYPE_CHECKING:
     from .sharded import Shard
 
 __all__ = ("BosonicBath", "plan", "run", "DQMEPlan", "DQMEResult")
-
-
-def _direct_storage(
-    blocks: int, edges: int, size: int, block: int, copies: int, weights: int = 3
-) -> int:
-    """Lower bound shared by the runtime selector and each direct candidate."""
-    return blocks * (block * copies + size) + edges * (16 + weights * size)
 
 
 @dataclass(frozen=True)
@@ -99,6 +95,10 @@ class DQMEPlan:
     distribution_estimate: dict[str, int] | None = None
     adaptive_group: TorchDistributedContext | None = None
 
+    _cache: PlanCache = field(
+        default_factory=PlanCache, init=False, repr=False, compare=False
+    )
+
     @property
     def comparison_group(self) -> TorchDistributedContext | None:
         """Replicated trials still participate in group-wide refinement."""
@@ -116,10 +116,7 @@ class DQMEPlan:
     @property
     def edge_count(self) -> int:
         """Count links that respect the occupancy limit of each mode."""
-        p = self.problem
-        return graded_edges(
-            sum(p.mode_counts) - p.fermion_modes, p.fermion_modes, p.max_tier
-        )
+        return self.problem.edge_count
 
     @property
     def local_kernel(self) -> str | None:
@@ -127,7 +124,6 @@ class DQMEPlan:
         p = self.problem
         if (
             self.shard
-            or p.fermionic
             or self.max_bond is not None
             or self.solver != "direct"
             or p.method != "runge-kutta"
@@ -156,8 +152,8 @@ class DQMEPlan:
 
     @property
     def _csr_bytes(self) -> int:
-        return 8 * (self.auxiliary_count + 1) * len(
-            self.problem.couplings
+        return 8 * (self.auxiliary_count + 1) * (
+            len(self.problem.couplings) + sum(self.problem.fermionic)
         ) + 2 * self.edge_count * (16 + 2 * self.problem.initial.element_size())
 
     @property
@@ -183,13 +179,13 @@ class DQMEPlan:
                 self.state_bytes
                 + 3 * size * (1 << (self.auxiliary_count - 1).bit_length()) ** 2
             )
-        return _direct_storage(
+        return direct_storage(
             self.auxiliary_count,
             self.edge_count,
             size,
             self.state_bytes // self.auxiliary_count,
             len(self.problem.times) if self.problem.store_hierarchy == "all" else 1,
-            weights=4 if self.problem.fermionic else 3,
+            graded=bool(self.problem.fermionic),
         )
 
     @property
@@ -234,7 +230,11 @@ class DQMEPlan:
         size = (
             rho.real.element_size() if self.problem.compression else rho.element_size()
         )
-        return self.auxiliary_count * rho.numel() * size
+        return (
+            self.auxiliary_count
+            * (rho.numel() // 2 if uses_parity(self) else rho.numel())
+            * size
+        )
 
     def to_dict(self) -> dict[str, object]:
         """Report execution properties without serializing the live graph."""
@@ -243,9 +243,14 @@ class DQMEPlan:
         selection: dict[str, object] = {}
         if p.fermionic:
             selection.update(
+                state_encoding="fermion_parity" if uses_parity(self) else "dense",
                 fermionic_modes=p.fermion_modes,
                 bath_statistics=["fermionic" if f else "bosonic" for f in p.fermionic],
-                coupling_kernel="torch_index_add",
+            )
+        if p.fermionic and not self.shard:
+            selection.update(
+                coupling_kernel=kernel or "torch_index_add",
+                coupling_csr_bytes=self._csr_bytes if kernel == "triton_csr" else 0,
                 block_order="graded_tier",
             )
         if self.selection_reason:
@@ -268,7 +273,7 @@ class DQMEPlan:
                     coupling_csr_bytes=self._csr_bytes if kernel == "triton_csr" else 0,
                     block_order="tier_then_mode",
                 )
-                if kernel
+                if kernel and not p.fermionic
                 else {}
             ),
             execution_path="distributed" if self.shard else "single_device_fast_path",
@@ -637,21 +642,18 @@ def plan_model(
     dense_bytes = None
     auto_group = False
     statistics = tuple(
-        isinstance(item.bath, FermionicBath) for item in model.interactions
+        isinstance(item.bath, (FermionicBath, LorentzianParameters))
+        for item in model.interactions
     )
     fermionic = statistics if any(statistics) else ()
     if fermionic and (
         solver != "direct"
         or not isinstance(config, DQME)
-        or config.shard_hierarchy
         or config.compression is not None
     ):
-        raise CapabilityError(
-            "fermionic baths require direct uncompressed DQME on one device"
-        )
+        raise CapabilityError("fermionic baths require direct uncompressed DQME")
     if (
         trajectory
-        and not fermionic
         and isinstance(config, DQME)
         and solver == "direct"
         and isinstance(options, ExecutionOptions)
@@ -659,7 +661,7 @@ def plan_model(
         and not config.shard_hierarchy
         and config.compression is None
         and checkpoint is None
-        and not config.cuda_graph
+        and (not config.cuda_graph or (fermionic and isinstance(config.max_tier, int)))
         and not isinstance(model.hamiltonian, (DrivenHamiltonian, TimeDependent))
         and method in (None, "runge-kutta")
         and solve_tolerance is None
@@ -670,10 +672,11 @@ def plan_model(
         auto_group = bool(
             context
             and context.initialized
+            and (not config.cuda_graph or context.backend == "nccl")
             and context.world_size > 1
             and config.store_hierarchy in (None, "none")
         )
-        auto_pack = options.memory_limit_bytes is not None
+        auto_pack = not fermionic and options.memory_limit_bytes is not None
         selection_reason = "single_device_default"
     if isinstance(config, DQME) and config.max_tier is None:
         if (
@@ -697,11 +700,11 @@ def plan_model(
         automatic = tuple(
             i
             for i, item in enumerate(model.interactions)
-            if isinstance(item.bath, DrudeParameters)
+            if isinstance(item.bath, (DrudeParameters, LorentzianParameters))
         )
         if config.order_limit is not None and not automatic:
             raise ValueError(
-                "order_limit requires a DrudeLorentzBath without prior decomposition"
+                "order_limit requires a DrudeLorentzBath or LorentzianBath without prior decomposition"
             )
         assert config.tolerance is not None
         accuracy = AccuracyPolicy(
@@ -833,6 +836,7 @@ def plan_model(
         raise CapabilityError("TimeDependent requires direct runge-kutta evolution")
     if cuda_graph and drive_terms:
         raise CapabilityError("cuda_graph requires a static Hamiltonian")
+    low_b, low_f, high_b, high_f = mode_limits(counts, statistics, accuracy)
     compression = config.compression if isinstance(config, DQME) else None
     if isinstance(config, DQME) and (auto_group or auto_pack):
         fixed = isinstance(config.max_tier, int)
@@ -841,30 +845,32 @@ def plan_model(
             if isinstance(config.max_tier, int)
             else config.tier_limit or 16
         )
-        thermal = len(accuracy.automatic_baths) if accuracy else 0
-        mode_cap = sum(counts) + thermal * ((config.order_limit or 8) - 2)
-        blocks = math.comb(mode_cap + cap, cap)
-        edges = graded_edges(mode_cap, 0, cap)
+        blocks = block_count(high_b, high_f, cap)
+        edges = graded_edges(high_b, high_f, cap)
         block_bytes = rho.numel() * rho.element_size()
-        dense_bytes = _direct_storage(
+        dense_bytes = direct_storage(
             blocks,
             edges,
             rho.element_size(),
             block_bytes,
             len(grid) if config.store_hierarchy == "all" else 1,
+            bool(fermionic),
         )
         if auto_group:
             from .sharded import group_budget
 
-            minimum_modes = sum(counts) - thermal
             budget = group_budget(
                 ctx,
                 budget,
                 (
-                    mode_cap,
+                    high_b,
+                    high_f,
                     cap,
-                    minimum_modes,
+                    low_b,
+                    low_f,
                     int(fixed),
+                    int(cuda_graph),
+                    int(grad),
                     block_bytes,
                     rho.element_size(),
                     len(grid),
@@ -907,10 +913,7 @@ def plan_model(
             )
             if sharded:
                 # The lower-order comparison must also have a block on every rank.
-                minimum_modes = len(modes[0]) - (
-                    len(accuracy.automatic_baths) if accuracy else 0
-                )
-                policy = policy.for_shards(minimum_modes, ctx.world_size)
+                policy = policy.for_shards(low_b, ctx.world_size, low_f)
             if (sharded or auto_group) and accuracy:
                 policy = replace(
                     policy,
@@ -931,8 +934,6 @@ def plan_model(
                             f"solve_tolerance must be <= {defect_target:g} for this accuracy target"
                         )
                 policy = replace(policy, tolerance=accuracy.output_tolerance)
-            if fermionic and all(fermionic):
-                policy = replace(policy, limit=min(policy.limit, sum(counts)))
             tier = policy.start
         else:
             tier = config.max_tier
@@ -943,7 +944,7 @@ def plan_model(
                 registers.operator_matrix(
                     i.operator, layout, rho, field="fermionic coupling"
                 )
-                if isinstance(i.bath, FermionicBath)
+                if isinstance(i.bath, (FermionicBath, LorentzianParameters))
                 else operator(i.operator)
             )
             for i in model.interactions
@@ -1041,32 +1042,15 @@ def place_candidate(
     plan: DQMEPlan, problem: Problem, ctx: TorchDistributedContext
 ) -> DQMEPlan:
     """Plan a fresh factorized solve at this candidate's actual mode count and tier."""
-    from .sharded import choose_workers, prepare, scope, select_distribution
+    from .sharded import choose_workers, prepare, scope, select_candidate
 
     if scope() is not ctx:
         raise CapabilityError(
             "execute automatic DQME in its original distributed scope"
         )
-    modes = sum(problem.mode_counts)
-    blocks = problem.auxiliary_count
-    edges = graded_edges(modes, 0, problem.max_tier)
-    block_bytes = problem.initial.numel() * problem.initial.element_size()
-    dense = _direct_storage(
-        blocks, edges, problem.initial.element_size(), block_bytes, 1
-    )
     budget = plan.memory_limit_bytes
-    use_shard, reason, estimate = select_distribution(
-        modes=modes,
-        tier=problem.max_tier,
-        blocks=blocks,
-        edges=edges,
-        block_bytes=block_bytes,
-        ranks=ctx.world_size,
-        cuda=problem.initial.is_cuda,
-        dense_bytes=dense,
-        budget=budget,
-    )
-    estimate["dense_bytes"] = dense
+    use_shard, reason, estimate = select_candidate(plan, problem, ctx)
+    dense = estimate["dense_bytes"]
     problem = replace(problem, compression=None)
     shard = None
     if use_shard:
@@ -1075,9 +1059,12 @@ def place_candidate(
         estimate["active_ranks"] = workers
         if workers < ctx.world_size:
             reason = "limited_shard_width"
-        shard = prepare(problem, budget, False, plan.tier_search, workers=workers)
+        shard = prepare(
+            problem, budget, False, plan.tier_search, workers=workers, estimate=estimate
+        )
     elif (
         budget is not None
+        and not problem.fermionic
         and dense > budget
         and not (problem.coefficients[2].imag != 0).any()
     ):
@@ -1162,13 +1149,18 @@ def _execute(plan: DQMEPlan) -> DQMEResult:
     if plan.tier_search is not None:
         return search(plan, plan.tier_search)
     steps: list[RK4Interval] = []
+    prepared = plan._cache.prepare(plan)
     if plan.max_bond is not None or plan.shard:
         stats = None
         if plan.shard:
             from .sharded import run_shard
 
             states = run_shard(
-                plan.problem, plan.shard, cuda_graph=plan.cuda_graph, rk_steps=steps
+                plan.problem,
+                plan.shard,
+                cuda_graph=plan.cuda_graph,
+                rk_steps=steps,
+                prepared=prepared,
             )
         else:
             from flagquantum.simulation.dynamics.dqme.tensor_train import evolve_mps
@@ -1211,8 +1203,6 @@ def _execute(plan: DQMEPlan) -> DQMEResult:
             count,
             encoded,
         )
-    from .graph import capture_interval
-
     reduce_max = None
     if plan.adaptive_group is not None:
         from functools import partial
@@ -1227,7 +1217,9 @@ def _execute(plan: DQMEPlan) -> DQMEResult:
     states, defect, snapshots = propagate(
         plan.problem,
         capture=capture_interval if plan.cuda_graph else None,
+        parity=uses_parity(plan),
         local_kernel=plan.local_kernel,
+        prepared=prepared,
         reduce_max=reduce_max,
         rk_steps=steps,
     )

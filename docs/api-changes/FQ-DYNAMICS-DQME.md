@@ -262,6 +262,138 @@ whether the current rank owns blocks. `selection_reason` is
 `"limited_shard_width"` when the planner narrows the group. Tier searches
 record the width of each trial in `result.convergence.history[i].active_ranks`.
 
+### Automatic placement of two-level fermionic systems
+
+Fixed-tier fermionic and mixed reservoirs support collective planning with
+CUDA Graphs on NCCL. All ranks must supply the same model and options.
+
+```python
+with fq.distributed(device="cuda", backend="nccl"):
+    plan = fq.plan(
+        system,
+        solver=fq.dynamics.DQME(max_tier=6, cuda_graph=True),
+        initial_state={dot: 0},
+        times=times,
+        options=fq.ExecutionOptions(method="auto"),
+    )
+    info = plan.to_dict()
+    result = fq.run(plan)
+```
+
+For single-node inference without an explicit memory limit, the planner
+checks that all ranks can use the two-level Triton projection. It requires
+more work to amortize eager communication or a two-rank split than a wider
+graph replay. This heuristic targets repeated execution and does not time
+the user's model. A replicated plan runs the full trajectory on every rank.
+Use an ordinary single-device run to avoid allocating the other devices.
+
+For four or more workers, the planner can place the first boundary at a
+complete zero-occupation prefix. This reserves room for the vacuum rank's
+remote inputs and leaves at least 70% of its equal share of owned rows.
+The policy targets peak load and can increase aggregate transfer volume.
+
+For parity-preserving multi-orbital systems of dimension 4, 8 or 16
+with only fermionic reservoirs, automatic CUDA graph execution on four
+to eight workers can instead align all cuts to complete occupation
+prefixes. The planner groups rows by the first eight binary occupations.
+It scores the maximum estimated local work and mean received rows,
+counting each remote row once per receiving rank. A rank can own 65%
+to 115% of the average number of rows. If no such partition exists,
+the planner uses equal row counts. This heuristic can trade a larger
+local state for lower peak communication or less work on the busiest rank.
+
+Explicit sharding retains equal-sized partitions (up to one row).
+
+Inspect `distribution_estimate` for `minimum_work_blocks`,
+`two_level_projection` and `cuda_graph`. Automatic shards also report
+`peak_send_bytes_per_stage`, `peak_receive_bytes_per_stage`,
+`peak_rows_with_halo` and `peak_local_links`. These are separate maxima
+over ranks after partitioning, so they need not occur on the same rank.
+
+### Parity-preserving hierarchy evolution
+
+Fixed-tier direct RK4 can store half of each auxiliary matrix for
+fermionic and mixed reservoirs. In a binary occupation basis, group basis
+vectors by the parity of their number of occupied sites. An auxiliary
+block with even fermion occupation connects states of equal parity.
+An odd block connects opposite sectors. This also applies to RK stages
+and rows exchanged between ranks. Coherences within a sector, including
+the hopping coherence between `|01>` and `|10>`, are retained exactly.
+
+The planner checks for exact structural zeros in power-of-two dimensions.
+The initial density, Hamiltonian and bosonic operators must preserve parity.
+Each fermionic coupling must flip it. All ranks must qualify for sharded
+execution. Gradients, drives, collapse operators, explicit memory limits,
+continuation from a checkpoint, adaptive searches, full history and
+unsupported layouts retain dense evolution.
+
+For a double dot, the two registers label sites. For the Anderson impurity,
+they label the two spin orbitals of one site. The illustrative exponential
+coefficients below are independent inputs for each orbital.
+
+```python
+import flagquantum as fq
+
+d = fq.dynamics
+f = fq.fermion
+a = fq.Register(1, name="a")
+b = fq.Register(1, name="b")
+na, nb = f.number(a), f.number(b)
+hopping = f.create(a) * f.annihilate(b) + f.create(b) * f.annihilate(a)
+double_dot = 0.25 * na - 0.1 * nb + 0.18 * hopping
+anderson = -0.4 * (na + nb) + 0.8 * na * nb
+
+
+def lead(site, frequency):
+    bath = d.FermionicBath(
+        eta_plus=[0.13 + 0.1 * frequency],
+        eta_minus=[0.13 - 0.1 * frequency],
+        gamma_plus=[0.8 - 1j * frequency],
+        gamma_minus=[0.8 + 1j * frequency],
+    )
+    return d.Interaction(operator=f.annihilate(site), bath=bath)
+
+
+for h in (double_dot, anderson):
+    system = d.OpenQuantumSystem(
+        registers=[a, b],
+        hamiltonian=h,
+        interactions=[lead(a, 0.3), lead(b, -0.3)],
+    )
+    plan = fq.plan(
+        system,
+        solver=d.DQME(max_tier=3),
+        initial_state={a: 1, b: 0},
+        times=[0.0, 0.01, 0.02, 0.03],
+    )
+    print(plan.to_dict()["state_encoding"], plan.state_bytes)
+    print(fq.run(plan).density_matrices[-1])
+```
+
+Automatic placement accounts for the lower work per block when deciding
+whether to shard. Explicit sharding still uses the entire process group.
+
+The default final checkpoint is expanded back to the public tier order.
+Physical density matrices, expectation values and checkpoint shapes are
+unchanged. Use `store_hierarchy="none"` to avoid retaining a final checkpoint
+when only the physical trajectory is needed. Sharded plans still only
+return the physical trajectory.
+
+For fermionic plans, `plan.to_dict()["state_encoding"]` reports
+`"fermion_parity"` or `"dense"`. The `state_bytes` field counts one working
+state, local to the rank for distributed execution. It excludes operator
+tables, RK temporaries and expanded checkpoints. On sharded plans,
+`halo_bytes` counts the received input buffer in the selected encoding,
+`halo_block_bytes` counts one exchanged block and `halo_encoding`
+identifies the payload layout.
+
+For sharded parity evolution with Triton CSR and physical dimension 4, 8
+or 16, the solver starts local coupling products while the halo is in
+flight. It then computes remote products only for rows referenced by
+each coupling. The sender lists, payload size and CSR edge order stay
+unchanged. Up to four coupling pairs are prepared together, so temporary
+storage can increase when most sources are local.
+
 ## Fermionic reservoirs in the direct hierarchy
 
 Extend the DQME proposal with one Core record,
@@ -294,4 +426,135 @@ auxiliary blocks. It supports single-device evolution, steady states,
 parameter sweeps and differentiation. Any additional Markovian collapse
 operators must be parity even. The caller is responsible for operator
 parity. Fermionic hierarchies currently exclude correlation insertions,
-circuit execution, hierarchy compression and distributed sharding.
+circuit execution and hierarchy compression.
+
+## Physical fermionic reservoirs
+
+Add `fq.dynamics.LorentzianBath(coupling=..., bandwidth=..., temperature=...,
+chemical_potential=..., center=...)` for a fermionic lead. The bandwidth is
+the half width at half maximum, the coupling is the peak spectral density,
+and the center defaults to the chemical potential. Use units with hbar and
+kB equal to one. Pass the lead directly to a tolerance-controlled DQME solve
+for automatic Padé order selection or call `bath.decompose("pade", order=4)`
+or `bath.decompose("matsubara", order=8)` for explicit pole control.
+Each thermal order adds a particle and a hole mode to the resonance pair.
+For a supplied hybridization grid, `SampledFermionicSpectrum` fits the two
+thermal spectra with AAA, or fits their Fourier integrals jointly with Prony.
+
+The [finite-temperature example](../../examples/simulation/dqme_fermionic_lead.py)
+uses a Lorentzian hybridization
+`J(w) = coupling * bandwidth**2 / ((w - center)**2 + bandwidth**2)`.
+The plus correlation integrates `J(w) f(w) exp(+i w t)` with measure
+`dw/(2 pi)`. The minus correlation integrates `J(w) (1-f(w)) exp(-i w t)`
+with the same measure. Here `f(w)` is the Fermi function at positive
+temperature. The analytic pole conventions follow the
+[fermionic environment formulas](https://qutip.readthedocs.io/en/qutip-5.4.x/guide/environments/fermionic.html).
+Fixed analytic expansions retain parameter gradients.
+
+For sampled data, provide the hybridization before thermal weighting.
+Use a strictly increasing grid in energy units and choose a fit explicitly.
+
+```python
+w = torch.linspace(-80, 80, 1601, dtype=torch.float64)
+source = fq.dynamics.SampledFermionicSpectrum(
+    frequencies=w,
+    values=0.3 * 0.8**2 / ((w + 0.1)**2 + 0.8**2),
+    temperature=0.4,
+    chemical_potential=0.2,
+)
+bath = source.decompose("aaa", tolerance=1e-5)
+```
+
+AAA checks both channels on the input grid. For a time-domain fit, use
+`source.decompose("prony", times=grid, n_modes=5)` with uniformly spaced
+nonnegative times. Here `n_modes` counts pole pairs. Refine the energy grid,
+integration window and fit independently of the hierarchy cutoff. Sampled
+fits require detached data. Neither decomposition provides a bound on the
+final trajectory error.
+
+For direct RK4 inference on CUDA, large eligible hierarchies reuse the
+Triton CSR coupling kernel. Inspect `plan.to_dict()["coupling_kernel"]`.
+Gradient runs retain the differentiable Torch accumulation path.
+
+## Distributed fermionic and mixed hierarchies
+
+Extend the existing static RK4 `shard_hierarchy=True` contract to paired
+fermionic and mixed baths. A rank owns an interval of occupation prefixes.
+Its halo contains only distinct remote sources needed by those rows. Signs
+use the global fermionic order, independent of the partition. The existing
+automatic placement policy can also select a distributed candidate. As for
+bosonic shards, the result exposes physical trajectories on every rank and
+does not retain full hierarchy checkpoints.
+
+Run the [mixed-reservoir example](../../examples/simulation/dqme_fermionic_parallel.py)
+with `torchrun --standalone --nproc-per-node=4 -m examples.simulation.dqme_fermionic_parallel`.
+Add `--cuda` to select NCCL. Each process compares the reduced density and
+the derivative of the final occupation with a local reference. For explicit
+placement, the following call uses every rank in the scope.
+
+```python
+with fq.distributed(device="cuda", backend="nccl") as ctx:
+    result = fq.run(
+        system,
+        solver=fq.dynamics.DQME(max_tier=5, shard_hierarchy=True),
+        options=fq.ExecutionOptions(device=str(ctx.device)),
+        initial_state={dot: 0},
+        times=times,
+        outputs=fq.expectation(fq.fermion.number(dot)),
+    )
+```
+
+For automatic placement, omit `shard_hierarchy=True` and set
+`method="auto"` in `ExecutionOptions`. Small hierarchies can run locally.
+Use `result.plan.to_dict()["distributed"]` to inspect the selected path.
+The explicit path requires at least one block per rank. For pure fermionic
+systems increasing the tier beyond the number of binary modes cannot add
+more blocks.
+
+### Reusing fixed RK4 plans
+
+Keep the plan alive to reuse the prepared generator across inference runs.
+For NCCL, create and execute the plan inside the same distributed scope.
+
+```python
+with fq.distributed(device="cuda", backend="nccl") as ctx:
+    plan = fq.plan(
+        system,
+        solver=fq.dynamics.DQME(max_tier=5, shard_hierarchy=True, cuda_graph=True),
+        initial_state={dot: 0},
+        times=times,
+        outputs=fq.expectation(fq.fermion.number(dot)),
+        options=fq.ExecutionOptions(device=str(ctx.device)),
+    )
+    first = fq.run(plan)
+    second = fq.run(plan)
+    torch.testing.assert_close(first.expectation(), second.expectation())
+```
+
+Each call starts from the specified initial state and returns a fresh
+trajectory. Fixed static inference plans retain one prepared generator
+and, if requested, a captured interval. Keep the same thread and CUDA
+stream for reuse. Ranks agree on graph reuse before entering collectives.
+A miss on any rank triggers a fresh warmup and capture on all ranks.
+The warmup computes the first requested interval. Its result is consumed
+once and only the graph is retained for replay. Consequently, for fixed
+RK4 the first execution and graph reuse both exchange eight times per
+output interval. `warmup_exchanges` is included in `exchanges` and
+`exchanges_on_graph_reuse` counts the entire next solve.
+
+Sharded parity evolution with Triton CSR and CUDA graphs fuses each
+stage update with the required running sum. Each derivative still uses
+a fresh exchange. The stage coefficients, substep count and precision
+are unchanged. Fused arithmetic can change floating-point rounding.
+
+Prepared numerical resources can stay resident while the plan is retained,
+including through a result that references it. Distributed CUDA graphs are
+released before their communication groups are destroyed. You can retain
+the result and read its tensors after leaving `fq.distributed`. Execute
+a sharded plan only in the scope that created it.
+
+Rebuild the plan after changing model
+parameters. Training, explicit memory limits, drives, compression, adaptive
+search and tensors without version counters bypass the numerical cache.
+Separate plans can share the CPU partition while a matching plan exists,
+even when amplitudes differ. They do not share weighted operators.

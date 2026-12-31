@@ -10,7 +10,8 @@ from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Protocol
+from weakref import WeakValueDictionary
 
 import torch
 import torch.distributed as dist
@@ -472,6 +473,35 @@ def _context_matches_active_scope(
     return active
 
 
+class _CollectiveCache(Protocol):
+    def release_collectives(self) -> None: ...
+
+
+# Never extend a plan's lifetime. A retained result may outlive its transport,
+# but a graph containing NCCL calls must be dropped before communicator teardown.
+_COLLECTIVE_CACHES: ContextVar[WeakValueDictionary[int, _CollectiveCache] | None] = (
+    ContextVar("collective_caches", default=None)
+)
+
+
+def _track_collective_cache(cache: _CollectiveCache) -> None:
+    caches = _COLLECTIVE_CACHES.get()
+    if caches is not None:
+        caches[id(cache)] = cache
+
+
+@contextmanager
+def _collective_cache_lifetime() -> Iterator[None]:
+    caches: WeakValueDictionary[int, _CollectiveCache] = WeakValueDictionary()
+    token = _COLLECTIVE_CACHES.set(caches)
+    try:
+        yield
+    finally:
+        _COLLECTIVE_CACHES.reset(token)
+        for cache in list(caches.values()):
+            cache.release_collectives()
+
+
 # A child transport must survive the forward call for autograd and must
 # be destroyed before its parent. Reuse it across solves in this scope.
 _PREFIX_GROUPS: ContextVar[dict[int, Any] | None] = ContextVar(
@@ -725,7 +755,7 @@ def distributed(
         )
         token = _bind_active_distributed_context(context)
         try:
-            with _prefix_group_lifetime():
+            with _prefix_group_lifetime(), _collective_cache_lifetime():
                 yield context
         except BaseException:
             _reset_active_distributed_context(token)

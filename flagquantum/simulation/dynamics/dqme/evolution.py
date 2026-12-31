@@ -13,8 +13,9 @@ from ..integrators import advance_interval
 from ..integrators.adaptive import RK4Interval, adaptive_interval
 from ..problem import _error, _solve_max_iterations
 from .generator import Generator, Operator, SearchWorkspace
-from .graded import block_count
+from .graded import block_count, edge_count
 from .packing import HermitianPacking
+from .parity import ParityAction, ParityLayout, pack_operator, unpack_blocks
 
 
 @dataclass(frozen=True)
@@ -42,7 +43,7 @@ class Problem:
 
     def generator(self, *, local_kernel: str | None = None) -> Generator:
         domain = None
-        if local_kernel is not None:
+        if local_kernel is not None and not self.fermionic:
             from .shard import direct_domain
 
             if self.workspace:
@@ -63,7 +64,11 @@ class Problem:
             self.workspace,
             self.fermionic,
         )
-        if domain is not None:
+        if self.fermionic and local_kernel == "triton_csr":
+            generator.graded = [
+                x.fuse(self.auxiliary_count, self.initial) for x in generator.graded
+            ]
+        if domain is not None or (self.fermionic and local_kernel == "triton_csr"):
             generator.prepare_local(
                 self.initial,
                 workspace=self.workspace,
@@ -78,6 +83,11 @@ class Problem:
             if self.fermionic
             else 0
         )
+
+    @property
+    def edge_count(self) -> int:
+        f = self.fermion_modes
+        return edge_count(sum(self.mode_counts) - f, f, self.max_tier)
 
     @property
     def auxiliary_count(self) -> int:
@@ -99,13 +109,28 @@ def initial_blocks(problem: Problem) -> torch.Tensor:
 
 
 Step = Callable[[torch.Tensor, torch.Tensor], torch.Tensor]
-Capture = Callable[[Step, torch.Tensor, torch.Tensor], Step]
+Capture = Callable[[Step, torch.Tensor, torch.Tensor], tuple[Step, torch.Tensor]]
+
+
+@dataclass
+class PreparedRK4:
+    """Reusable numerical data only. The state and trajectory are fresh per call."""
+
+    generator: Generator | ParityAction | None = None
+    indices: torch.Tensor | None = None
+    replay: Step | None = None
+
+    def release_collectives(self) -> None:
+        """Release captured exchanges without invalidating numerical results."""
+        self.replay = None
 
 
 def propagate(
     problem: Problem,
     *,
     capture: Capture | None = None,
+    parity: bool = False,
+    prepared: PreparedRK4 | None = None,
     local_kernel: str | None = None,
     reduce_max: Callable[[torch.Tensor], torch.Tensor] | None = None,
     rk_steps: list[RK4Interval] | None = None,
@@ -114,6 +139,8 @@ def propagate(
     physical, defect, snapshots, finite = propagate_tensors(
         problem,
         capture=capture,
+        parity=parity,
+        prepared=prepared,
         rk_steps=rk_steps,
         local_kernel=local_kernel,
         reduce_max=reduce_max,
@@ -135,13 +162,19 @@ def propagate_tensors(
     problem: Problem,
     *,
     capture: Capture | None = None,
+    parity: bool = False,
+    prepared: PreparedRK4 | None = None,
     local_kernel: str | None = None,
     reduce_max: Callable[[torch.Tensor], torch.Tensor] | None = None,
     rk_steps: list[RK4Interval] | None = None,
 ) -> tuple[torch.Tensor, float, tuple[torch.Tensor, ...], torch.Tensor]:
     """Keep finite checks on device until the mapped parameter chunk is complete."""
     rho = problem.initial
-    blocks = initial_blocks(problem)
+    if parity:
+        blocks = rho.new_zeros(problem.auxiliary_count, rho.numel() // 2)
+        blocks[0] = pack_operator(rho)
+    else:
+        blocks = initial_blocks(problem)
     generator: Callable[[torch.Tensor], torch.Tensor]
     if not problem.couplings:
         from ..lindblad.generator import Liouvillian
@@ -151,7 +184,15 @@ def propagate_tensors(
         ).derivative
         state = blocks[0]
     else:
-        generator = problem.generator(local_kernel=local_kernel)
+        if prepared is not None and prepared.generator is not None:
+            generator = prepared.generator
+        else:
+            raw = problem.generator(local_kernel=local_kernel)
+            gen = ParityAction(raw, ParityLayout.tiers(problem)) if parity else raw
+            del raw
+            if prepared is not None:
+                prepared.generator = gen
+            generator = gen
         state = blocks
     packing = None
     if problem.compression:
@@ -165,10 +206,11 @@ def propagate_tensors(
         generator = packed_derivative
     keep_all = problem.store_hierarchy == "all" and bool(problem.couplings)
     snapshots = [state] if keep_all else []
-    trajectory = [rho]
+    trajectory = [blocks[0].clone() if parity else rho]
     del blocks
     defect = 0.0
     intervals = problem.times.diff()
+    warm = None
     replay = None
     if capture is not None and intervals.numel():
 
@@ -184,7 +226,11 @@ def propagate_tensors(
                 ),
             )[0]
 
-        replay = capture(step, state, intervals[0])
+        replay = prepared.replay if prepared is not None else None
+        if replay is None:
+            replay, warm = capture(step, state, intervals[0])
+            if prepared is not None:
+                prepared.replay = replay
     adaptive_rhs = (
         stage_derivative(generator, problem.drives)
         if problem.rk_tolerance is not None
@@ -209,6 +255,8 @@ def propagate_tensors(
             if rk_steps is not None:
                 rk_steps.append(stats)
             residual = 0.0
+        elif warm is not None:
+            state, warm, residual = warm, None, 0.0
         elif replay is not None:
             state, residual = replay(state, duration), 0.0
         elif problem.drives:
@@ -241,9 +289,15 @@ def propagate_tensors(
         else:
             trajectory.append(state[0].clone() if problem.couplings else state)
     physical = torch.stack(trajectory)
+    if parity:
+        physical = unpack_blocks(physical)
     finite = torch.isfinite(physical).all() & torch.isfinite(state).all()
     if problem.couplings and problem.store_hierarchy == "final":
-        snapshots.append(state)
+        if parity:
+            assert isinstance(generator, ParityAction)
+            snapshots.append(generator.layout.unpack(state))
+        else:
+            snapshots.append(state)
     return physical, defect, tuple(snapshots), finite
 
 
