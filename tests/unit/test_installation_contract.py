@@ -1,4 +1,5 @@
 import contextlib
+import json
 import os
 import platform
 import re
@@ -266,27 +267,39 @@ def test_release_validation_lanes_are_parallel_and_dependency_complete() -> None
     lanes = matrix["include"]
 
     tiers = (
-        ("pr-default", "dev", ""),
-        ("pr-runtime", "dev", "--plan-shard"),
-        ("pr-distributed", "dev,jax", ""),
+        ("pr-default", ""),
+        ("pr-runtime", "--plan-shard"),
+        ("pr-distributed", ""),
     )
     buckets = [0, 1, 2, 3, 6, 7]
     assert lanes == [
         {
             "tier": tier,
-            "extras": extras,
             "plan-shard": plan_shard,
             "shard": shard,
             "hosted-bucket": buckets[shard],
         }
-        for tier, extras, plan_shard in tiers
+        for tier, plan_shard in tiers
         for shard in range(6)
     ]
+    assert workflow["env"]["RELEASE_VALIDATION_PROFILE"] == "coverage"
     assert validate["strategy"]["fail-fast"] is False
     assert validate["timeout-minutes"] >= 45
     assert (
         validate["concurrency"]["group"] == "flagquantum-gh-${{ matrix.hosted-bucket }}"
     )
+
+    install = next(
+        step
+        for step in validate["steps"]
+        if step.get("name") == "Install release candidate dependencies"
+    )
+    assert "docker/ci/profiles.json" in install["run"]
+    assert 'os.environ["RELEASE_VALIDATION_PROFILE"]' in install["run"]
+    profile = json.loads(
+        (ROOT / "docker" / "ci" / "profiles.json").read_text(encoding="utf-8")
+    )["coverage"]
+    assert {"dev", "jax", "cirq", "braket", "pennylane"} <= set(profile)
 
     commands = "\n".join(_run_commands(validate))
     assert "-e tools/validation" in commands
