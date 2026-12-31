@@ -17,7 +17,7 @@ jobs:
   validate:
     runs-on: ubuntu-latest
     concurrency:
-      group: flagquantum-gh-4
+      group: flagquantum-gh-${{ matrix.hosted-bucket }}
       queue: max
     timeout-minutes: 45
     permissions:
@@ -26,12 +26,24 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - tier: pr-default
-            extras: dev
-          - tier: pr-runtime
-            extras: dev
-          - tier: pr-distributed
-            extras: dev,jax
+          - {tier: pr-default, extras: dev, plan-shard: "", shard: 0, hosted-bucket: 0}
+          - {tier: pr-default, extras: dev, plan-shard: "", shard: 1, hosted-bucket: 1}
+          - {tier: pr-default, extras: dev, plan-shard: "", shard: 2, hosted-bucket: 2}
+          - {tier: pr-default, extras: dev, plan-shard: "", shard: 3, hosted-bucket: 3}
+          - {tier: pr-default, extras: dev, plan-shard: "", shard: 4, hosted-bucket: 6}
+          - {tier: pr-default, extras: dev, plan-shard: "", shard: 5, hosted-bucket: 7}
+          - {tier: pr-runtime, extras: dev, plan-shard: --plan-shard, shard: 0, hosted-bucket: 0}
+          - {tier: pr-runtime, extras: dev, plan-shard: --plan-shard, shard: 1, hosted-bucket: 1}
+          - {tier: pr-runtime, extras: dev, plan-shard: --plan-shard, shard: 2, hosted-bucket: 2}
+          - {tier: pr-runtime, extras: dev, plan-shard: --plan-shard, shard: 3, hosted-bucket: 3}
+          - {tier: pr-runtime, extras: dev, plan-shard: --plan-shard, shard: 4, hosted-bucket: 6}
+          - {tier: pr-runtime, extras: dev, plan-shard: --plan-shard, shard: 5, hosted-bucket: 7}
+          - {tier: pr-distributed, extras: "dev,jax", plan-shard: "", shard: 0, hosted-bucket: 0}
+          - {tier: pr-distributed, extras: "dev,jax", plan-shard: "", shard: 1, hosted-bucket: 1}
+          - {tier: pr-distributed, extras: "dev,jax", plan-shard: "", shard: 2, hosted-bucket: 2}
+          - {tier: pr-distributed, extras: "dev,jax", plan-shard: "", shard: 3, hosted-bucket: 3}
+          - {tier: pr-distributed, extras: "dev,jax", plan-shard: "", shard: 4, hosted-bucket: 6}
+          - {tier: pr-distributed, extras: "dev,jax", plan-shard: "", shard: 5, hosted-bucket: 7}
 
     steps:
       - uses: actions/checkout@v7
@@ -48,13 +60,16 @@ jobs:
             -e ".[${{ matrix.extras }}]" \
             -e tools/validation \
             -e benchmarks
-      - name: Run ${{ matrix.tier }} release validation
+      - name: Run ${{ matrix.tier }} release validation shard
         env:
           OMP_NUM_THREADS: "1"
           MKL_NUM_THREADS: "1"
           OPENBLAS_NUM_THREADS: "1"
           PYTEST_ADDOPTS: -n 4 --dist=worksteal
-        run: python tools/ci/ci_tier.py "${{ matrix.tier }}"
+        run: >-
+          python tools/ci/ci_tier.py "${{ matrix.tier }}"
+          --shard-count 6 --shard-index ${{ matrix.shard }}
+          ${{ matrix.plan-shard }}
 
   build-sdist:
     needs: validate
