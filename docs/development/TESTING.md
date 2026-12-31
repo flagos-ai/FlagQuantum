@@ -79,7 +79,7 @@ for `artifacts/benchmarks/scalability/`.
 | Situation | Command | What It Proves | What It Does Not Prove |
 | --- | --- | --- | --- |
 | Daily development or any issue baseline | `python tools/ci/ci_tier.py pr-default` | Fast smoke/unit health for imports, minimal circuits, autograd, pure planner/audit helpers. | Runtime integration, distributed behavior, performance, or release readiness. |
-| Local API/runtime/planner/compiler changes | `python tools/ci/ci_tier.py pr-runtime` | Seeded `integration and not slow` coverage for local runtime/API behavior. | Multi-process transport, GPU execution, or scalability claims. |
+| Local API/runtime/planner/compiler changes | `python tools/ci/ci_tier.py pr-runtime` | Seeded `integration` coverage for local runtime/API behavior without reference-only or Graphviz environments. | FTQC reference comparisons, Graphviz rendering, multi-process transport, GPU execution, or scalability claims. |
 | Distributed planner/audit/benchmark contract changes | `python tools/ci/ci_tier.py pr-distributed` | CPU distributed semantics, fail-closed gates, benchmark JSON contracts, release-gate validation. | Real multi-GPU or multi-node capacity expansion. |
 | Real multi-GPU or accelerator testing | `python tools/ci/ci_tier.py gpu-scheduled` | Accelerator-backed tests selected by `distributed_accel and gpu`, plus the device-bound Triton kernels selected by `triton and gpu`. | Multi-node transport or release scalability by itself. |
 | Multi-node transport testing | `python tools/ci/ci_tier.py multinode-scheduled` | Three workloads (statevector, MPS, tensor network), each partitioned across two nodes on one revision, driven by `tools/validation/multinode_launch_plan.py`. | Release claims unless produced payloads also pass release validation. |
@@ -153,7 +153,7 @@ Use `-rs` to check which cases skipped for missing artifacts or hardware.
 
 ```bash
 python -m pytest -m "smoke or unit" -q
-python -m pytest -m "integration and not slow and not graphviz_render" -q
+python -m pytest -m "integration and not ftqc_reference and not slow and not graphviz_render" -q
 python -m pytest -m "ftqc_reference and not graphviz_render" -q
 python -m pytest -m "distributed_cpu" -q
 python -m pytest -m "distributed_cpu or release_gate or benchmark_contract" -q
@@ -365,7 +365,7 @@ single-process API boundaries.
 ```bash
 python tools/ci/ci_tier.py pr-runtime
 # direct:
-python -m pytest -m "integration and not slow" -q
+python -m pytest -m "integration and not ftqc_reference and not slow and not graphviz_render" -q
 ```
 
 This tier is seeded by `tests/test_native_circuit.py` and
