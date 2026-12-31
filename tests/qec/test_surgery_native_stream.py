@@ -257,3 +257,32 @@ def test_packed_stream_word_boundaries(widths):
     )
     result = np.frombuffer(ext.advance_stream(stream)[-1], np.uint8)
     np.testing.assert_array_equal(result.reshape(3, n), bits)
+
+
+@pytest.mark.parametrize("change", ["labels", "weights", "boundary", "order"])
+def test_translated_windows_match_uncached_positions(change: str) -> None:
+    # Each committed pair of rounds has two equal-cost routes to the boundary.
+    # A later position can change both the optimum and the labels on a tied path.
+    edges = []
+    count = 20
+    for start in range(0, count, 4):
+        local = [(0, 1, 1, ()), (0, 2, 1, ()), (1, 4, 1, (0,)), (2, 4, 1, (69,))]
+        if start == 12:
+            if change == "labels":
+                local[2] = (1, 4, 1, (67,))
+            elif change == "weights":
+                local[0] = (0, 1, 3, ())
+            elif change == "boundary":
+                local[0] = (0, 4, 1, (30,))
+            else:
+                local[:2] = reversed(local[:2])
+        for a, b, weight, labels in local:
+            edges.append((start + a, count if b == 4 else start + b, weight, labels))
+
+    def decode(budget: int) -> bytes:
+        graph = ext.create_graph(count, 70, tuple(edges), budget)
+        state = ext.create_stream(graph, 1, 3, 2, -1)
+        ext.push_packet(state, bytes([0x11, 0x11, 0x01]), (2,) * 10, False)
+        return ext.advance_stream(state)[-1]
+
+    assert decode(40) == decode(0)
