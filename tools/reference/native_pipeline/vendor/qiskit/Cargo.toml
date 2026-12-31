@@ -19,7 +19,7 @@ bytemuck = { version = "1.25", features = ["extern_crate_alloc", "impl_core_erro
 bitfield-struct = "0.13.0"
 indexmap.version = "2.10.0"
 hashbrown.version = "0.17.1"
-num-bigint = "0.4"
+num-bigint = "0.5"
 num-complex = { version = "0.4", features = ["bytemuck"] }
 nalgebra = "0.35"
 faer = "0.24"
@@ -48,7 +48,7 @@ uuid = { version = "1.23", features = [
 anyhow = "1.0"
 binrw = "0.15"
 cbindgen = "0.29.4"
-mimalloc = "0.1.52"
+mimalloc = "3.7.3"
 npyz = { version = "0.9.1", features = ["complex"] }
 tempfile = "3.0"
 

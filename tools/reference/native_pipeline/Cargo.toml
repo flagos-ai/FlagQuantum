@@ -17,7 +17,7 @@ wheel-mimalloc = ["dep:mimalloc"]
 anyhow = "1"
 hashbrown = "0.17.1"
 indexmap = "2"
-mimalloc = { version = "=0.1.52", features = ["local_dynamic_tls"], optional = true }
+mimalloc = { version = "=3.7.3", features = ["local_dynamic_tls"], optional = true }
 ndarray = "0.17"
 num-complex = "0.4"
 pyo3 = { version = "0.29", features = ["abi3-py310", "extension-module", "num-complex"] }
