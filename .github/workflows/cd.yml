@@ -44,8 +44,16 @@ jobs:
         run: |
           python -m pip install --upgrade pip setuptools wheel
           python -m pip install "torch>=2.13,<2.14" --index-url https://download.pytorch.org/whl/cpu
-          python -m pip install --no-build-isolation -e ".[${{ matrix.extras }}]"
+          python -m pip install --no-build-isolation \
+            -e ".[${{ matrix.extras }}]" \
+            -e tools/validation \
+            -e benchmarks
       - name: Run ${{ matrix.tier }} release validation
+        env:
+          OMP_NUM_THREADS: "1"
+          MKL_NUM_THREADS: "1"
+          OPENBLAS_NUM_THREADS: "1"
+          PYTEST_ADDOPTS: -n 4 --dist=worksteal
         run: python tools/ci/ci_tier.py "${{ matrix.tier }}"
 
   build-sdist:
