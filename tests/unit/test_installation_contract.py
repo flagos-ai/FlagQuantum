@@ -262,15 +262,32 @@ def test_pull_request_ci_builds_native_release_wheels() -> None:
 def test_release_validation_lanes_are_parallel_and_dependency_complete() -> None:
     workflow = _workflow(".github/workflows/cd.yml")
     validate = workflow["jobs"]["validate"]
-    lanes = validate["strategy"]["matrix"]["include"]
+    matrix = validate["strategy"]["matrix"]
+    lanes = matrix["include"]
 
+    tiers = (
+        ("pr-default", "dev", ""),
+        ("pr-runtime", "dev", "--plan-shard"),
+        ("pr-distributed", "dev,jax", ""),
+    )
+    buckets = [0, 1, 2, 3, 6, 7]
     assert lanes == [
-        {"tier": "pr-default", "extras": "dev"},
-        {"tier": "pr-runtime", "extras": "dev"},
-        {"tier": "pr-distributed", "extras": "dev,jax"},
+        {
+            "tier": tier,
+            "extras": extras,
+            "plan-shard": plan_shard,
+            "shard": shard,
+            "hosted-bucket": buckets[shard],
+        }
+        for tier, extras, plan_shard in tiers
+        for shard in range(6)
     ]
     assert validate["strategy"]["fail-fast"] is False
     assert validate["timeout-minutes"] >= 45
+    assert (
+        validate["concurrency"]["group"]
+        == "flagquantum-gh-${{ matrix.hosted-bucket }}"
+    )
 
     commands = "\n".join(_run_commands(validate))
     assert "-e tools/validation" in commands
@@ -278,12 +295,15 @@ def test_release_validation_lanes_are_parallel_and_dependency_complete() -> None
     validation = next(
         step
         for step in validate["steps"]
-        if step.get("name") == "Run ${{ matrix.tier }} release validation"
+        if step.get("name") == "Run ${{ matrix.tier }} release validation shard"
     )
     assert validation["env"]["PYTEST_ADDOPTS"] == "-n 4 --dist=worksteal"
     assert validation["env"]["OMP_NUM_THREADS"] == "1"
     assert validation["env"]["MKL_NUM_THREADS"] == "1"
     assert validation["env"]["OPENBLAS_NUM_THREADS"] == "1"
+    assert "--shard-count 6" in validation["run"]
+    assert "--shard-index ${{ matrix.shard }}" in validation["run"]
+    assert "${{ matrix.plan-shard }}" in validation["run"]
 
     for job_name in ("validate", "build-sdist", "build-wheels", "publish"):
         checkout = next(
