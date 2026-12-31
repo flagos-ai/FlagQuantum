@@ -476,6 +476,7 @@ struct WindowGraph {
     std::vector<std::vector<Edge>> rows;
     std::vector<size_t> reach;
     std::list<std::shared_ptr<Window>> windows;
+    std::array<Key, 2> terminal{};
     std::mutex mutex;
 
     WindowGraph(size_t n, size_t m, size_t limit, std::vector<Edge> edges)
@@ -509,8 +510,11 @@ struct WindowGraph {
 
     void retain(const std::shared_ptr<Window>& w) {
         while (windows.size() >= window_limit || retained > budget - w->edges) {
-            retained -= windows.back()->edges;
-            windows.pop_back();
+            auto victim = std::prev(windows.end());
+            while (victim != windows.begin() &&
+                   ((*victim)->key == terminal[0] || (*victim)->key == terminal[1])) --victim;
+            retained -= (*victim)->edges;
+            windows.erase(victim);
         }
         windows.push_front(w);
         retained += w->edges;
@@ -803,8 +807,8 @@ struct Stream {
     }
 
     // Plan only from public round sizes. No detector data, shot buffers,
-    // corrections or stream positions are touched. Keep a prefix that can
-    // coexist in the LRU, including the final drain when it fits.
+    // corrections or stream positions are touched. For long schedules give
+    // the final two decisions priority within the existing edge and slot limits.
     std::pair<size_t, size_t> prewarm(const std::vector<size_t>& rounds) {
         if (start || !widths.empty()) throw std::invalid_argument("stream already started");
         if (packet_width(rounds) != graph->rows.size()) {
@@ -814,13 +818,15 @@ struct Stream {
         size_t left = 0, visible = 0, remaining = graph->budget;
         size_t found = 0, built = 0;
         std::deque<size_t> pending;
-        auto prepare = [&](size_t offset) {
-            if (!offset) return true;
-            if (found + built == window_limit) return false;
-            auto w = graph->get(left, left + offset, left + visible, found, built, remaining);
-            if (!w) return false;
-            remaining -= w->edges;
-            return true;
+        std::vector<Key> prefix;
+        std::array<Key, 2> tail{};
+        size_t positions = 0;
+        auto record = [&](size_t offset) {
+            if (!offset) return;
+            Key key(left, left + offset, left + visible);
+            if (prefix.size() < window_limit) prefix.push_back(key);
+            tail = {tail[1], key};
+            ++positions;
         };
         for (auto width : rounds) {
             visible += width;
@@ -828,13 +834,31 @@ struct Stream {
             while (pending.size() >= window) {
                 auto offset = ready(pending, left, visible);
                 if (offset == SIZE_MAX) break;
-                if (!prepare(offset)) return {found, built};
+                record(offset);
                 left += offset;
                 visible -= offset;
                 pending.erase(pending.begin(), pending.begin() + commit);
             }
         }
-        prepare(visible);
+        record(visible);
+        auto prepare = [&](const Key& key) {
+            auto [begin, stop, end] = key;
+            auto w = graph->get(begin, stop, end, found, built, remaining);
+            if (!w) return false;
+            remaining -= w->edges;
+            return true;
+        };
+        graph->terminal = {};
+        if (positions > window_limit) {
+            for (size_t i = 0; i < tail.size(); ++i) {
+                if (prepare(tail[i])) graph->terminal[i] = tail[i];
+            }
+        }
+        for (const auto& key : prefix) {
+            if (found + built == window_limit) break;
+            if (key == graph->terminal[0] || key == graph->terminal[1]) continue;
+            if (!prepare(key)) break;
+        }
         return {found, built};
     }
 
@@ -1538,7 +1562,7 @@ PyObject* pair_paths(PyObject*, PyObject* args) {
 PyMethodDef methods[] = {
     {"pair_paths", pair_paths, METH_VARARGS, "Compute packed accelerator paths and ambiguity tags."},
     {"clear_corrections", clear_corrections, METH_O, "Discard syndrome cache entries between VM jobs."},
-    {"prewarm_stream", prewarm_stream, METH_VARARGS, "Compile a cacheable window prefix."},
+    {"prewarm_stream", prewarm_stream, METH_VARARGS, "Prepare window positions within the cache budget."},
     {"push_sparse", push_sparse, METH_VARARGS, "Push sorted shot and detector pairs."},
     {"component_stats", component_stats, METH_O, "Return solves, reuses, partially reused windows and direct pairs."},
     {"stream_stats", stream_stats, METH_O, "Return solved, reused and empty shot windows."},
