@@ -123,23 +123,32 @@ def _compile(
         peers.append(peer)
     # Place frequently exchanged coordinates in low positions so that
     # most partners remain in the same warp, block or device.
-    order = sorted(range(len(basis)), key=lambda i: -sum((p >> i) & 1 for p in peers))
+    counts = [0] * len(basis)
+    for mask in peers:
+        while mask:
+            bit = mask & -mask
+            counts[bit.bit_length() - 1] += 1
+            mask ^= bit
+    order = sorted(range(len(basis)), key=counts.__getitem__, reverse=True)
     if sparse:
-        # Assign early independent splits to ranks for better load balance.
-        # Only bits absent from every later partner mask are eligible.
-        used = 0
-        for mask in peers:
-            used |= mask
-        order = [i for i in order if used & (1 << i)] + [
-            i for i in reversed(order) if not used & (1 << i)
-        ]
+        # Earlier unused splits occupy the high bits that select ranks.
+        used_count = sum(count > 0 for count in counts)
+        order[used_count:] = reversed(order[used_count:])
+    remap = [0] * len(basis)
+    for new, old in enumerate(order):
+        remap[old] = 1 << new
 
-    def permute(x: int) -> int:
-        return sum(((x >> old) & 1) << new for new, old in enumerate(order))
+    def permute(mask: int) -> int:
+        result = 0
+        while mask:
+            bit = mask & -mask
+            result |= remap[bit.bit_length() - 1]
+            mask ^= bit
+        return result
 
     return (
         gates,
-        list(map(permute, splits)),
+        [remap[s.bit_length() - 1] if s else 0 for s in splits],
         list(map(permute, peers)),
         1 << len(basis),
     )
