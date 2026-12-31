@@ -285,8 +285,7 @@ def test_release_validation_lanes_are_parallel_and_dependency_complete() -> None
     assert validate["strategy"]["fail-fast"] is False
     assert validate["timeout-minutes"] >= 45
     assert (
-        validate["concurrency"]["group"]
-        == "flagquantum-gh-${{ matrix.hosted-bucket }}"
+        validate["concurrency"]["group"] == "flagquantum-gh-${{ matrix.hosted-bucket }}"
     )
 
     commands = "\n".join(_run_commands(validate))
