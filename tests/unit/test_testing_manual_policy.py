@@ -97,7 +97,7 @@ def test_testing_manual_lists_current_commands():
         "python tools/ci/ci_tier.py multinode-scheduled",
         "python tools/ci/ci_tier.py release",
         'python -m pytest -m "smoke or unit" -q',
-        'python -m pytest -m "integration and not slow" -q',
+        'python -m pytest -m "integration and not ftqc_reference and not slow and not graphviz_render" -q',
         'python -m pytest -m "distributed_cpu or release_gate or benchmark_contract" -q',
         'python -m pytest -m "distributed_accel and gpu" -q',
         'python -m pytest -m "distributed_multinode" -q',
