@@ -48,21 +48,31 @@ def _clifford(name: str, wires: tuple[int, ...]) -> Rule:
     return Rule(a, b, delta, factor, (0.0,) * 16, 0)
 
 
+def _local_phases(axis: str) -> tuple[int, ...]:
+    return tuple(
+        _multiply_paulis(
+            axis, 0, (_ALPHABET[i & 3] + _ALPHABET[i >> 2])[: len(axis)], 0
+        )[1]
+        for i in range(16)
+    )
+
+
+_ROTATION_PHASES = {axis: _local_phases(axis) for axis in set(_AXES.values())}
+
+
 def _rotation(axis: str, wires: tuple[int, ...], theta: float) -> Rule:
     # For anti-commuting P and Q the image is cos(theta) Q + i sin(theta) P Q.
     a, b = 2 * wires[0], 2 * wires[-1]
     generator = sum(
         _ALPHABET.index(c) << (2 * q) for c, q in zip(axis, wires, strict=True)
     )
-    factor, branch = [], []
-    for i in range(16):
-        local = (_ALPHABET[i & 3] + _ALPHABET[i >> 2])[: len(axis)]
-        _, phase = _multiply_paulis(axis, 0, local, 0)
-        factor.append(math.cos(theta) if phase & 1 else 1.0)
-        branch.append((-1 if phase == 1 else 1) * math.sin(theta) if phase & 1 else 0.0)
-    return Rule(
-        a, b, (0,) * 16, tuple(factor), tuple(branch), generator if any(branch) else 0
+    phases = _ROTATION_PHASES[axis]
+    cosine, sine = math.cos(theta), math.sin(theta)
+    factor = tuple(cosine if phase & 1 else 1.0 for phase in phases)
+    branch = tuple(
+        (-sine if phase == 1 else sine) if phase & 1 else 0.0 for phase in phases
     )
+    return Rule(a, b, (0,) * 16, factor, branch, generator if sine else 0)
 
 
 def rules(ir: CircuitIR) -> Iterator[Rule]:
