@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
@@ -374,6 +375,6 @@ def test_graphviz_wheel_is_pinned_in_the_shared_reference_environment() -> None:
     node = next(
         step
         for step in ftqc_reference["steps"]
-        if step.get("uses") == "actions/setup-node@v7"
+        if re.fullmatch(r"actions/setup-node@[0-9a-f]{40}", step.get("uses", ""))
     )
     assert node["with"] == {"node-version": "24"}
