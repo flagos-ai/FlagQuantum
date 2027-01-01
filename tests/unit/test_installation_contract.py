@@ -284,7 +284,14 @@ def test_release_validation_lanes_are_parallel_and_dependency_complete() -> None
     ]
     assert workflow["env"]["RELEASE_VALIDATION_PROFILE"] == "coverage"
     assert validate["strategy"]["fail-fast"] is False
-    assert validate["timeout-minutes"] >= 45
+    assert validate["timeout-minutes"] >= 75
+    browser = next(
+        step
+        for step in validate["steps"]
+        if "FLAGQUANTUM_CHROME=" in step.get("run", "")
+    )
+    assert browser["if"] == "matrix.tier == 'pr-runtime'"
+    assert "command -v google-chrome || command -v chromium" in browser["run"]
     assert (
         validate["concurrency"]["group"] == "flagquantum-gh-${{ matrix.hosted-bucket }}"
     )

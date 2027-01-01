@@ -932,7 +932,7 @@ def test_numerical_derivative_preserves_the_grad_enabled_forward(
     )
 
 
-def test_intermediate_svd_boundary_cannot_be_replaced_by_final_ideal_state() -> None:
+def test_seeded_sweep_reports_the_actual_training_splits() -> None:
     cell = _cell(
         n_qubits=8,
         depth=2,
@@ -945,11 +945,39 @@ def test_intermediate_svd_boundary_cannot_be_replaced_by_final_ideal_state() -> 
     actual = cell["actual_svd"]
     assert actual["source"] == "actual_training_forward_svd"
     assert actual["near_degenerate"] is True
-    assert any(
-        record["near_degenerate"] and record["discarded_weight"] > 1e-12
-        for record in actual["records"]
-    )
+    # A null-space tie and a significant truncation may occur at different
+    # splits. The Bell-pair case below requires both at the same split.
+    assert any(record["near_degenerate"] for record in actual["records"])
+    assert any(record["discarded_weight"] > 1e-12 for record in actual["records"])
     derivative = cell["gradients"]["mps_own_map"]["derivative"]
+    assert derivative["status"] == "domain_boundary"
+    assert derivative["max_relative_error"] is None
+    assert derivative["near_degenerate_perturbations"] is True
+
+
+def test_intermediate_svd_boundary_cannot_be_replaced_by_final_ideal_state() -> None:
+    # The initial Hadamards and Ry(-pi/2) prepare |+0>. The first CX makes
+    # a Bell pair, so a rank-one cut discards exactly half the weight.
+    # The second CX undoes the first on the ideal path. A seeded random
+    # circuit can instead produce only null-space ties on some CPU builds.
+    parameters = torch.zeros((2, 2, 2), dtype=torch.float64)
+    parameters[0, 1, 0] = -torch.pi / 2
+    section = sweep.gradient_section(
+        parameters,
+        structure="all_to_all",
+        n_qubits=2,
+        max_bond=1,
+        modes=MODES,
+    )
+    assert section["schmidt"]["near_degenerate"] is False
+    assert section["schmidt"]["min_gap"] == pytest.approx(1.0)
+    actual = section["actual_svd"]
+    assert actual["source"] == "actual_training_forward_svd"
+    assert actual["near_degenerate"] is True
+    first = actual["records"][0]
+    assert first["near_degenerate"] is True
+    assert first["discarded_weight"] == pytest.approx(0.5)
+    derivative = section["mps_own_map"]["derivative"]
     assert derivative["status"] == "domain_boundary"
     assert derivative["max_relative_error"] is None
     assert derivative["near_degenerate_perturbations"] is True
