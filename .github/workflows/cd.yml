@@ -20,7 +20,8 @@ jobs:
     concurrency:
       group: flagquantum-gh-${{ matrix.hosted-bucket }}
       queue: max
-    timeout-minutes: 45
+    # Include dependency setup and the long tail of runtime integration tests.
+    timeout-minutes: 75
     permissions:
       contents: read
     strategy:
@@ -73,6 +74,12 @@ jobs:
             -e ".[$extras]" \
             -e tools/validation \
             -e benchmarks
+      - name: Select the installed browser for runtime validation
+        if: matrix.tier == 'pr-runtime'
+        run: |
+          chrome="$(command -v google-chrome || command -v chromium)"
+          "$chrome" --version
+          echo "FLAGQUANTUM_CHROME=$chrome" >> "$GITHUB_ENV"
       - name: Run ${{ matrix.tier }} release validation shard
         env:
           OMP_NUM_THREADS: "1"
