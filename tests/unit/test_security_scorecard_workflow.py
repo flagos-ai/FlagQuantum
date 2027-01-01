@@ -1,5 +1,6 @@
 """The security workflow preserves pinned actions and the exact SARIF handoff."""
 
+import re
 from pathlib import Path
 from typing import Any
 
@@ -42,7 +43,7 @@ def test_pinned_scorecard_output_is_the_uploaded_sarif() -> None:
     steps = _workflow()["jobs"]["scorecard"]["steps"]
     assert len(steps) == 3
     checkout, producer, upload = steps
-    assert checkout["uses"] == "actions/checkout@v7"
+    assert re.fullmatch(r"actions/checkout@[0-9a-f]{40}", checkout["uses"])
     assert checkout["with"]["persist-credentials"] == "false"
     assert (
         producer["uses"]

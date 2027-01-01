@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import shlex
 import subprocess
 import sys
@@ -50,7 +51,7 @@ def test_nightly_environment_is_cpu_only_and_prepared_before_execution() -> None
         assert job["env"][variable] == "1"
     steps = job["steps"]
     actions = [step.get("uses") for step in steps]
-    assert actions[0] == "actions/checkout@v7"
+    assert re.fullmatch(r"actions/checkout@[0-9a-f]{40}", actions[0])
     assert steps[0]["with"]["persist-credentials"] == "false"
     assert actions.index("./.github/actions/isolated-python") < actions.index(
         "./.github/actions/install-cpu-torch"

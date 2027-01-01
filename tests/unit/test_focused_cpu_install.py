@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 from pathlib import Path
 
@@ -25,7 +26,7 @@ def test_cold_python_bootstrap_is_scoped_to_setup() -> None:
         step for step in steps if "PIP_REQUIRE_VIRTUALENV" in step.get("env", {})
     ]
     (bootstrap,) = overrides
-    assert bootstrap["uses"] == "actions/setup-python@v7"
+    assert re.fullmatch(r"actions/setup-python@[0-9a-f]{40}", bootstrap["uses"])
     assert bootstrap["env"]["PIP_REQUIRE_VIRTUALENV"] == "false"
     isolation = steps[steps.index(bootstrap) + 1]
     assert isolation["uses"] == "./.github/actions/isolated-python"
