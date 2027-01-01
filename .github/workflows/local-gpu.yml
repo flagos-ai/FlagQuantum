@@ -205,7 +205,7 @@ jobs:
             git config --local --unset core.sparseCheckout || true
             git config --local remote.origin.url "https://github.com/${{ github.repository }}"
           fi
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         if: steps.archive-source.outcome != 'success'
         with:
           persist-credentials: false
@@ -895,7 +895,7 @@ jobs:
             rm -f .git/info/sparse-checkout
             git config --local --unset core.sparseCheckout || true
           fi
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
       - name: Verify account, CPU allocation, and CPU-only environment
@@ -949,7 +949,7 @@ jobs:
             rm -f .git/info/sparse-checkout
             git config --local --unset core.sparseCheckout || true
           fi
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
       - name: Verify eight visible GPUs
@@ -1062,7 +1062,7 @@ jobs:
           GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git clean -ffdx
           test "$(GIT_INDEX_FILE="$FQ_CI_INDEX_FILE" git rev-parse HEAD)" = "$FQ_GPU_SOURCE_SHA"
           echo "GIT_INDEX_FILE=$FQ_CI_INDEX_FILE" >> "$GITHUB_ENV"
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.12"
       - uses: ./.github/actions/isolated-python
