@@ -65,7 +65,7 @@ jobs:
       packages: write
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Resolve lowercase GHCR image name
         id: image
@@ -143,7 +143,7 @@ jobs:
           - {profile: core, python: '3.12'}
           - {profile: coverage, python: '3.12'}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Build and verify the CI environment
         env:
           PROFILE: ${{ matrix.profile }}
@@ -204,7 +204,7 @@ jobs:
           timeout --kill-after=15s 300s docker save "$cache" |
             python3 "$RUNNER_TEMP/read-ci-identity.py" | tee image.lock
           cat image.lock >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: ci-image-lock-${{ matrix.profile }}-py${{ matrix.python }}
           path: image.lock
