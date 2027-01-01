@@ -83,7 +83,7 @@ def test_benchmark_contract_tests_are_release_gate_marked():
 def test_runtime_tier_uses_integration_marker_after_migration():
     runtime_tier = CI_TIERS["pr-runtime"]
     assert runtime_tier.command_lines() == (
-        "python -m pytest -m integration and not slow and not graphviz_render -q",
+        "python -m pytest -m integration and not ftqc_reference and not slow and not graphviz_render -q",
     )
     assert "Local cross-module runtime/API behavior" in runtime_tier.proves
     assert "scalability claims" in runtime_tier.does_not_prove
@@ -91,6 +91,9 @@ def test_runtime_tier_uses_integration_marker_after_migration():
 
 def test_docs_record_incremental_marker_migration():
     docs = _read("docs/development/TESTING.md")
-    assert 'python -m pytest -m "integration and not slow" -q' in docs
+    assert (
+        'python -m pytest -m "integration and not ftqc_reference and not slow and not graphviz_render" -q'
+        in docs
+    )
     assert "tests/test_native_circuit.py" in docs
     assert "tests/test_backends.py" in docs

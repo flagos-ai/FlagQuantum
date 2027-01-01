@@ -77,15 +77,15 @@ CI_TIERS: dict[str, CITier] = {
     "pr-runtime": CITier(
         name="pr-runtime",
         trigger="Pull requests that touch runtime, API, planner, compiler, or integration boundaries.",
-        proves="Local cross-module runtime/API behavior selected by the integration marker.",
-        does_not_prove="Multi-process transport, accelerator execution, or scalability claims.",
+        proves="Local cross-module runtime/API behavior selected by the integration marker and independent of reference-only environments.",
+        does_not_prove="FTQC reference comparisons, Graphviz rendering, multi-process transport, accelerator execution, or scalability claims.",
         commands=(
             (
                 "{python}",
                 "-m",
                 "pytest",
                 "-m",
-                "integration and not slow and not graphviz_render",
+                "integration and not ftqc_reference and not slow and not graphviz_render",
                 "-q",
             ),
         ),

@@ -21,7 +21,7 @@ COMMAND = (
     "-m",
     "pytest",
     "-m",
-    "integration and not slow and not graphviz_render",
+    "integration and not ftqc_reference and not slow and not graphviz_render",
     "-q",
 )
 

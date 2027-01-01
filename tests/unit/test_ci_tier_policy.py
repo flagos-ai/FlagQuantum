@@ -44,9 +44,15 @@ def test_default_pr_stays_fast_and_local():
 def test_runtime_pr_tier_uses_seeded_integration_marker():
     lines = CI_TIERS["pr-runtime"].command_lines()
     assert lines == (
-        "python -m pytest -m integration and not slow and not graphviz_render -q",
+        "python -m pytest -m integration and not ftqc_reference and not slow and not graphviz_render -q",
     )
     assert "integration marker" in CI_TIERS["pr-runtime"].proves
+    assert "reference-only environments" in CI_TIERS["pr-runtime"].proves
+    assert "FTQC reference comparisons" in CI_TIERS["pr-runtime"].does_not_prove
+    reference = CI_TIERS["pr-ftqc-reference"].command_lines()
+    assert reference == (
+        "python -m pytest -m ftqc_reference and not graphviz_render -q",
+    )
 
 
 def test_distributed_pr_tier_is_contract_not_scalability_evidence():
